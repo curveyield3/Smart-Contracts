@@ -1,4 +1,4 @@
-/* CurveYield live curator layout: visual-authority refinement for Worker v192; contract handlers unchanged. */
+/* CurveYield live curator layout: visual-authority refinement for Worker v193; contract handlers unchanged. */
 body[data-cy-vault] #content,body[data-cy-vault] #page{min-width:0}
 body[data-cy-vault] .v-page{width:100%;max-width:100%;box-sizing:border-box;padding:10px clamp(18px,4.3vw,66px) 60px}
 body[data-cy-vault] .v-page .lm-chain-tabs{display:none}
@@ -123,3 +123,57 @@ body[data-cy-vault] .cy-config-block .cy-config-row:last-of-type{border-bottom:1
 body[data-cy-vault] .cy-config-block .cy-config-row>span{overflow-wrap:anywhere;white-space:normal;text-align:right}
 body[data-cy-vault] .cy-discovery-toggle{justify-self:end;padding:8px 12px;font-size:12px}
 @media(max-width:760px){body[data-cy-vault] .cy-data-table td,body[data-cy-vault] .cy-data-table th{padding:9px}body[data-cy-vault] .cy-config-row{gap:8px}}
+
+/* Vault creation reference layout, isolated from the marketplace and manager. */
+body[data-cy-vault] .cy-setup{width:min(100%,1010px,78%);max-width:1010px;padding:32px clamp(12px,3vw,48px) 44px}
+body[data-cy-vault] .cy-setup .v-heading{padding:0 0 28px;text-align:center}
+body[data-cy-vault] .cy-setup .v-heading h1{font-size:clamp(25px,2.7vw,42px);font-weight:530;letter-spacing:-.035em}
+body[data-cy-vault] .cy-setup .v-heading p{margin:8px 0;color:#6a7076;overflow-wrap:anywhere;font-size:12px}
+body[data-cy-vault] .cy-setup .cy-stepper{max-width:100%;margin:16px 0 36px;gap:14px}
+body[data-cy-vault] .cy-setup .cy-stepper .done b{background:#188a6a;color:#fff}
+body[data-cy-vault] .cy-setup .create-grid{max-width:100%;width:100%;gap:18px}
+body[data-cy-vault] .cy-setup .create-form{gap:22px}
+body[data-cy-vault] .cy-setup-section{min-width:0}
+body[data-cy-vault] .cy-setup-section>h2{font-size:13px;font-weight:550;margin:0 0 8px;color:#353a40}
+body[data-cy-vault] .cy-setup-card{border:1px solid #d2d6d9;border-radius:11px;padding:10px 19px;background:#fff;box-shadow:0 2px 3px #18232c0c;min-width:0}
+body[data-cy-vault] .cy-setup-row,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,48%);gap:5px 15px;align-items:center;padding:13px 0;border-bottom:1px solid #e1e4e6;margin:0}
+body[data-cy-vault] .cy-setup-row:last-child,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field:last-child{border-bottom:0}
+body[data-cy-vault] .cy-setup-row strong{font-size:12px;font-weight:570;display:block}
+body[data-cy-vault] .cy-setup-row small{font-size:11px;line-height:1.4;color:#737980;display:block;margin-top:3px}
+body[data-cy-vault] .cy-setup-value{font-size:12px;line-height:1.45;padding:7px 10px;border:1px solid #d8dcdf;background:#f0f2f4;border-radius:7px;overflow-wrap:anywhere}
+body[data-cy-vault] .cy-setup .cy-setup-card input,body[data-cy-vault] .cy-setup-value select{width:100%;min-width:0;box-sizing:border-box;border:1px solid #d8dcdf;background:#f0f2f4;border-radius:7px;padding:8px 10px;font:inherit}
+body[data-cy-vault] .cy-setup-value:has(select){padding:0;border:0;background:transparent}
+body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>small{grid-column:1;grid-row:2}
+body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>input{grid-column:2;grid-row:1/span 2}
+body[data-cy-vault] .cy-setup-note{display:flex;gap:10px;align-items:flex-start;border-radius:7px;background:#fbf3de;color:#705c31;padding:13px;margin:10px 0;font-size:12px;line-height:1.55}
+body[data-cy-vault] .cy-setup-note>span{color:#b58b28;font-weight:700}
+body[data-cy-vault] .cy-setup-note p{margin:0}
+body[data-cy-vault] .cy-setup-note a{display:inline-block;margin-top:9px;color:#896516}
+body[data-cy-vault] .cy-setup-action{display:grid;gap:9px}
+body[data-cy-vault] .cy-setup .action-primary{width:100%;text-align:center;box-sizing:border-box;display:block;text-decoration:none}
+body[data-cy-vault] .cy-setup-divider{display:flex;align-items:center;gap:10px;font-size:12px;color:#81878c}
+body[data-cy-vault] .cy-setup-divider:before,body[data-cy-vault] .cy-setup-divider:after{content:'';height:1px;background:#dfe2e4;flex:1}
+body[data-cy-vault] .cy-setup-review .create-summary-card{background:transparent;box-shadow:none}
+body[data-cy-vault] .cy-setup .v-dead{margin:0;padding:10px 0;border:0;background:transparent;box-shadow:none}
+body[data-cy-vault] .cy-adapter-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
+body[data-cy-vault] .cy-adapter-head h2{margin:0;font-size:16px;font-weight:570}
+body[data-cy-vault] .cy-adapter-head span{border-radius:20px;background:#f1eee5;color:#8a743e;padding:4px 9px;font-size:11px}
+body[data-cy-vault] .cy-adapter-progress{margin:15px 0 30px;color:#737980;font-size:12px}
+body[data-cy-vault] .cy-adapter-progress progress{display:block;width:100%;height:8px;accent-color:#c69c3b;margin-top:9px}
+body[data-cy-vault] .cy-adapter-step{border-radius:8px;padding:10px 9px;font-size:13px}
+body[data-cy-vault] .cy-adapter-step[open]{background:#f0f2f4;border:1px solid #d2d6d9}
+body[data-cy-vault] .cy-adapter-step summary{cursor:pointer;font-weight:550}
+body[data-cy-vault] .cy-adapter-step.complete summary{color:#188a6a}
+body[data-cy-vault] .cy-step-body{padding:8px 8px 0 20px}
+body[data-cy-vault] .cy-step-body p{font-size:12px;line-height:1.5;margin:0 0 9px}
+body[data-cy-vault] .cy-setup-actions{display:grid;gap:8px}
+body[data-cy-vault] .cy-setup-dialog{width:min(540px,calc(100% - 28px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;padding:26px;border:1px solid #d2d6d9;background:#fff;border-radius:16px;box-shadow:0 12px 36px #0003}
+body[data-cy-vault] .cy-setup-dialog::backdrop{background:#20262c88;backdrop-filter:blur(4px)}
+body[data-cy-vault] .cy-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:20px}
+body[data-cy-vault] .cy-dialog-head h2{font-size:21px;font-weight:550;margin:0}
+body[data-cy-vault] .cy-dialog-head button{border:0;background:transparent;font-size:24px;cursor:pointer}
+body[data-cy-vault] .cy-setup-dialog .lm-controls{border:0;padding:0;margin:0}
+body[data-cy-vault] .cy-setup-dialog .lm-controls input{max-width:100%}
+body[data-cy-vault] .cy-setup-dialog .lm-controls button{width:100%;margin:6px 0}
+@media(max-width:1000px){body[data-cy-vault] .cy-setup{width:100%;padding:24px 14px}}
+@media(max-width:560px){body[data-cy-vault] .cy-setup-row,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field{grid-template-columns:minmax(0,1fr)}body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>input,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>small{grid-column:auto;grid-row:auto}body[data-cy-vault] .cy-setup-card{padding:10px 13px}}
