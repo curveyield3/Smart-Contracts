@@ -1,5 +1,5 @@
 'use strict';
-/* CurveYield Vault UI: screenshot-aligned presentation for Markets Worker v192; original vaults.js owns all transactions. */
+/* CurveYield Vault UI: screenshot-aligned presentation for Markets Worker v193; original vaults.js owns all transactions. */
 (()=>{
 const root=document.getElementById('page'),frame=document.getElementById('appFrame');
 if(!root||!frame)return;
@@ -16,24 +16,78 @@ toggle?.addEventListener('click',()=>{frame.classList.toggle('sidebar-collapsed'
 document.getElementById('menuToggle')?.addEventListener('click',()=>frame.classList.toggle('menu-open'));
 frame.addEventListener('click',e=>{if(e.target===frame)frame.classList.remove('menu-open')});
 const el=(tag,cls,content)=>{const e=document.createElement(tag);e.className=cls;e.innerHTML=content;return e};
-function wizard(page){page.classList.add('cy-create');
-const h=page.querySelector('.v-heading'),g=page.querySelector('.create-grid'),f=page.querySelector('.create-form'),summary=page.querySelector('.create-summary');
-if(!h||!g||!f||!summary)return;
-h.querySelector('h1').textContent='Create a vault';
-h.querySelector('p').textContent='Set vault identity first, then review compatible adapters and protected deployment on Fraxtal.';
-const steps=el('nav','cy-stepper','<div data-step="1"><b>1</b> Vault identity</div><div data-step="2"><b>2</b> Adapter & review</div>');
-steps.setAttribute('aria-label','Creation stages');h.after(steps);
-const description=el('p','cy-stage-description','');steps.after(description);
-const controls=el('div','cy-stage-controls','<button type="button" data-back>← Back to identity</button><button type="button" data-next>Continue to adapter & review →</button>');
-g.after(controls);
-const cards=[...f.children].filter(x=>x.matches('.create-card:not(.lm-panel)')),lm=f.querySelector('.lm-panel');
-function show(n){stage=n;
-page.dataset.stage=String(n);for(const c of cards)c.hidden=n===2;if(lm)lm.hidden=n===1;summary.hidden=n===1;g.classList.toggle('cy-full',n===1);
-controls.querySelector('[data-back]').hidden=n===1;controls.querySelector('[data-next]').hidden=n===2;
-for(const a of steps.children){a.classList.toggle('active',a.dataset.step===String(n));a.classList.toggle('done',n===2&&a.dataset.step==='1')}
-description.textContent=n===1?'Choose the asset, vault name, share symbol, and operator fee. No transaction is submitted on this page.':'Discover eligible lending markets and review the controller and vault deployment. Adapter onboarding, caps, and allocations occur after deployment in the permanent dashboard.'}
-controls.querySelector('[data-back]').onclick=()=>{show(1);scrollTo(0,0)};
-controls.querySelector('[data-next]').onclick=()=>{show(2);scrollTo(0,0)};show(stage)}
+
+function setupTitle(page,h,n,identity){
+ page.classList.add('cy-create','cy-setup');page.dataset.setupStage=String(n);
+ const title=h.querySelector('h1');title.textContent='CurveYield Vault V2 Setup';
+ const p=h.querySelector('p');if(p){p.textContent=identity||'';p.hidden=!identity}
+ h.querySelector('.create-eyebrow')?.remove();page.querySelector('.topcrumb')?.remove();
+ const steps=el('nav','cy-stepper','<div data-step="1"><b>1</b> Vault Identity</div><div data-step="2"><b>2</b> Adapter</div>');
+ steps.setAttribute('aria-label','Vault setup stages');for(const x of steps.children){x.classList.toggle('active',Number(x.dataset.step)===n);x.classList.toggle('done',Number(x.dataset.step)<n);if(Number(x.dataset.step)<n)x.querySelector('b').textContent='✓';if(Number(x.dataset.step)===n)x.setAttribute('aria-current','step')}
+ h.after(steps);
+}
+const setupRow=(label,desc,value)=>{const d=el('div','cy-setup-row','<div><strong></strong><small></small></div><span class="cy-setup-value"></span>');d.querySelector('strong').textContent=label;d.querySelector('small').textContent=desc;d.querySelector('.cy-setup-value').textContent=value;return d};
+const setupSection=(title,body)=>{const s=el('section','cy-setup-section','<h2></h2>');s.querySelector('h2').textContent=title;s.append(body);return s};
+const setupCard=()=>el('div','cy-setup-card','');
+const setupNote=(message)=>{const d=el('div','cy-setup-note','<span aria-hidden="true">ⓘ</span><p></p>');d.querySelector('p').textContent=message;return d};
+function protectionPreview(){
+ const box=setupCard();for(const [label,description] of [['Abdicate Registry','Permanently lock the approved adapter registry.'],['Abdicate Receive Shares Gate','Prevent installation of a receive-shares restriction.'],['Abdicate Send Shares Gate','Prevent installation of a send-shares restriction.'],['Abdicate Receive Assets Gate','Prevent installation of a withdrawal-recipient restriction.']]){box.append(setupRow(label,description,'Not available through v10'))}
+ box.append(setupNote('The protected controller does not expose permanent abdication or share/asset gate changes. Registry and gates cannot be represented as abdicated.'));return setupSection('Abdicate Registry & Gates',box)
+}
+function wizard(page){
+ const h=page.querySelector('.v-heading'),g=page.querySelector('.create-grid'),f=page.querySelector('.create-form'),summary=page.querySelector('.create-summary');if(!h||!g||!f||!summary)return;
+ setupTitle(page,h,1,'');const cards=[...f.children].filter(x=>x.matches('.create-card:not(.lm-panel)'));if(cards.length!==3)return;
+ const [asset,details,fees]=cards;const lm=f.querySelector('.lm-panel');if(lm)lm.hidden=true;
+ const operator=summary.querySelectorAll('.v-line')[2]?.querySelector('b')?.textContent||'Connect wallet';
+ const assetControls=asset.querySelector('.v-tokens'),custom=asset.querySelector('#v-custom')?.closest('label');const assetCard=setupCard();
+ const chain=setupRow('Chain','Network for the vault','Fraxtal');assetCard.append(chain);
+ const assetRow=setupRow('Asset Token','The ERC-20 token vault depositors will supply','');const holder=assetRow.querySelector('.cy-setup-value');
+ if(assetControls){const choices=[...assetControls.querySelectorAll('button')],select=document.createElement('select');select.setAttribute('aria-label','Asset token');for(const btn of choices){const opt=document.createElement('option');opt.value=btn.dataset.token;opt.textContent=btn.textContent.trim();opt.selected=btn.classList.contains('active');select.append(opt)}select.onchange=()=>choices.find(b=>b.dataset.token===select.value)?.click();holder.replaceChildren(select);assetControls.hidden=true;assetCard.append(assetControls)}
+ assetCard.append(assetRow);if(custom)assetCard.append(custom);
+ const detailCard=setupCard();for(const field of details.querySelectorAll('.v-field'))detailCard.append(field);
+ detailCard.append(setupRow('Owner','Controls vault ownership and roles','Dedicated protected controller'),setupNote('CurveYield permanently assigns owner and curator to your dedicated controller; your connected wallet is its operator.'),setupRow('Curator','Vault risk configuration role','Dedicated protected controller'),setupRow('Operator','Connected wallet controlling the protected vault',operator),setupRow('Allocator','Redistributes assets between markets within caps','Configure after deployment'),setupRow('Sentinel','Emergency role for pending actions','Configure after deployment'));
+ const feeCard=setupCard();feeCard.append(setupRow('Performance Fee Recipient','Initial operator beneficiary',operator));const feeField=fees.querySelector('.v-field');if(feeField)feeCard.append(feeField);
+ feeCard.append(setupRow('Management Fee Recipient','Shared operator beneficiary; native custody is fixed',operator),setupRow('Management Fee','Initial operator rate; protocol policy applies','0% operator · edit after creation'),setupNote('The controller uses dedicated fee custody contracts and master policy. Separate arbitrary native fee recipients are not supported.'));
+ const action=summary.querySelector('#v-deploy'),alert=summary.querySelector('#vault-alert'),review=summary.querySelector('.create-summary-card');const actionBox=el('div','cy-setup-action','');
+ if(action){if(!action.disabled&&action.textContent!=='Connect Wallet')action.textContent='Create Vault';actionBox.append(action)}if(alert)actionBox.append(alert);
+ const dead=setupCard();dead.append(setupNote('Mints shares to a dead address to protect against ERC-4626 inflation attacks. This is a permanent, one-time deposit.'),setupRow('Shares to mint','Calculated after deployment','—'),setupRow('Token amount required','Verified mint quote after deployment','—'));
+ const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>');
+ f.replaceChildren(setupSection('Chain & Asset',assetCard),setupSection('Vault Details',detailCard),setupSection('Fees',feeCard),actionBox,after,protectionPreview(),setupSection('Dead Deposit',dead));
+ if(review){review.querySelector('.create-eyebrow').textContent='Deployment details';summary.classList.add('cy-setup-review')}
+}
+function setupExisting(page,mode){
+ const h=page.querySelector('.v-heading'),g=page.querySelector('.create-grid'),f=page.querySelector('.create-form'),summary=page.querySelector('.create-summary');if(!h||!g||!f)return;
+ const name=h.querySelector('h1')?.textContent||'Vault';setupTitle(page,h,mode==='adapter'?2:1,'Vault · '+name+' · '+location.pathname.split('/').pop());
+ const cards=[...f.children].filter(x=>x.matches('.create-card:not(.lm-panel)')),lm=f.querySelector('.lm-panel'),dead=f.querySelector('.v-dead');
+ if(summary){const alert=summary.querySelector('#vault-alert');if(alert)f.append(alert);summary.hidden=true}
+ const end=el('div','cy-setup-action','');const back=document.createElement('a');back.className='v-secondary';back.href=location.pathname;back.textContent='Open vault dashboard';end.append(back);
+ if(mode==='identity'){
+  const details=cards[0];const identity=setupCard();if(details){for(const item of [...details.children])if(item.tagName!=='H2')identity.append(item)}
+  f.prepend(setupSection('Vault Details',identity));for(const c of cards)c.hidden=true;if(lm)lm.hidden=true;
+  const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>');f.append(after,protectionPreview());if(dead){const box=setupCard();box.append(dead);f.append(setupSection('Dead Deposit',box))}
+  const next=document.createElement('a');next.href=location.pathname+'?setup=adapter';next.className='action-primary';next.textContent='Continue to Adapter';end.prepend(next);f.append(end);return;
+ }
+ for(const c of cards)c.hidden=true;
+ const note=setupNote('Adapters connect your vault to external yield sources. CurveYield uses one adapter per eligible lending market. Select a market, deploy its adapter, submit and execute enablement after the applicable timelock, then set its supply caps.');const learn=document.createElement('a');learn.href='https://docs.morpho.org/curate/';learn.target='_blank';learn.rel='noopener';learn.textContent='Learn more ↗';note.querySelector('p').append(document.createElement('br'),learn);f.prepend(note);
+ if(lm){
+  const detail=lm.querySelector('.lm-detail'),steps=setupCard(),head=el('div','cy-adapter-head','<h2>Variable Rate Market Adapter</h2><span>Not verified</span>'),progress=el('div','cy-adapter-progress','<small>Progress unavailable until a market is selected</small><progress max="3" value="0"></progress>');steps.append(head,progress);
+  const val=label=>[...detail?.querySelectorAll('.v-line')||[]].find(x=>x.querySelector('span')?.textContent===label)?.querySelector('b')?.textContent;
+  const deployed=!!val('Adapter'),enabled=val('Enabled')==='Yes';let capped=false;try{capped=enabled&&BigInt(val('Absolute cap (raw)'))>0n&&parseFloat(val('Relative cap'))>0}catch{}
+  const deploy=detail?.querySelector('[data-lm-action="deploy"]'),submit=detail?.querySelector('[data-lm-action="addSchedule"]'),execute=detail?.querySelector('[data-lm-action="addExecute"]'),cap=detail?.querySelector('#lm-cap')?.closest('.lm-controls');
+  const completed=Number(deployed)+Number(enabled)+Number(capped);if(deploy||deployed){progress.querySelector('small').textContent=Math.round(completed/3*100)+'% complete';progress.querySelector('progress').value=completed;head.querySelector('span').textContent=enabled?'Active':'Not active'}
+  function step(title,description,done,active,body){const d=el('details','cy-adapter-step','<summary></summary><div class="cy-step-body"></div>');d.open=active;d.classList.toggle('complete',done);d.querySelector('summary').textContent=(done?'✓  ':'○  ')+title;const bodyEl=d.querySelector('.cy-step-body');const p=document.createElement('p');p.textContent=description;bodyEl.append(p);if(body)bodyEl.append(body);steps.append(d)}
+  const modal=(title,content)=>{const d=document.createElement('dialog');d.className='cy-setup-dialog';const top=el('header','cy-dialog-head','<h2></h2><button type="button" aria-label="Close">×</button>');top.querySelector('h2').textContent=title;d.append(top,content);top.querySelector('button').onclick=()=>d.close();d.addEventListener('close',()=>{d.remove()},{once:true});page.append(d);d.showModal()};
+  function reviewAction(button,title){if(!button)return null;const wrap=el('div','cy-review-action','');const trigger=document.createElement('button');trigger.type='button';trigger.className='action-primary';trigger.textContent=title;trigger.disabled=button.disabled;const home=el('div','cy-review-native','');home.hidden=true;home.append(button);wrap.append(trigger,home);trigger.onclick=()=>{const content=setupCard();content.append(setupRow('Adapter address','Verified selected adapter',val('Adapter')||'Unavailable'));const originalText=button.textContent;button.classList.add('action-primary');content.append(button);modal('Review Add Adapter',content);const d=content.closest('dialog');d?.addEventListener('close',()=>{if(wrap.isConnected){button.textContent=originalText;home.append(button)}},{once:true})};return wrap}
+  step('Deploy adapter','Deploy a new market-specific adapter contract to the network.',deployed,!!deploy,deploy);
+  const add=el('div','cy-setup-actions','');const sub=reviewAction(submit,'Submit Adapter'),exe=reviewAction(execute,'Execute Adapter Enablement');if(sub)add.append(sub);if(exe)add.append(exe);
+  step('Submit adapter','Submit for timelock review, then execute enablement when eligible.',enabled,deployed&&!enabled,add);
+  let capBody=null;if(cap){capBody=el('div','cy-review-action','');const open=document.createElement('button');open.type='button';open.className='action-primary';open.textContent='Set Adapter Cap';const home=el('div','cy-review-native','');home.hidden=true;home.append(cap);capBody.append(open,home);open.onclick=()=>{const content=setupCard();content.append(cap);modal('Set Adapter Cap',content);content.closest('dialog')?.addEventListener('close',()=>{if(capBody.isConnected)home.append(cap)},{once:true})}}
+  step('Set adapter caps','Set the maximum absolute and relative allocation to this adapter.',capped,enabled&&!capped,capBody);
+  if(detail){for(const x of detail.querySelectorAll('.lm-controls'))if(x!==cap)x.hidden=true;detail.hidden=true}
+  lm.after(steps)
+ }
+ f.append(end);
+}
 
 const cySafe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -113,7 +167,7 @@ function dashboard(page){
  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{const url=new URL(location.href);url.searchParams.set('tab',b.dataset.section);history.replaceState(history.state,'',url);expanded=false;discoveryExpanded=false;show(b.dataset.section);scrollTo(0,0)});show(tab)
 }
 
-function decorate(){const page=root.querySelector('.v-page');if(!page||page.dataset.cyDecorated==='11')return;page.dataset.cyDecorated='11';if(create)wizard(page);else dashboard(page)}
+function decorate(){const page=root.querySelector('.v-page');if(!page||page.dataset.cyDecorated==='11')return;page.dataset.cyDecorated='11';if(create)wizard(page);else if(manage&&['identity','adapter'].includes(new URLSearchParams(location.search).get('setup')))setupExisting(page,new URLSearchParams(location.search).get('setup'));else dashboard(page)}
 new MutationObserver(()=>{if(root.querySelector('.v-page:not([data-cy-decorated="11"])'))decorate()}).observe(root,{childList:true});
 decorate();
 })();
