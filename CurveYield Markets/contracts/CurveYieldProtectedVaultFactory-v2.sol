@@ -712,6 +712,13 @@ contract CurveYieldProtectedVaultController {
         revert InvalidOperation();
     }
 
+    /// @notice Read the native vault ABI without duplicating its view functions.
+    function readVault(bytes calldata data) external view returns (bytes memory) {
+        (bool ok, bytes memory result) = address(vault).staticcall(data);
+        if (!ok) revert VaultOperationFailed(result);
+        return result;
+    }
+
     function _callVault(bytes calldata data) internal {
         (bool ok, bytes memory result) = address(vault).call(data);
         if (!ok) revert VaultOperationFailed(result);
