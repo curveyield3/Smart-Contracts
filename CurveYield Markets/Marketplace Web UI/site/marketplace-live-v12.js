@@ -25,7 +25,7 @@ const vaultRecords=()=>{try{const list=JSON.parse(localStorage.getItem('cy-vault
 function side(){
  for(const g of document.querySelectorAll('.side-section'))if(/^(Favorites|My Vaults)/.test(g.querySelector('.section-label')?.textContent?.trim()||''))g.hidden=true;
  const mapping={'#/overview':'/','#/markets':'/markets','#/vaults':'/vaults','#/portfolio/positions':'/portfolio','#/markets/create':'/create','#/vaults/create':'/vaults/create'};
- for(const a of document.querySelectorAll('.side-link')){const h=a.getAttribute('href')||'';if(mapping[h])a.setAttribute('href',mapping[h]);if(h==='#/oracles'||h==='#/liquidations'){a.hidden=true;a.style.display='none';}}
+ for(const a of document.querySelectorAll('.side-link')){const h=a.getAttribute('href')||'';if(a.textContent.trim().replace(/^▧\s*/,'')==='Vaults App'||a.getAttribute('aria-label')==='Vaults App')a.setAttribute('href','/vaults/app');else if(mapping[h])a.setAttribute('href',mapping[h]);if(h==='#/oracles'||h==='#/liquidations'){a.hidden=true;a.style.display='none';}}
  Q('.wordmark')?.setAttribute('href','/');
  for(const a of document.querySelectorAll('.collapsed-create,.side-head .gold-btn'))a.setAttribute('href','/vaults/create');
  const w=Q('.wallet-pill');if(w){w.onclick=connect;const n=w.querySelector('.wallet-name'),s=w.querySelector('.connected');if(n)n.textContent=account?trunc(account):'Connect wallet';if(s)s.textContent=account?'Connected':'Wallet';}
