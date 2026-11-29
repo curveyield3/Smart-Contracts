@@ -1,8 +1,19 @@
-# CurveYield Marketplace Web UI — Production v193 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v195 / Visual Reference v9
+
+## Production v195 — verified factory and reference vault creation (2026-11-29)
+
+Worker v195 UUID `179615a0-fb4f-49b6-b281-f9d603dd546d`, deployment `e6ad138b-107f-4132-b065-66c776029663` (100%). Exact source: [site/markets-worker-v195.mjs](site/markets-worker-v195.mjs). UI assets pinned to `3345d120c2870e4661769fc86d896cbcab4fc3b7`.
+
+- Fraxtal Create Vault calls the verified [CurveYieldProtectedVaultFactory v2](https://fraxscan.com/address/0x304bbd0ac28e2c36c2e842a9680dc4193f4cc514#code) in one wallet transaction with the on-chain 0.1 FRAX creation fee. The embedded legacy v10 deployment bytecode and two-transaction new-creation path were removed. Native owner and curator remain the dedicated controller; owner, curator, allocator, sentinel, separate operator fee recipients and fee rates are passed in the exact verified factory ABI. Existing Ethereum creation is unchanged.
+- Recover a submitted creation receipt by wallet-local transaction hash, decode ProtectedVaultCreated and verify the factory, controller/vault relationship, role assignments and fee parameters before redirecting to setup identity. Previously stored legacy v10 pending deployment records are not deleted; the old two-transaction creation handler is no longer exposed.
+- The reference first page displays chain and asset, identity, all four roles, independent fee inputs, connected-address controls, creation action, registry/gate abdication and dead-deposit previews. Actual v2 post-deployment abdications use the controller's curator submit and permissionless matured execution. An unset registry is clearly disclosed. The dead deposit remains a separate wallet operation because the depositor's native vault caller identity must be retained. Per-market adapter onboarding uses controller-local delegated roles for v2.
+- Production desktop render and accessibility tree confirmed all first-page controls, fee, reference sections and verified-factory link. Worker deployment, source pin and catalog binding checked. No live vault creation, signing, post-creation wallet transaction, or mobile QA was performed; exact pixel parity and populated v2 setup remain unverified. Existing market collection and Ethereum code retained.
+
+## Historical production v193 notes
 
 ## Production v193 — vault identity and adapter setup (2026-11-29)
 
-Worker v193 UUID `cca4db65-bd10-4ec0-b327-84ff9a06c06f`, 100% deployment `da5a12d9-c112-4879-99fa-3707d0250683`. Source: [site/markets-worker-v193.mjs](site/markets-worker-v193.mjs). Existing UI assets pinned to `9825d7b9179ed16642f985809b24eda9700706b9`.
+Worker v193 UUID `cca4db65-bd10-4ec0-b327-84ff9a06c06f`, 100% deployment `da5a12d9-c112-4879-99fa-3707d0250683`. Source: [historical v193 source](https://github.com/curveyield3/Smart-Contracts/blob/b31a5167441cb04d1dbbbd9b9fe28f42d3e8a2a4/CurveYield%20Markets/Marketplace%20Web%20UI/site/markets-worker-v193.mjs). Existing UI assets pinned to `9825d7b9179ed16642f985809b24eda9700706b9`.
 
 - Five original creation screenshots inspected. Vault Identity now shows chain/asset, vault details, fee sections and Create Vault on stage 1; reference-style post-deployment protection sections follow. Confirmed creation and confirmed recovery redirect to the same existing vault manager with `?setup=identity`; the continuation opens `?setup=adapter`, with an explicit link to the permanent dashboard.
 - Adapter setup exposes the existing selected-market deploy/submit/execute/cap handlers in progress steps and review dialogs. Progress derives from the existing selected adapter read; no fabricated active or complete status. Fraxtal market discovery refreshes when the vault asset becomes known.
