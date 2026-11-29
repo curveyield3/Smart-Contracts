@@ -1,4 +1,15 @@
-# CurveYield Marketplace Web UI — Production v192 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v193 / Visual Reference v9
+
+## Production v193 — vault identity and adapter setup (2026-11-29)
+
+Worker v193 UUID `cca4db65-bd10-4ec0-b327-84ff9a06c06f`, 100% deployment `da5a12d9-c112-4879-99fa-3707d0250683`. Source: [site/markets-worker-v193.mjs](site/markets-worker-v193.mjs). Existing UI assets pinned to `9825d7b9179ed16642f985809b24eda9700706b9`.
+
+- Five original creation screenshots inspected. Vault Identity now shows chain/asset, vault details, fee sections and Create Vault on stage 1; reference-style post-deployment protection sections follow. Confirmed creation and confirmed recovery redirect to the same existing vault manager with `?setup=identity`; the continuation opens `?setup=adapter`, with an explicit link to the permanent dashboard.
+- Adapter setup exposes the existing selected-market deploy/submit/execute/cap handlers in progress steps and review dialogs. Progress derives from the existing selected adapter read; no fabricated active or complete status. Fraxtal market discovery refreshes when the vault asset becomes known.
+- Existing protected controller v10 intentionally owns native owner/curator and fee custody. The initial recipient is the operator and initial operator management fee is zero; post-deployment edits use existing controller facilities. Registry/gate abdication is not exposed by the deployed controller's allowlist. No new contract privileges or transactions were introduced. Reference's single multi-market adapter differs from CurveYield's per-market adapters; original dead-deposit action is separate rather than an abdication multicall.
+- Cloudflare deployment, active source pin, redirected confirmed creation/resume paths, and R2 binding verified. Opera repeatedly timed out; live visual rendering, dialogs, wallet transaction flow and exact screenshot parity remain unverified. Asset guard increased from 16,000 to 30,000 characters to fit existing expanded presentation assets. No automated tests or wallet signatures.
+
+## Historical production v192 notes
 
 ## Production v192 — source-backed curator tables (2026-11-29)
 
