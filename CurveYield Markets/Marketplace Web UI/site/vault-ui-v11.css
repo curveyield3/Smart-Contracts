@@ -193,3 +193,13 @@ body[data-cy-vault] .cy-setup .cy-setup-action>small{color:#737980;text-align:ce
 body[data-cy-vault] .cy-setup .cy-live-protection .v-field{margin:10px 0}
 body[data-cy-vault] .cy-setup .cy-live-protection button{margin:6px 0}
 body[data-cy-vault] .cy-setup .cy-live-protection .v-line{overflow-wrap:anywhere}
+
+body[data-cy-vault] .cy-setup[data-setup-stage="1"]{width:min(100%,900px,68%);max-width:900px;padding-top:24px}
+body[data-cy-vault] .cy-setup[data-setup-stage="1"] .v-heading{padding-bottom:18px}
+body[data-cy-vault] .cy-setup[data-setup-stage="1"] .cy-stepper{margin:10px 0 30px}
+body[data-cy-vault] .cy-setup[data-setup-stage="1"] .cy-setup-card{padding-top:6px;padding-bottom:6px}
+body[data-cy-vault] .cy-setup[data-setup-stage="1"] .cy-setup-row{padding:10px 0}
+body[data-cy-vault] .cy-setup .cy-percent-value{position:relative}
+body[data-cy-vault] .cy-setup .cy-percent-value input{padding-right:25px}
+body[data-cy-vault] .cy-percent-suffix{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#737980;pointer-events:none}
+@media(max-width:1000px){body[data-cy-vault] .cy-setup[data-setup-stage="1"]{width:100%;padding:24px 14px}}
