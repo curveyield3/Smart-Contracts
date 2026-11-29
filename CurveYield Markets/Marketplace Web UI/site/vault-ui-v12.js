@@ -32,15 +32,14 @@ const setupCard=()=>el('div','cy-setup-card','');
 const setupNote=(message)=>{const d=el('div','cy-setup-note','<span aria-hidden="true">ⓘ</span><p></p>');d.querySelector('p').textContent=message;return d};
 function protectionPreview(live){
  const box=setupCard();
- if(live){box.append(live);return setupSection('Abdicate Registry & Gates',box)}
+ if(live){box.append(live);return setupSection('Abdicate Gates',box)}
  for(const [label,desc,note] of [
- ['Abdicate Registry','Permanently lock the current adapter registry.','Once abdicated, the vault cannot change its adapter registry. Review the registry address before locking.'],
  ['Abdicate Receive Shares Gate','The vault permanently retains its current receive-shares gate.','With an empty gate, any address may receive shares.'],
  ['Abdicate Send Shares Gate','The vault permanently retains its current send-shares gate.','With an empty gate, shares may move freely.'],
  ['Abdicate Receive Assets Gate','The vault permanently retains its current withdrawal-recipient gate.','With an empty gate, any address may receive underlying assets on withdrawal.']]){
  const row=setupRow(label,desc,'');const check=document.createElement('input');check.type='checkbox';check.disabled=true;check.setAttribute('aria-label',label);row.querySelector('.cy-setup-value').replaceChildren(check);row.classList.add('cy-protection-row');box.append(row,setupNote(note))
  }
- const agree=el('label','cy-agreement','<input type="checkbox" disabled> I understand these actions are permanent and irreversible.');box.append(agree);box.classList.add('cy-before-deployment');return setupSection('Abdicate Registry & Gates',box)
+ const agree=el('label','cy-agreement','<input type="checkbox" disabled> I understand these actions are permanent and irreversible.');box.append(agree);box.classList.add('cy-before-deployment');return setupSection('Abdicate Gates',box)
 }
 function setupField(field,address=false){
  if(!field)return null;
@@ -61,7 +60,7 @@ function wizard(page){
  const action=summary.querySelector('#v-deploy'),alert=summary.querySelector('#vault-alert'),actionBox=el('div','cy-setup-action','');
  if(action){if(!action.disabled&&action.textContent!=='Connect Wallet')action.textContent='Create Vault';actionBox.append(action)}if(alert)actionBox.append(alert);const note=setupNote('Vault creation fee: 0.1 FRAX, plus network gas. The factory creates the controller and vault in one transaction. Enter delegated controller roles; native ownership stays with the controller. Fee inputs are operator rates, in addition to CurveYield protocol fees.');const link=document.createElement('a');link.href='https://fraxscan.com/address/0x304bbd0ac28e2c36c2e842a9680dc4193f4cc514#code';link.target='_blank';link.rel='noopener';link.textContent='Verified factory ↗';note.querySelector('p').append(document.createElement('br'),link);actionBox.append(note);
  const dead=setupCard();dead.classList.add('cy-before-deployment');dead.append(setupNote('Mints shares to a dead address to protect against ERC-4626 inflation attacks. This is a permanent, one-time deposit.'),setupRow('Shares to mint','Calculated after deployment','—'),setupRow('Token amount required','Verified mint quote after deployment','—'),el('label','cy-agreement','<input type="checkbox" disabled> I understand this deposits tokens permanently.'));
- const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>'),end=el('div','cy-setup-action','<button class="action-primary" disabled>Confirm Abdicate + Dead Deposit</button><small>Available after deployment. Wallet confirmations depend on the selected roles and token approval.</small>');
+ const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>'),end=el('div','cy-setup-action','<button class="action-primary" disabled>Confirm Abdicate + Dead Deposit</button><small>Available after deployment. The curator submits selected gate actions together; Morpho batches execution and dead deposit after the timelock and any token approval.</small>');
  f.replaceChildren(setupSection('Chain & Asset',assetCard),setupSection('Vault Details',detailCard),setupSection('Fees',feeCard),actionBox,after,protectionPreview(),setupSection('Dead Deposit',dead),end);summary.hidden=true;
 }
 function setupExisting(page,mode){
@@ -73,7 +72,7 @@ function setupExisting(page,mode){
  if(mode==='identity'){
   const details=cards[0];const identity=setupCard();if(details){for(const item of [...details.children])if(item.tagName!=='H2')identity.append(item)}
   f.prepend(setupSection('Vault Details',identity));for(const c of cards)c.hidden=true;if(lm)lm.hidden=true;
-  const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>');const protection=f.querySelector('.cy-live-protection');f.append(after,protectionPreview(protection));if(dead){const box=setupCard();box.append(dead);f.append(setupSection('Dead Deposit',box))}
+  const after=el('div','cy-setup-divider','<span>After Vault Deployment</span>');const protection=f.querySelector('.cy-live-protection');f.append(after,protectionPreview(protection));if(dead){const box=setupCard();box.append(dead);f.append(setupSection('Dead Deposit',box))}if(protection){const action=protection.querySelector('#cy-protect-confirm');if(action){action.className='action-primary';end.prepend(action)}}
   const next=document.createElement('a');next.href=location.pathname+'?setup=adapter';next.className='action-primary';next.textContent='Continue to Adapter';end.prepend(next);f.append(end);return;
  }
  for(const c of cards)c.hidden=true;
