@@ -177,3 +177,19 @@ body[data-cy-vault] .cy-setup-dialog .lm-controls input{max-width:100%}
 body[data-cy-vault] .cy-setup-dialog .lm-controls button{width:100%;margin:6px 0}
 @media(max-width:1000px){body[data-cy-vault] .cy-setup{width:100%;padding:24px 14px}}
 @media(max-width:560px){body[data-cy-vault] .cy-setup-row,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field{grid-template-columns:minmax(0,1fr)}body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>input,body[data-cy-vault] .cy-setup .cy-setup-card>.v-field>small{grid-column:auto;grid-row:auto}body[data-cy-vault] .cy-setup-card{padding:10px 13px}}
+
+/* Factory v2 identity fields use the reference's inline address-entry controls. */
+body[data-cy-vault] .cy-setup .cy-field-value{padding:0;border:0;background:transparent}
+body[data-cy-vault] .cy-setup .cy-address-value{display:flex;align-items:center;gap:4px;background:#f0f2f4;border:1px solid #d8dcdf;padding:4px}
+body[data-cy-vault] .cy-setup .cy-address-value input{flex:1;width:0;border:0;background:transparent;padding:6px 4px}
+body[data-cy-vault] .cy-setup .cy-address-value button{flex:none;border:1px solid #d8dcdf;border-radius:6px;background:#fff;font-size:10px;padding:6px;white-space:nowrap;cursor:pointer}
+body[data-cy-vault] .cy-setup-row label{font-size:12px;font-weight:570;display:block}
+body[data-cy-vault] .cy-setup .cy-protection-row{border:0;padding-bottom:0}
+body[data-cy-vault] .cy-setup .cy-protection-row .cy-setup-value{background:transparent;border:0;text-align:right}
+body[data-cy-vault] .cy-setup .cy-protection-row input[type=checkbox],body[data-cy-vault] .cy-setup .cy-agreement input{width:auto;accent-color:#b58b28}
+body[data-cy-vault] .cy-setup .cy-agreement{display:flex;gap:8px;align-items:center;padding:9px;color:#806d45;font-size:12px;background:#fbf3de;border-radius:7px}
+body[data-cy-vault] .cy-setup .cy-before-deployment{opacity:.55;background:#f1f2f4}
+body[data-cy-vault] .cy-setup .cy-setup-action>small{color:#737980;text-align:center;font-size:11px}
+body[data-cy-vault] .cy-setup .cy-live-protection .v-field{margin:10px 0}
+body[data-cy-vault] .cy-setup .cy-live-protection button{margin:6px 0}
+body[data-cy-vault] .cy-setup .cy-live-protection .v-line{overflow-wrap:anywhere}
