@@ -253,3 +253,10 @@ body[data-cy-vault] .cy-setup .cy-setup-action .action-primary{min-height:54px;f
 body[data-cy-vault] .cy-setup .cy-setup-action .v-secondary{text-align:center}
 body[data-cy-vault] .cy-setup .v-heading>a{display:none}
 @media(max-width:600px){body[data-cy-vault] .cy-setup{width:100%;padding:20px 12px}body[data-cy-vault] .cy-setup .cy-compact-field .cy-setup-value,body[data-cy-vault] .cy-setup .cy-chain-row .cy-setup-value{width:100%}body[data-cy-vault] .cy-setup .cy-omni-setup{padding:15px}}
+
+/* Market initialization: mandatory dead deposit and optional own position. */
+body[data-cy-market-create] .create-ack{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;margin-top:12px;border-radius:8px;background:#f5eee3;color:#795b23;font-size:14px;line-height:1.45}
+body[data-cy-market-create] .create-ack input,body[data-cy-market-create] .create-card .create-field>input[type=checkbox]{width:19px;min-height:19px;accent-color:#bd942f;flex:none}
+body[data-cy-market-create] .create-card .create-field>input[type=checkbox]{justify-self:end}
+body[data-cy-market-create] .create-optional{font-size:11px;background:#e9ebed;color:#666b70;padding:3px 7px;border-radius:9px}
+body[data-cy-market-create] .create-position-note{font-size:13px;color:#737980;line-height:1.5;margin:12px 0 0}
