@@ -74,24 +74,47 @@ body[data-cy-vault] .cy-manage .lm-results{border:1px solid #e0e3e5;border-radiu
 body[data-cy-vault] .cy-manage .lm-item{border-radius:0;margin:0;padding:10px 12px}
 body[data-cy-vault] .cy-stage-controls [data-next]{width:100%;min-height:42px}
 body[data-cy-vault] .cy-create .create-card{box-shadow:none}
-body[data-cy-market-create] .create-shell{width:min(100%,920px,78%);margin:0 auto;padding:12px clamp(14px,2vw,32px) 60px;box-sizing:border-box}
-body[data-cy-market-create] .create-head{padding:12px 0 20px}
-body[data-cy-market-create] .create-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:15px}
-body[data-cy-market-create] .create-form{gap:15px;min-width:0}
-body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:18px 22px;border:1px solid #dadddf;border-radius:9px;box-shadow:none}
-body[data-cy-market-create] .create-card-header{margin-bottom:14px}
-body[data-cy-market-create] .create-card-header h2,body[data-cy-market-create] .create-summary-card h2{font-size:16px}
-body[data-cy-market-create] .create-card .create-field{padding:8px 0;margin:0;border-bottom:1px solid #edf0f1;align-items:center}
+/* Create-market visual authority: shared 864px wizard geometry, CurveYield branding. */
+body[data-cy-market-create] #content,body[data-cy-market-create] #page{min-width:0}
+body[data-cy-market-create] .create-shell{width:min(864px,100%);max-width:864px;margin:0 auto;padding:44px 0 35px;box-sizing:border-box}
+body[data-cy-market-create] .create-head{text-align:left;padding:0 0 36px}
+body[data-cy-market-create] .create-head h1{display:flex;align-items:center;gap:10px;text-align:left;font-size:clamp(28px,3vw,44px);font-weight:500;letter-spacing:-.03em;line-height:1.2;margin:0 0 9px}
+body[data-cy-market-create] .create-head p{margin:0;max-width:none;font-size:14px;line-height:1.55;color:#737980}
+body[data-cy-market-create] .create-brand{color:#c49a30;font-size:.92em;flex:none}
+body[data-cy-market-create] .create-grid{display:block}
+body[data-cy-market-create] .create-form{display:grid;gap:36px;min-width:0}
+body[data-cy-market-create] .create-section{min-width:0}
+body[data-cy-market-create] .create-section>h2{font-size:14px;font-weight:550;margin:0 0 14px;color:#353a40}
+body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:6px 22px;border:1px solid #d2d6d9;border-radius:13px;background:#fafbfc;box-shadow:0 2px 3px #18232c0c;min-width:0}
+body[data-cy-market-create] .create-card .create-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,48%);column-gap:15px;row-gap:4px;align-items:center;padding:14px 0;margin:0;border-bottom:1px solid #e1e4e6}
 body[data-cy-market-create] .create-card .create-field:last-child{border-bottom:0}
-body[data-cy-market-create] .create-card .create-field>span{margin:0}
-body[data-cy-market-create] .create-card .create-field input,body[data-cy-market-create] .create-card .create-field select{padding:9px 10px}
+body[data-cy-market-create] .create-card .create-field>span{grid-column:1;grid-row:1;align-self:end;margin:0;font-size:14px;font-weight:570;color:#353a40}
+body[data-cy-market-create] .create-card .create-field small{grid-column:1;grid-row:2;margin:0;font-size:13px;line-height:1.4;color:#737980}
+body[data-cy-market-create] .create-card .create-field>input,body[data-cy-market-create] .create-card .create-field>select,body[data-cy-market-create] .create-card .create-field>.create-fee-input,body[data-cy-market-create] .create-card .create-field>.create-chain-value{grid-column:2;grid-row:1/span 2;justify-self:end;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+body[data-cy-market-create] .create-card .create-field input,body[data-cy-market-create] .create-card .create-field select{font-size:14px;min-height:32px;padding:6px 10px;border:1px solid #d8dcdf;border-radius:8px;background:#f0f2f4;color:#353a40}
+body[data-cy-market-create] .create-card #create-lltv{width:min(100%,136px)}
+body[data-cy-market-create] .create-card .create-chain-value{width:auto;font-size:14px;padding:6px 12px;border:1px solid #d8dcdf;border-radius:8px;background:#f0f2f4}
+body[data-cy-market-create] .create-card .create-irm-group{border-top:1px solid #e1e4e6}
+body[data-cy-market-create] .create-card .create-irm-group .create-limit-grid{display:block}
+body[data-cy-market-create] .create-card .create-irm-hint,body[data-cy-market-create] .create-card .create-not-yet-ready{font-size:13px;line-height:1.5;margin:8px 0 14px;padding:10px 12px;border-radius:7px}
+body[data-cy-market-create] .create-card .create-fee-input{width:min(100%,136px);background:#f0f2f4;border:1px solid #d8dcdf}
+body[data-cy-market-create] .create-card .create-fee-input input{border:0;min-width:0;border-radius:0}
+body[data-cy-market-create] .create-card .create-fee-input strong{font-size:14px;padding:0 10px;color:#737980}
 body[data-cy-market-create] .create-summary{position:static;min-width:0}
-body[data-cy-market-create] .create-cta{border-radius:9px}
-body[data-cy-market-create] .create-cta button{width:100%}
+body[data-cy-market-create] .create-summary-card{padding:18px 22px}
+body[data-cy-market-create] .create-summary-card h2{font-size:17px;margin:0 0 16px;font-weight:570}
+body[data-cy-market-create] .create-summary-card .create-total{flex-direction:row;justify-content:space-between;align-items:center}
+body[data-cy-market-create] .create-summary-card .create-total strong{font-size:26px;letter-spacing:-.02em}
+body[data-cy-market-create] .create-summary-card .create-calculation{margin-top:12px;padding-top:12px}
+body[data-cy-market-create] .create-cta{padding:0;border:0;background:transparent;border-radius:0}
+body[data-cy-market-create] .create-cta button{width:100%;min-height:54px;font-size:14px;border-radius:8px}
+body[data-cy-market-create] .create-cta .create-ready{font-size:13px;font-weight:500}
+@media(max-width:1100px){body[data-cy-market-create] .create-shell{width:min(94%,864px);padding:24px 0 35px}}
+@media(max-width:600px){body[data-cy-market-create] .create-shell{width:100%;padding:20px 12px 35px}body[data-cy-market-create] .create-form{gap:24px}body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:10px 13px}body[data-cy-market-create] .create-card .create-field{grid-template-columns:minmax(0,1fr)}body[data-cy-market-create] .create-card .create-field>span,body[data-cy-market-create] .create-card .create-field small,body[data-cy-market-create] .create-card .create-field>input,body[data-cy-market-create] .create-card .create-field>select,body[data-cy-market-create] .create-card .create-field>.create-fee-input,body[data-cy-market-create] .create-card .create-field>.create-chain-value{grid-column:1;grid-row:auto;justify-self:stretch}body[data-cy-market-create] .create-card .create-field>span{order:0}body[data-cy-market-create] .create-card .create-field small{order:1}body[data-cy-market-create] .create-card .create-field>input,body[data-cy-market-create] .create-card .create-field>select{order:2}}
 @media(max-width:1000px){body[data-cy-vault] .cy-manage>.topcrumb,body[data-cy-vault] .cy-manage>.cy-dashboard-tabs,body[data-cy-vault] .cy-manage>.v-heading,body[data-cy-vault] .cy-manage>.create-grid{grid-column:1/-1;grid-row:auto}body[data-cy-vault] .cy-manage{grid-template-columns:minmax(0,1fr)}body[data-cy-vault] .cy-dashboard-tabs{justify-content:flex-start}}
 @media(max-width:760px){body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:16px 13px}body[data-cy-vault] .cy-manage .create-card{padding:15px 12px}}
 
-body[data-cy-vault] .cy-manage .v-heading h1,body[data-cy-vault] .cy-create .v-heading h1,body[data-cy-market-create] .create-head h1{font-size:clamp(25px,2.5vw,32px);font-weight:600}
+body[data-cy-vault] .cy-manage .v-heading h1,body[data-cy-vault] .cy-create .v-heading h1{font-size:clamp(25px,2.5vw,32px);font-weight:600}
 body[data-cy-vault] .cy-manage .v-heading p{margin:5px auto 0;font-size:12px}
 body[data-cy-vault] .cy-vault-explorer{font-size:11px;color:#967022;white-space:nowrap}
 body[data-cy-vault] .cy-manage .v-line{font-size:12px}
@@ -99,7 +122,7 @@ body[data-cy-vault] .cy-manage .lm-panel{margin-top:0}
 body[data-cy-vault] .cy-manage .lm-detail .v-line{margin:0}
 body[data-cy-vault] .cy-manage .lm-controls input{max-width:100%;box-sizing:border-box}
 body[data-cy-vault] .cy-manage .lm-item{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto}
-@media(max-width:1000px){body[data-cy-vault] .cy-create,body[data-cy-market-create] .create-shell{width:100%}}
+@media(max-width:1000px){body[data-cy-vault] .cy-create{width:100%}}
 
 /* Source-backed curator tables, sized like the supplied management references. */
 body[data-cy-vault] .cy-manage .cy-not-yet{display:grid;gap:18px;min-width:0}
