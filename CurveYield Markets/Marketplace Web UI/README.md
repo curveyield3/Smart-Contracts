@@ -1,8 +1,18 @@
-# CurveYield Marketplace Web UI — Production v196 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v199 / Visual Reference v9
+
+## Production v199 — single Omni Adapter onboarding (2026-11-29)
+
+Worker v199 UUID `59065b47-7bf1-4949-8af7-690e6d84bc8e`, deployment `b0c41d7b-ac68-475b-86f1-13f8863ead96` (100%). Source: [site/markets-worker-v199.mjs](site/markets-worker-v199.mjs). UI assets pinned to `7a97b6f0d6583844f8e9742ea38be4754e818fb1`.
+
+- v197 removed the newly created vault's redundant frontend timelock waiting branch; native enforcement and batched gate/dead-deposit execution remain intact.
+- v198/v199 replace per-market onboarding for v2 controllers with a single Omni Adapter deploy/connect page. The source-backed interface is CurveYieldOmniAdapterDeployerV8, `createAdapter(address)`, `adapterOf(address)`, `creationFee()`, and `vaultFactory()` in the OmniAdapter source on the ethereum-omniadapter-v8-compatibility-v1 branch. Connection uses the controller multicall with existing submitCuratorAction and executeCuratorAction for native addAdapter.
+- **Unfinished:** No verified Fraxtal Omni deployer was located in the inspected operator/Safe history. CY_OMNI_FACTORY remains empty; creation and connection are disabled and status explicitly unavailable. The per-market factory is not substituted. Existing legacy vault management remains intact. No deployment of new Solidity, wallet signing or transaction tests performed. Live v198 accessibility tree confirmed the Omni steps; screenshot timed out. v199 source and deployment verified. Market caps are separate from adapter creation.
+
+## Historical production v196 notes
 
 ## Production v196 — native Morpho batched setup (2026-11-29)
 
-Worker v196 UUID `b2ca0f8a-6178-4bb4-bd8f-ef829dc778fd`, deployment `4d5c6a17-12c8-4f9c-80f1-53f19b96e583` (100%). Exact source: [site/markets-worker-v196.mjs](site/markets-worker-v196.mjs). UI assets pinned to `57746e245b03e3b5370e23ec8fe5bc8bc68a7616`.
+Worker v196 UUID `b2ca0f8a-6178-4bb4-bd8f-ef829dc778fd`, deployment `4d5c6a17-12c8-4f9c-80f1-53f19b96e583` (100%). Exact source: [historical v196 source](https://github.com/curveyield3/Smart-Contracts/blob/4f4ea1e161bf3003ee1c1cc48396725257abf2bd/CurveYield%20Markets/Marketplace%20Web%20UI/site/markets-worker-v196.mjs). UI assets pinned to `57746e245b03e3b5370e23ec8fe5bc8bc68a7616`.
 
 - Removed registry abdication from setup controls and submission/execution paths. Registry configuration remains available at the contract level.
 - The three reference gate abdications are submitted together through the delegated curator's controller multicall. Native executableAt and block timestamp determine maturity. After any needed ERC-20 approval, the selected matured abdicate calls and the dead-share mint execute together through the native Morpho vault multicall, retaining the depositor as caller. Existing dead deposit quote and balance readback are reused.
