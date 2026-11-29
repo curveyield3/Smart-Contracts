@@ -1,8 +1,18 @@
-# CurveYield Marketplace Web UI — Production v195 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v196 / Visual Reference v9
+
+## Production v196 — native Morpho batched setup (2026-11-29)
+
+Worker v196 UUID `b2ca0f8a-6178-4bb4-bd8f-ef829dc778fd`, deployment `4d5c6a17-12c8-4f9c-80f1-53f19b96e583` (100%). Exact source: [site/markets-worker-v196.mjs](site/markets-worker-v196.mjs). UI assets pinned to `57746e245b03e3b5370e23ec8fe5bc8bc68a7616`.
+
+- Removed registry abdication from setup controls and submission/execution paths. Registry configuration remains available at the contract level.
+- The three reference gate abdications are submitted together through the delegated curator's controller multicall. Native executableAt and block timestamp determine maturity. After any needed ERC-20 approval, the selected matured abdicate calls and the dead-share mint execute together through the native Morpho vault multicall, retaining the depositor as caller. Existing dead deposit quote and balance readback are reused.
+- Live desktop accessibility tree confirms no registry abdication, all three gate options, and combined confirmation. Deployed source and 100% rollout checked. No actual vault creation, signing, or batch execution was performed. No Solidity modifications.
+
+## Historical production v195 notes
 
 ## Production v195 — verified factory and reference vault creation (2026-11-29)
 
-Worker v195 UUID `179615a0-fb4f-49b6-b281-f9d603dd546d`, deployment `e6ad138b-107f-4132-b065-66c776029663` (100%). Exact source: [site/markets-worker-v195.mjs](site/markets-worker-v195.mjs). UI assets pinned to `3345d120c2870e4661769fc86d896cbcab4fc3b7`.
+Worker v195 UUID `179615a0-fb4f-49b6-b281-f9d603dd546d`, deployment `e6ad138b-107f-4132-b065-66c776029663` (100%). Exact source: [historical v195 source](https://github.com/curveyield3/Smart-Contracts/blob/406f44e83ebb0860d989a86cbcd8429573181a59/CurveYield%20Markets/Marketplace%20Web%20UI/site/markets-worker-v195.mjs). UI assets pinned to `3345d120c2870e4661769fc86d896cbcab4fc3b7`.
 
 - Fraxtal Create Vault calls the verified [CurveYieldProtectedVaultFactory v2](https://fraxscan.com/address/0x304bbd0ac28e2c36c2e842a9680dc4193f4cc514#code) in one wallet transaction with the on-chain 0.1 FRAX creation fee. The embedded legacy v10 deployment bytecode and two-transaction new-creation path were removed. Native owner and curator remain the dedicated controller; owner, curator, allocator, sentinel, separate operator fee recipients and fee rates are passed in the exact verified factory ABI. Existing Ethereum creation is unchanged.
 - Recover a submitted creation receipt by wallet-local transaction hash, decode ProtectedVaultCreated and verify the factory, controller/vault relationship, role assignments and fee parameters before redirecting to setup identity. Previously stored legacy v10 pending deployment records are not deleted; the old two-transaction creation handler is no longer exposed.
