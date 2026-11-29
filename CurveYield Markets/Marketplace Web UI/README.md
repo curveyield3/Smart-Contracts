@@ -1,8 +1,17 @@
-# CurveYield Marketplace Web UI — Production v199 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v200 / Visual Reference v9
+
+## Production v200 — Omni Adapter Factory connected (2026-11-29)
+
+Worker v200 UUID `6cd8052c-f755-44d2-a125-d2bfb42992c9`, deployment `2abb8d2c-96a6-4fe0-9b75-e738a3632565` (100%). Source: [site/markets-worker-v200.mjs](site/markets-worker-v200.mjs). Existing UI assets unchanged.
+
+- Configured verified Fraxtal [CurveYieldOmniAdapterDeployerV8](https://fraxscan.com/address/0x6a1ba08a8ba3e470e9827511bfcfc58d8df912b1#code). Independently confirmed factory ABI, native Morpho factory address and current zero creation fee. Existing adapter creation and controller connection handlers are now enabled when the relevant live vault state and wallet permissions are available.
+- No other frontend or contract changes. Live Worker source and rollout verified; no wallet signing or live adapter creation/connection performed.
+
+## Historical production v199 notes (factory dependency resolved by v200)
 
 ## Production v199 — single Omni Adapter onboarding (2026-11-29)
 
-Worker v199 UUID `59065b47-7bf1-4949-8af7-690e6d84bc8e`, deployment `b0c41d7b-ac68-475b-86f1-13f8863ead96` (100%). Source: [site/markets-worker-v199.mjs](site/markets-worker-v199.mjs). UI assets pinned to `7a97b6f0d6583844f8e9742ea38be4754e818fb1`.
+Worker v199 UUID `59065b47-7bf1-4949-8af7-690e6d84bc8e`, deployment `b0c41d7b-ac68-475b-86f1-13f8863ead96` (100%). Source: [historical v199 source](https://github.com/curveyield3/Smart-Contracts/blob/298d641057d46bb989ec72d3cdb2d9031a4babd5/CurveYield%20Markets/Marketplace%20Web%20UI/site/markets-worker-v199.mjs). UI assets pinned to `7a97b6f0d6583844f8e9742ea38be4754e818fb1`.
 
 - v197 removed the newly created vault's redundant frontend timelock waiting branch; native enforcement and batched gate/dead-deposit execution remain intact.
 - v198/v199 replace per-market onboarding for v2 controllers with a single Omni Adapter deploy/connect page. The source-backed interface is CurveYieldOmniAdapterDeployerV8, `createAdapter(address)`, `adapterOf(address)`, `creationFee()`, and `vaultFactory()` in the OmniAdapter source on the ethereum-omniadapter-v8-compatibility-v1 branch. Connection uses the controller multicall with existing submitCuratorAction and executeCuratorAction for native addAdapter.
