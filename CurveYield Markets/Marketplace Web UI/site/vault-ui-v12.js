@@ -83,7 +83,7 @@ function setupExisting(page,mode){
   step('Submit adapter','Submit for timelock review, then execute enablement when eligible.',enabled,deployed&&!enabled,add);
   let capBody=null;if(cap){capBody=el('div','cy-review-action','');const open=document.createElement('button');open.type='button';open.className='action-primary';open.textContent='Set Adapter Cap';const home=el('div','cy-review-native','');home.hidden=true;home.append(cap);capBody.append(open,home);open.onclick=()=>{const content=setupCard();content.append(cap);modal('Set Adapter Cap',content);content.closest('dialog')?.addEventListener('close',()=>{if(capBody.isConnected)home.append(cap)},{once:true})}}
   step('Set adapter caps','Set the maximum absolute and relative allocation to this adapter.',capped,enabled&&!capped,capBody);
-  if(detail){for(const x of detail.querySelectorAll('.lm-controls'))if(x!==cap)x.hidden=true;detail.hidden=true}
+  if(detail){for(const x of detail.querySelectorAll('.lm-controls'))if(x!==cap)x.hidden=true;detail.classList.add('cy-setup-market-state')}
   lm.after(steps)
  }
  f.append(end);
