@@ -3270,7 +3270,7 @@ async function cyMarketplaceLiveScript(request){
 const CY_CREATE_MARKET_STYLE_V10="\n/* CurveYield v10: approved Morpho-style create-market layout, preserve transaction controls. */\n.create-shell{width:min(100%,1280px);padding-inline:clamp(20px,4.5vw,68px);box-sizing:border-box}\n.create-head{text-align:center;padding-block:26px 34px}\n.create-head h1{text-align:center;font-size:clamp(30px,3vw,39px)}\n.create-head p{margin-inline:auto;max-width:740px}\n.create-grid{grid-template-columns:minmax(0,1.52fr) minmax(285px,.78fr);gap:20px}\n.create-card,.create-summary-card{padding:22px 23px;min-width:0}\n.create-card .create-field{display:grid;grid-template-columns:minmax(145px,.78fr) minmax(0,1.25fr);column-gap:15px;row-gap:5px;align-items:start}\n.create-card .create-field>span{margin:12px 0 0}\n.create-card .create-field input,.create-card .create-field select,.create-card .create-field .create-fee-input{min-width:0;max-width:100%;box-sizing:border-box}\n.create-card .create-field small{grid-column:2;min-width:0;margin:0}\n.create-card,.create-summary,.create-summary-card,.create-form,.create-grid{min-width:0}\n.create-review,.create-submit,.create-cta button{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}\n@media(max-width:1040px){.create-grid{grid-template-columns:minmax(0,1fr)}.create-summary{position:static}}\n@media(max-width:700px){.create-shell{padding-inline:16px}.create-head{padding-block:10px 26px}.create-card .create-field{grid-template-columns:minmax(0,1fr)}.create-card .create-field>span{margin:0}.create-card .create-field small{grid-column:1}.create-card,.create-summary-card{padding:17px}}\n";
 
 // CurveYield Vault UI v11, Fraxtal only. The original VAULT_CLIENT owns all contract calls.
-const CY_VAULT_UI_V12="86d3771b62797bdcf3ae0295040612240fba1074";
+const CY_VAULT_UI_V12="862ccf2e9298e1ff0f41c3511b17354a96aa87d1";
 const CY_VAULT_ASSET_BASE="https://raw.githubusercontent.com/curveyield3/Smart-Contracts/"+CY_VAULT_UI_V12+"/CurveYield%20Markets/Marketplace%20Web%20UI/site/";
 async function cyVaultUiAsset(path,request){
  const name=path.endsWith(".css")?"vault-ui-v11.css":"vault-ui-v12.js";
@@ -3291,7 +3291,7 @@ async function cyVaultExperienceHtml(request,isMarketCreate=false){
   const html=await new Response(new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"))).text();
   if(!html.includes('<main id="content" class="page"></main>')||!html.includes('<script defer src="./app.js"></script>'))return new Response(request.method==="HEAD"?null:fallback,{headers:PAGE_HEADERS});
   const styles=isMarketCreate
-   ?'<link rel="stylesheet" href="/assets/app.css"></head>'
+   ?'<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/assets/vault-ui-v11.css"></head>'
    :'<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/assets/vaults.css"><link rel="stylesheet" href="/assets/vault-ui-v11.css"></head>';
   const scripts='<script defer src="https://boosthub.curveyield.org/vendor/ethers.umd.min.js"></script><script defer src="/assets/vault-ui-v12.js"></script><script defer src="'+(isMarketCreate?'/assets/app.js':'/assets/vaults.js')+'"></script>';
   const modified=html.replace('href="./app.css"','href="/curator-preview/app.css"')

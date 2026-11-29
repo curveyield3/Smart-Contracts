@@ -1,4 +1,16 @@
-# CurveYield Marketplace Web UI — Production v174 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v191 / Visual Reference v9
+
+## Production v191 — visual-authority refinement (2026-11-29)
+
+Worker `markets` version 191 (UUID `7f61eed7-6453-4484-8045-e814a8b9d273`) is deployed at 100%, deployment `abf37d61-68aa-4820-ae53-99e35937d732`. The reference archive's Git blob SHA was verified against the recovered original ZIP, and all 16 distinct screenshots were inspected. Live v190/v191 changes use the existing pinned assets [vault-ui-v11.css](site/vault-ui-v11.css) and [vault-ui-v12.js](site/vault-ui-v12.js) at commit `862ccf2e9298e1ff0f41c3511b17354a96aa87d1`. The live Worker snapshot is [site/markets-worker-v191.mjs](site/markets-worker-v191.mjs).
+
+- Narrow, single-column market and vault creation; two-step vault wizard starts at identity for a new visit.
+- Compact dashboard header, breadcrumb and right-aligned tab navigation, direct `?tab=overview|allocation|caps|timelocks|sentinel` URLs; selected-market cap and allocation controls are separated by tab.
+- Pending-action status above on-chain timelock rows; no invented allocations, caps, pending actions or sentinel permissions.
+- Original wallet and transaction handlers, discovery catalog, scheduled handler and `MARKETS_CATALOG` R2 binding retained.
+- Opera desktop rendering inspected: v190 market and vault creation and Overview; v191 Allocation, Caps, Timelocks and Sentinel. Complete adapter-level allocations/cap tables, pending-action indexing, sentinel emergency actions and full screenshot parity remain incomplete; wallet transactions and multi-viewport QA were not performed.
+
+## Historical production v174 notes
 
 **Start here for any CurveYield Markets website/curator page design work.**
 
