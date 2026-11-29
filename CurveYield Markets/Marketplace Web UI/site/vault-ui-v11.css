@@ -1,4 +1,4 @@
-/* CurveYield live curator layout: visual-authority refinement for Worker v191; contract handlers unchanged. */
+/* CurveYield live curator layout: visual-authority refinement for Worker v192; contract handlers unchanged. */
 body[data-cy-vault] #content,body[data-cy-vault] #page{min-width:0}
 body[data-cy-vault] .v-page{width:100%;max-width:100%;box-sizing:border-box;padding:10px clamp(18px,4.3vw,66px) 60px}
 body[data-cy-vault] .v-page .lm-chain-tabs{display:none}
@@ -100,3 +100,26 @@ body[data-cy-vault] .cy-manage .lm-detail .v-line{margin:0}
 body[data-cy-vault] .cy-manage .lm-controls input{max-width:100%;box-sizing:border-box}
 body[data-cy-vault] .cy-manage .lm-item{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto}
 @media(max-width:1000px){body[data-cy-vault] .cy-create,body[data-cy-market-create] .create-shell{width:100%}}
+
+/* Source-backed curator tables, sized like the supplied management references. */
+body[data-cy-vault] .cy-manage .cy-not-yet{display:grid;gap:18px;min-width:0}
+body[data-cy-vault] .cy-manage .cy-config-block{margin:0;padding:0;background:transparent;border:0;min-width:0}
+body[data-cy-vault] .cy-manage .cy-config-block h2{font-size:14px;margin:0 0 4px}
+body[data-cy-vault] .cy-manage .cy-config-block p{margin:0 0 10px;font-size:12px}
+body[data-cy-vault] .cy-table-wrap{overflow-x:auto;max-width:100%;border:1px solid #d9dcdf;border-radius:8px;background:#fff}
+body[data-cy-vault] .cy-data-table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;min-width:600px;font-variant-numeric:tabular-nums}
+body[data-cy-vault] .cy-data-table th{font-weight:550;color:#62686e;background:#f8f9fa;padding:10px 12px;white-space:nowrap;border-bottom:1px solid #d9dcdf}
+body[data-cy-vault] .cy-data-table td{padding:10px 12px;border-bottom:1px solid #edf0f1;white-space:nowrap;color:#353a40}
+body[data-cy-vault] .cy-data-table tr:last-child td{border-bottom:0}
+body[data-cy-vault] .cy-data-table td small{display:block;font-size:11px;color:#858b92;margin-top:3px}
+body[data-cy-vault] .cy-table-group td{background:#f2f3f5;color:#60676d}
+body[data-cy-vault] .cy-data-table .cy-empty,body[data-cy-vault] .cy-empty-panel{text-align:center;color:#858b92;padding:24px 12px}
+body[data-cy-vault] .cy-empty-panel{border:1px solid #d9dcdf;border-radius:8px;background:#fff;font-size:12px}
+body[data-cy-vault] .cy-address{color:#9a741c;text-decoration:none}
+body[data-cy-vault] .cy-address:hover{text-decoration:underline}
+body[data-cy-vault] .cy-config-block .cy-config-row{background:#fff;padding:12px 15px;border:1px solid #e2e4e6;border-bottom:0}
+body[data-cy-vault] .cy-config-block .cy-config-row:first-of-type{border-radius:8px 8px 0 0}
+body[data-cy-vault] .cy-config-block .cy-config-row:last-of-type{border-bottom:1px solid #e2e4e6;border-radius:0 0 8px 8px}
+body[data-cy-vault] .cy-config-block .cy-config-row>span{overflow-wrap:anywhere;white-space:normal;text-align:right}
+body[data-cy-vault] .cy-discovery-toggle{justify-self:end;padding:8px 12px;font-size:12px}
+@media(max-width:760px){body[data-cy-vault] .cy-data-table td,body[data-cy-vault] .cy-data-table th{padding:9px}body[data-cy-vault] .cy-config-row{gap:8px}}
