@@ -1,4 +1,15 @@
-# CurveYield Marketplace Web UI — Production v191 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v192 / Visual Reference v9
+
+## Production v192 — source-backed curator tables (2026-11-29)
+
+Worker version 192 (UUID `032678f7-1837-4d64-8e25-f6fae008bf0b`), deployed 100% with deployment `3c75e4ef-837c-4f8e-96c1-087f8e456d50`. Current source: [site/markets-worker-v192.mjs](site/markets-worker-v192.mjs). Existing UI assets are pinned to `31adbf5b68b737588b1daca94daa44a58ebd9c67`.
+
+- Added optional `detail=1` to existing factory-verified vault readiness API: public asset, total assets, idle balance, liquidity adapter, bounded adapter enumeration (32 maximum with incomplete coverage indicated), and allocation/caps for verified CurveYield lending adapters using their single adapter ID. Unknown adapters and failed calls are not treated as zero; no market discovery APR is substituted for vault allocation rates.
+- Overview, Allocation, Caps, Timelocks and Sentinel use compact source-backed panels and tables; original wallet controls remain in the expandable configuration section. Original contract transaction handlers and R2 catalog preserved; leading indentation compacted to respect Worker upload limit.
+- Production API read for vault `0xa9d7ec2b070564c787dcf702f9d1e962819d6084`: verified true, zero enabled adapters, no liquidity adapter configured, total assets and idle balance unavailable. Nonzero adapter rows remain unverified on a populated vault. Opera navigation timed out after successful API inspection; rendered v192 tables not visually verified. No wallet transactions or automated tests performed.
+- Remaining: populated adapter validation, exact visual parity, grouped collateral/market caps where architecture supports them, adapter dialogs, pending-action enumeration and Sentinel emergency actions.
+
+## Historical production v191 notes
 
 ## Production v191 — visual-authority refinement (2026-11-29)
 

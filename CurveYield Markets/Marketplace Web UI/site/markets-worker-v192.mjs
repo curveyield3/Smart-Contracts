@@ -529,764 +529,764 @@ const OP_HTML=HTML.replace('<script defer src="/assets/app.js"></script>','<scri
 
 /* Markets v44 API-first catalog: zero RPC, R2, D1, or KV operations. */
 const OP_TTL=900,OP_CACHE="https://markets.curveyield.org/__catalog_140",
- OP_RESEARCH_CACHE="https://markets.curveyield.org/__native_research_catalog_116";
+OP_RESEARCH_CACHE="https://markets.curveyield.org/__native_research_catalog_116";
 const OP_ADDRESS=/^0x[0-9a-f]{40}$/i,OP_ID=/^0x[0-9a-f]{64}$/i;
 const opAddr=x=>typeof x==="string"&&OP_ADDRESS.test(x)?x.toLowerCase():null;
 const opNum=x=>x==null||x===""||!Number.isFinite(Number(x))?null:Number(x);
 const opArray=x=>Array.isArray(x)?x:Array.isArray(x?.data)?x.data:Array.isArray(x?.vaults)?x.vaults:Array.isArray(x?.markets)?x.markets:[];
 const opStates={verified:{memory:null,expire:0,promise:null},research:{memory:null,expire:0,promise:null},fraxlend:{memory:null,expire:0,promise:null},stakedao:{memory:null,expire:0,promise:null},ipor:{memory:null,expire:0,promise:null},fluid:{memory:null,expire:0,promise:null},gearbox:{memory:null,expire:0,promise:null},silo:{memory:null,expire:0,promise:null},spark:{memory:null,expire:0,promise:null},harvest:{memory:null,expire:0,promise:null},eulerearn:{memory:null,expire:0,promise:null},sky:{memory:null,expire:0,promise:null},curve:{memory:null,expire:0,promise:null},maple:{memory:null,expire:0,promise:null},yearn:{memory:null,expire:0,promise:null},morphoblue:{memory:null,expire:0,promise:null},morphov1:{memory:null,expire:0,promise:null},morphov2:{memory:null,expire:0,promise:null}};
 function opName(s,details){
- const p=String(s||"").toLowerCase(),m=p+" "+String(details||"").toLowerCase();
- if(p.includes("aave"))return m.includes("v4")?"Aave V4":m.includes("v2")?"Aave V2":"Aave V3";
- if(p.includes("morpho"))return /vault.*v2/.test(m)?"Morpho Vault V2":/vault|meta/.test(m)?"Morpho Vault V1":/aave|compound/.test(m)?"Morpho Optimizer":"Morpho Blue";
- if(p.includes("spark"))return "SparkLend";
- if(p.includes("compound"))return /v2|compound-finance|c-token/.test(m)?"Compound II":"Compound III";
- if(p.includes("fluid"))return /smart/.test(m)?"Fluid Smart Lending":/vault/.test(m)?"Fluid Vaults":"Fluid Lending";
- if(p.includes("maple")||p.includes("syrup"))return /syrup/.test(m)?"Maple Syrup":"Maple Finance";
- if(p.includes("yearn"))return /v3/.test(m)?"Yearn V3":/v2/.test(m)?"Yearn V2":"Yearn Vaults";
- if(p.includes("beefy"))return "Beefy Vaults";
- if(p.includes("convex"))return "Convex Finance";
- if(p.includes("stake-dao")||p.includes("stakedao")||p.includes("stake dao"))return "Stake DAO";
- if(p.includes("ipor")||p.includes("fusion"))return "IPOR Fusion";
- if(p.includes("curve")&&/lend|llama/.test(m))return /v2/.test(m)?"CurveLend V2":"CurveLend V1";
- if(p.includes("fraxlend"))return "Fraxlend";
- return null;
+const p=String(s||"").toLowerCase(),m=p+" "+String(details||"").toLowerCase();
+if(p.includes("aave"))return m.includes("v4")?"Aave V4":m.includes("v2")?"Aave V2":"Aave V3";
+if(p.includes("morpho"))return /vault.*v2/.test(m)?"Morpho Vault V2":/vault|meta/.test(m)?"Morpho Vault V1":/aave|compound/.test(m)?"Morpho Optimizer":"Morpho Blue";
+if(p.includes("spark"))return "SparkLend";
+if(p.includes("compound"))return /v2|compound-finance|c-token/.test(m)?"Compound II":"Compound III";
+if(p.includes("fluid"))return /smart/.test(m)?"Fluid Smart Lending":/vault/.test(m)?"Fluid Vaults":"Fluid Lending";
+if(p.includes("maple")||p.includes("syrup"))return /syrup/.test(m)?"Maple Syrup":"Maple Finance";
+if(p.includes("yearn"))return /v3/.test(m)?"Yearn V3":/v2/.test(m)?"Yearn V2":"Yearn Vaults";
+if(p.includes("beefy"))return "Beefy Vaults";
+if(p.includes("convex"))return "Convex Finance";
+if(p.includes("stake-dao")||p.includes("stakedao")||p.includes("stake dao"))return "Stake DAO";
+if(p.includes("ipor")||p.includes("fusion"))return "IPOR Fusion";
+if(p.includes("curve")&&/lend|llama/.test(m))return /v2/.test(m)?"CurveLend V2":"CurveLend V1";
+if(p.includes("fraxlend"))return "Fraxlend";
+return null;
 }
 
 /* v78 protocol-owned dapp links, with source-bound market or vault identity. */
 function opDappLink(x,address,marketId,asset){
- const p=String(x.protocol||""),a=opAddr(address),m=String(x.marketName||""),sym=String(x.assetSymbol||"");
- const id=OP_ID.test(String(marketId||""))?String(marketId).toLowerCase():null;
- const detail=url=>({url,kind:"detail"}),unresolved=()=>({url:null,kind:"unresolved"});
- if(p==="Aave V3"){
-  // The GraphQL display name is NOT the Aave app's marketName query argument.
-  // These route keys are from Aave's documented frontend links and market pool identities.
-  const raw=(String(x.aaveMarketName||"")+" "+m).toLowerCase();
-  let slug="";
-  if(a==="0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2")slug="proto_mainnet_v3";
-  else if(a==="0x4e033931ad43597d96d6bcc25c280717730b58b1")slug="proto_lido_v3";
-  else if(raw.includes("horizon"))slug="proto_horizon_v3";
-  else if(raw.includes("lido"))slug="proto_lido_v3";
-  else if(raw==="aavev3ethereum "+sym.toLowerCase()||raw.startsWith("aavev3ethereum "+sym.toLowerCase()+" "))slug="proto_mainnet_v3";
-  return slug?detail("https://app.aave.com/reserve-overview/?underlyingAsset="+asset+"&marketName="+slug):unresolved();
- }
- if(p==="Aave V4"){
-  let id4=String(x.aaveReserveId||"").trim();
-  if(/^1::0x[0-9a-f]{40}::[0-9]+$/i.test(id4))id4=btoa(id4).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
-  try{
-   const decoded=atob(id4.replace(/-/g,"+").replace(/_/g,"/")+"==".slice(0,(4-id4.length%4)%4));
-   return /^1::0x[0-9a-f]{40}::[0-9]+$/i.test(decoded)?
-    detail("https://pro.aave.com/explore/reserve/"+id4):unresolved();
-  }catch{return unresolved()}
- }
- if(p==="Aave V2")return unresolved();
- if(p==="Morpho Blue"){
-  if(!id)return unresolved();
-  const slug=m.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,80)||"market";
-  return detail("https://app.morpho.org/ethereum/variable/"+id+"/"+slug);
- }
- if(p==="Morpho Vault V1"||p==="Morpho Vault V2"){
-  if(!a)return unresolved();
-  const slug=m.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"")
-   .replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,110);
-  return slug?detail("https://app.morpho.org/ethereum/vault/"+a+"/"+slug):unresolved();
- }
- if(p==="Euler Earn")return a?detail("https://app.euler.finance/earn/"+a+"?network=ethereum"):unresolved();
- if(p==="Euler EVK")return a?detail("https://app.euler.finance/vault/"+a+"?network=ethereum"):unresolved();
- if(p==="Beefy Vaults"){
-  const v=String(x.beefyVaultId||"");
-  return /^[\w.-]{1,120}$/.test(v)?detail("https://app.beefy.com/vault/"+encodeURIComponent(v)):unresolved();
- }
- if(p==="Fraxlend"){
-  // Frax officially keys the /fraxlend/pair page by loan asset and collateral;
-  // links are ambiguous if multiple pair versions share the same tokens.
-  const collateral=opAddr(x.collateralToken);
-  return a&&collateral&&x.fraxUniquePair===true?
-   detail("https://app.frax.finance/fraxlend/pair?asset="+asset+"&collateral="+collateral):
-   unresolved();
- }
- if(p==="Yearn V2"||p==="Yearn V3"||p==="Yearn Vaults")return a?
-  detail("https://yearn.fi/vaults/1/"+a):unresolved();
- if(p==="CurveLend V1"||p==="CurveLend V2"){
-  // Curve API delivers its own canonical lendingVaultUrls.deposit,
-  // generated from controllerAddress rather than the vault or onchain ID.
-  const official=String(x.curveOfficialDepositUrl||"");
-  try{
-   const url=new URL(official);
-   if(url.protocol==="https:"&&(url.hostname==="www.curve.finance"||url.hostname==="curve.finance")
-    &&url.pathname.startsWith("/lend/ethereum/markets/")&&url.pathname.endsWith("/vault"))
-    return detail(url.href);
-  }catch{}
-  const controller=opAddr(x.curveController);
-  return controller?detail("https://www.curve.finance/lend/ethereum/markets/"+controller+"/vault"):unresolved();
- }
- // No source-bound verified 2026 deep route: old Maple hash routes are retired.
- if(p==="Maple Syrup"){
-  // All three URLs are sourced from Maple's own product-specific Earn links.
-  const canonical={
-   "0x80ac24aa929eaf5013f6436cda2a7ba190f5cc0b":"usdc",
-   "0x356b8d89c1e1239cbbb9de4815c39a1474d5ba7d":"usdt",
-   "0x87b65c4aaffa76881f9e96f3e7ed945ddfc3cd7a":"usdg"};
-  const slug=canonical[a];
-  return slug&&String(x.assetSymbol||"").toLowerCase()===slug&&
-   !!opAddr(x.depositRouter)&&!!opAddr(x.syrupWithdrawalManager)?
-   detail("https://app.maple.finance/earn?asset="+slug):unresolved();
- }
- if(p==="Maple Finance")return unresolved();
- if(p==="Stake DAO"){
-  // /yield?protocol=... is a directory, not a verified exact vault route.
-  return unresolved();
- }
- if(p==="Stake DAO Lockers"){
-  let locker=String(x.lockerSlug||sym).toLowerCase().replace(/^(sd|ve)/,"").replace(/[^a-z0-9]/g,"");
-  const allowed=["crv","fxn","fxs","yb","ynd","yfi","pendle","bal","bpt","spectra","sdt","cvx"];
-  return allowed.includes(locker)?detail("https://app.stakedao.org/lockers/"+locker):unresolved();
- }
- if(p==="Convex Finance"){
-  const pid=Number(x.boosterPid);
-  return x.boosterPid!=null&&Number.isSafeInteger(pid)&&pid>=0&&pid<2000?
-   detail("https://curve.convexfinance.com/stake/ethereum/"+pid):unresolved();
- }
- if(p==="IPOR Fusion")return a?detail("https://app.ipor.io/fusion/ethereum/"+a+"/vault-info"):unresolved();
- if(p==="SparkLend"){
-  // The SPK Farming Pool is a separate farm, not the Aave-style reserve.
-  if(/farming|reward|staking/i.test(m))return unresolved();
-  let token=asset;
-  if(token==="0x0000000000000000000000000000000000000000"&&sym.toUpperCase()==="ETH")
-   token="0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
-  return opAddr(token)?detail("https://app.spark.finance/markets/1/"+token):unresolved();
- }
- if(p==="Compound III"){
-  const market=String(x.compoundMarket||"").toLowerCase();
-  return /^[a-z0-9]{2,20}$/.test(market)&&market===String(x.assetSymbol||"").toLowerCase()?
-   detail("https://app.compound.xyz/?market="+market+"-mainnet"):unresolved();
- }
- if(p==="Sky Savings"){const known={USDS:"0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",DAI:"0x83f20f44975d03b1b09e64809b757c47f942beea"};return a&&known[x.assetSymbol]===a?detail("https://app.spark.finance/savings/mainnet/s"+x.assetSymbol.toLowerCase()):unresolved();}
- if(p==="Spark Savings"){const map={USDC:["0x28b3a8fb53b741a8fd78c0fb9a6b2393d896a43d","spusdc"],USDT:["0xe2e7a17dff93280dec073c995595155283e3c372","spusdt"],WETH:["0xfe6eb3b609a7c8352a241f7f3a21cea4e9209b8f","speth"],PYUSD:["0x80128dbb9f07b93dde62a6daeadb69ed14a7d354","sppyusd"]};
-  return a&&map[x.assetSymbol]?.[0]===a?detail("https://app.spark.finance/savings/mainnet/"+map[x.assetSymbol][1]):unresolved();}
- if(p==="Silo Vaults")return a?detail("https://app.silo.finance/vaults/ethereum-"+a):unresolved();
- if(p==="Harvest Finance")return a?detail("https://app.harvest.finance/ethereum/"+a):unresolved();
- if(p==="Gearbox Pools")return a?detail("https://app.gearbox.finance/earn/lp/1/"+a):unresolved();
- if(p==="Fluid Lending"){
-  const token=String(x.fluidAssetSymbol||sym).toLowerCase().replace(/[^a-z0-9]/g,"");
-  return token&&token.length<=28?detail("https://fluid.io/1/lending/"+token+"?mode=deposit"):unresolved();
- }
- if(p==="Fluid Vaults"){
-  const vaultId=String(x.fluidVaultId||"");
-  return /^[1-9][0-9]{0,5}$/.test(vaultId)?detail("https://fluid.io/1/borrowing/vaults/"+vaultId):unresolved();
- }
- if(p==="Fluid Smart Lending"){
-  const pair=String(x.fluidPair||"");
-  return /^[a-z0-9]+-[a-z0-9]+$/i.test(pair)?
-   detail("https://fluid.io/smart-lending/1/"+pair):unresolved();
- }
- // Do not make homepages, generic protocol directories or explorer pages primary.
- return unresolved();
+const p=String(x.protocol||""),a=opAddr(address),m=String(x.marketName||""),sym=String(x.assetSymbol||"");
+const id=OP_ID.test(String(marketId||""))?String(marketId).toLowerCase():null;
+const detail=url=>({url,kind:"detail"}),unresolved=()=>({url:null,kind:"unresolved"});
+if(p==="Aave V3"){
+// The GraphQL display name is NOT the Aave app's marketName query argument.
+// These route keys are from Aave's documented frontend links and market pool identities.
+const raw=(String(x.aaveMarketName||"")+" "+m).toLowerCase();
+let slug="";
+if(a==="0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2")slug="proto_mainnet_v3";
+else if(a==="0x4e033931ad43597d96d6bcc25c280717730b58b1")slug="proto_lido_v3";
+else if(raw.includes("horizon"))slug="proto_horizon_v3";
+else if(raw.includes("lido"))slug="proto_lido_v3";
+else if(raw==="aavev3ethereum "+sym.toLowerCase()||raw.startsWith("aavev3ethereum "+sym.toLowerCase()+" "))slug="proto_mainnet_v3";
+return slug?detail("https://app.aave.com/reserve-overview/?underlyingAsset="+asset+"&marketName="+slug):unresolved();
+}
+if(p==="Aave V4"){
+let id4=String(x.aaveReserveId||"").trim();
+if(/^1::0x[0-9a-f]{40}::[0-9]+$/i.test(id4))id4=btoa(id4).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+try{
+const decoded=atob(id4.replace(/-/g,"+").replace(/_/g,"/")+"==".slice(0,(4-id4.length%4)%4));
+return /^1::0x[0-9a-f]{40}::[0-9]+$/i.test(decoded)?
+detail("https://pro.aave.com/explore/reserve/"+id4):unresolved();
+}catch{return unresolved()}
+}
+if(p==="Aave V2")return unresolved();
+if(p==="Morpho Blue"){
+if(!id)return unresolved();
+const slug=m.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,80)||"market";
+return detail("https://app.morpho.org/ethereum/variable/"+id+"/"+slug);
+}
+if(p==="Morpho Vault V1"||p==="Morpho Vault V2"){
+if(!a)return unresolved();
+const slug=m.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"")
+.replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,110);
+return slug?detail("https://app.morpho.org/ethereum/vault/"+a+"/"+slug):unresolved();
+}
+if(p==="Euler Earn")return a?detail("https://app.euler.finance/earn/"+a+"?network=ethereum"):unresolved();
+if(p==="Euler EVK")return a?detail("https://app.euler.finance/vault/"+a+"?network=ethereum"):unresolved();
+if(p==="Beefy Vaults"){
+const v=String(x.beefyVaultId||"");
+return /^[\w.-]{1,120}$/.test(v)?detail("https://app.beefy.com/vault/"+encodeURIComponent(v)):unresolved();
+}
+if(p==="Fraxlend"){
+// Frax officially keys the /fraxlend/pair page by loan asset and collateral;
+// links are ambiguous if multiple pair versions share the same tokens.
+const collateral=opAddr(x.collateralToken);
+return a&&collateral&&x.fraxUniquePair===true?
+detail("https://app.frax.finance/fraxlend/pair?asset="+asset+"&collateral="+collateral):
+unresolved();
+}
+if(p==="Yearn V2"||p==="Yearn V3"||p==="Yearn Vaults")return a?
+detail("https://yearn.fi/vaults/1/"+a):unresolved();
+if(p==="CurveLend V1"||p==="CurveLend V2"){
+// Curve API delivers its own canonical lendingVaultUrls.deposit,
+// generated from controllerAddress rather than the vault or onchain ID.
+const official=String(x.curveOfficialDepositUrl||"");
+try{
+const url=new URL(official);
+if(url.protocol==="https:"&&(url.hostname==="www.curve.finance"||url.hostname==="curve.finance")
+&&url.pathname.startsWith("/lend/ethereum/markets/")&&url.pathname.endsWith("/vault"))
+return detail(url.href);
+}catch{}
+const controller=opAddr(x.curveController);
+return controller?detail("https://www.curve.finance/lend/ethereum/markets/"+controller+"/vault"):unresolved();
+}
+// No source-bound verified 2026 deep route: old Maple hash routes are retired.
+if(p==="Maple Syrup"){
+// All three URLs are sourced from Maple's own product-specific Earn links.
+const canonical={
+"0x80ac24aa929eaf5013f6436cda2a7ba190f5cc0b":"usdc",
+"0x356b8d89c1e1239cbbb9de4815c39a1474d5ba7d":"usdt",
+"0x87b65c4aaffa76881f9e96f3e7ed945ddfc3cd7a":"usdg"};
+const slug=canonical[a];
+return slug&&String(x.assetSymbol||"").toLowerCase()===slug&&
+!!opAddr(x.depositRouter)&&!!opAddr(x.syrupWithdrawalManager)?
+detail("https://app.maple.finance/earn?asset="+slug):unresolved();
+}
+if(p==="Maple Finance")return unresolved();
+if(p==="Stake DAO"){
+// /yield?protocol=... is a directory, not a verified exact vault route.
+return unresolved();
+}
+if(p==="Stake DAO Lockers"){
+let locker=String(x.lockerSlug||sym).toLowerCase().replace(/^(sd|ve)/,"").replace(/[^a-z0-9]/g,"");
+const allowed=["crv","fxn","fxs","yb","ynd","yfi","pendle","bal","bpt","spectra","sdt","cvx"];
+return allowed.includes(locker)?detail("https://app.stakedao.org/lockers/"+locker):unresolved();
+}
+if(p==="Convex Finance"){
+const pid=Number(x.boosterPid);
+return x.boosterPid!=null&&Number.isSafeInteger(pid)&&pid>=0&&pid<2000?
+detail("https://curve.convexfinance.com/stake/ethereum/"+pid):unresolved();
+}
+if(p==="IPOR Fusion")return a?detail("https://app.ipor.io/fusion/ethereum/"+a+"/vault-info"):unresolved();
+if(p==="SparkLend"){
+// The SPK Farming Pool is a separate farm, not the Aave-style reserve.
+if(/farming|reward|staking/i.test(m))return unresolved();
+let token=asset;
+if(token==="0x0000000000000000000000000000000000000000"&&sym.toUpperCase()==="ETH")
+token="0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
+return opAddr(token)?detail("https://app.spark.finance/markets/1/"+token):unresolved();
+}
+if(p==="Compound III"){
+const market=String(x.compoundMarket||"").toLowerCase();
+return /^[a-z0-9]{2,20}$/.test(market)&&market===String(x.assetSymbol||"").toLowerCase()?
+detail("https://app.compound.xyz/?market="+market+"-mainnet"):unresolved();
+}
+if(p==="Sky Savings"){const known={USDS:"0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",DAI:"0x83f20f44975d03b1b09e64809b757c47f942beea"};return a&&known[x.assetSymbol]===a?detail("https://app.spark.finance/savings/mainnet/s"+x.assetSymbol.toLowerCase()):unresolved();}
+if(p==="Spark Savings"){const map={USDC:["0x28b3a8fb53b741a8fd78c0fb9a6b2393d896a43d","spusdc"],USDT:["0xe2e7a17dff93280dec073c995595155283e3c372","spusdt"],WETH:["0xfe6eb3b609a7c8352a241f7f3a21cea4e9209b8f","speth"],PYUSD:["0x80128dbb9f07b93dde62a6daeadb69ed14a7d354","sppyusd"]};
+return a&&map[x.assetSymbol]?.[0]===a?detail("https://app.spark.finance/savings/mainnet/"+map[x.assetSymbol][1]):unresolved();}
+if(p==="Silo Vaults")return a?detail("https://app.silo.finance/vaults/ethereum-"+a):unresolved();
+if(p==="Harvest Finance")return a?detail("https://app.harvest.finance/ethereum/"+a):unresolved();
+if(p==="Gearbox Pools")return a?detail("https://app.gearbox.finance/earn/lp/1/"+a):unresolved();
+if(p==="Fluid Lending"){
+const token=String(x.fluidAssetSymbol||sym).toLowerCase().replace(/[^a-z0-9]/g,"");
+return token&&token.length<=28?detail("https://fluid.io/1/lending/"+token+"?mode=deposit"):unresolved();
+}
+if(p==="Fluid Vaults"){
+const vaultId=String(x.fluidVaultId||"");
+return /^[1-9][0-9]{0,5}$/.test(vaultId)?detail("https://fluid.io/1/borrowing/vaults/"+vaultId):unresolved();
+}
+if(p==="Fluid Smart Lending"){
+const pair=String(x.fluidPair||"");
+return /^[a-z0-9]+-[a-z0-9]+$/i.test(pair)?
+detail("https://fluid.io/smart-lending/1/"+pair):unresolved();
+}
+// Do not make homepages, generic protocol directories or explorer pages primary.
+return unresolved();
 }
 function opPut(out,x){
- const asset=opAddr(x.asset),tvl=opNum(x.tvlUsdEstimate);
- if(!asset||tvl===null||tvl<=100||!x.protocol)return;
- const address=opAddr(x.address),marketId=OP_ID.test(String(x.marketId||""))?String(x.marketId).toLowerCase():null;
- const poolId=String(x.poolId||"").slice(0,140);
-  const dapp=opDappLink(x,address,marketId,asset);
-  const rawRate=opNum(x.lendApr),checkedRate=rawRate!==null&&rawRate>=-100&&rawRate<=1000?rawRate:null;
- const id="1:"+String(x.protocol).toLowerCase()+":"+(address||marketId||poolId||asset)+":"+asset+":"+(marketId||"");
- const entry={id,chainId:1,protocol:String(x.protocol).slice(0,80),marketName:String(x.marketName||x.protocol).slice(0,140),
-  asset,assetSymbol:String(x.assetSymbol||"").slice(0,35),address,marketId,poolId,tvlUsdEstimate:tvl,
-  lendApr:checkedRate,rateType:x.rateType==="APR"?"APR":"APY",rateSource:String(x.rateSource||"").slice(0,110),
-  utilizationPercent:opNum(x.utilizationPercent),tvlSource:String(x.tvlSource||"").slice(0,160),
-  dappUrl:dapp.url,dappLinkType:dapp.kind,
-   sourceUrl:String(x.sourceUrl||"").slice(0,220),adapterStatus:String(x.adapterStatus||"discovery_only_not_verified").slice(0,100),
-  depositRouter:opAddr(x.depositRouter),syrupWithdrawalManager:opAddr(x.syrupWithdrawalManager),
-  fraxUniquePair:x.fraxUniquePair===true,analyticsUrl:String(x.analyticsUrl||"").slice(0,245),
-  fraxlendDeployer:opAddr(x.fraxlendDeployer),
-  withdrawalStatus:String(x.withdrawalStatus||"").slice(0,110),
-  availableWithdrawLiquidityUsd:opNum(x.availableWithdrawLiquidityUsd),
-  depositCapacityRaw:String(x.depositCapacityRaw||"").slice(0,85),
-  boosterPid:Number.isSafeInteger(Number(x.boosterPid))&&x.boosterPid!=null?Number(x.boosterPid):null,
-  registryVerified:!!x.registryVerified,
-   aaveMarketName:String(x.aaveMarketName||"").slice(0,100),aaveReserveId:String(x.aaveReserveId||"").slice(0,180),
-   stakeDaoProtocol:String(x.stakeDaoProtocol||"").slice(0,40),curveMarketSlug:String(x.curveMarketSlug||"").slice(0,80),
-   curveController:opAddr(x.curveController),curveOfficialDepositUrl:String(x.curveOfficialDepositUrl||"").slice(0,280),lockerSlug:String(x.lockerSlug||"").slice(0,40),
-   fluidVaultId:String(x.fluidVaultId||"").slice(0,12),fluidPair:String(x.fluidPair||"").slice(0,70),
-   fluidAssetSymbol:String(x.fluidAssetSymbol||"").slice(0,40),compoundMarket:String(x.compoundMarket||"").slice(0,35),
-  convexReceiptToken:opAddr(x.convexReceiptToken),convexGauge:opAddr(x.convexGauge),
-  lpComposition:x.lpComposition||null,depositAssetType:"erc20-or-unknown",singleTokenConversionStatus:"not_indexed",
-   collateralToken:opAddr(x.collateralToken),collateralSymbol:String(x.collateralSymbol||"").slice(0,35),
-  beefyVaultId:String(x.beefyVaultId||"").slice(0,120),beefyOracleId:String(x.beefyOracleId||"").slice(0,130),
-  beefyAssetSymbols:Array.isArray(x.beefyAssetSymbols)?x.beefyAssetSymbols.map(z=>String(z).slice(0,40)):[]};
- entry.additionalAssets=Array.isArray(x.additionalAssets)?x.additionalAssets.map(opAddr).filter(Boolean):[];
- entry.additionalAssetSymbols=Array.isArray(x.additionalAssetSymbols)?x.additionalAssetSymbols.map(z=>String(z||"").slice(0,32)):[];
- entry.depositMode=String(x.depositMode||"single-token");
- entry.indexOnly=entry.depositMode.startsWith("underlying basket;")||(!address&&!marketId);
- entry.directDepositCompatible=x.directDepositCompatible!==false&&!entry.indexOnly;
- entry.rateWarning=rawRate!==null&&checkedRate===null?"Unverified provider rate suppressed (invalid or >1,000%)":null;
- const old=out.get(id);
- if(!old||String(x.sourceUrl||"").startsWith("https://hub.stakedao.org/")||(!old.registryVerified&&entry.registryVerified)||(!old.address&&entry.address))out.set(id,entry);
+const asset=opAddr(x.asset),tvl=opNum(x.tvlUsdEstimate);
+if(!asset||tvl===null||tvl<=100||!x.protocol)return;
+const address=opAddr(x.address),marketId=OP_ID.test(String(x.marketId||""))?String(x.marketId).toLowerCase():null;
+const poolId=String(x.poolId||"").slice(0,140);
+const dapp=opDappLink(x,address,marketId,asset);
+const rawRate=opNum(x.lendApr),checkedRate=rawRate!==null&&rawRate>=-100&&rawRate<=1000?rawRate:null;
+const id="1:"+String(x.protocol).toLowerCase()+":"+(address||marketId||poolId||asset)+":"+asset+":"+(marketId||"");
+const entry={id,chainId:1,protocol:String(x.protocol).slice(0,80),marketName:String(x.marketName||x.protocol).slice(0,140),
+asset,assetSymbol:String(x.assetSymbol||"").slice(0,35),address,marketId,poolId,tvlUsdEstimate:tvl,
+lendApr:checkedRate,rateType:x.rateType==="APR"?"APR":"APY",rateSource:String(x.rateSource||"").slice(0,110),
+utilizationPercent:opNum(x.utilizationPercent),tvlSource:String(x.tvlSource||"").slice(0,160),
+dappUrl:dapp.url,dappLinkType:dapp.kind,
+sourceUrl:String(x.sourceUrl||"").slice(0,220),adapterStatus:String(x.adapterStatus||"discovery_only_not_verified").slice(0,100),
+depositRouter:opAddr(x.depositRouter),syrupWithdrawalManager:opAddr(x.syrupWithdrawalManager),
+fraxUniquePair:x.fraxUniquePair===true,analyticsUrl:String(x.analyticsUrl||"").slice(0,245),
+fraxlendDeployer:opAddr(x.fraxlendDeployer),
+withdrawalStatus:String(x.withdrawalStatus||"").slice(0,110),
+availableWithdrawLiquidityUsd:opNum(x.availableWithdrawLiquidityUsd),
+depositCapacityRaw:String(x.depositCapacityRaw||"").slice(0,85),
+boosterPid:Number.isSafeInteger(Number(x.boosterPid))&&x.boosterPid!=null?Number(x.boosterPid):null,
+registryVerified:!!x.registryVerified,
+aaveMarketName:String(x.aaveMarketName||"").slice(0,100),aaveReserveId:String(x.aaveReserveId||"").slice(0,180),
+stakeDaoProtocol:String(x.stakeDaoProtocol||"").slice(0,40),curveMarketSlug:String(x.curveMarketSlug||"").slice(0,80),
+curveController:opAddr(x.curveController),curveOfficialDepositUrl:String(x.curveOfficialDepositUrl||"").slice(0,280),lockerSlug:String(x.lockerSlug||"").slice(0,40),
+fluidVaultId:String(x.fluidVaultId||"").slice(0,12),fluidPair:String(x.fluidPair||"").slice(0,70),
+fluidAssetSymbol:String(x.fluidAssetSymbol||"").slice(0,40),compoundMarket:String(x.compoundMarket||"").slice(0,35),
+convexReceiptToken:opAddr(x.convexReceiptToken),convexGauge:opAddr(x.convexGauge),
+lpComposition:x.lpComposition||null,depositAssetType:"erc20-or-unknown",singleTokenConversionStatus:"not_indexed",
+collateralToken:opAddr(x.collateralToken),collateralSymbol:String(x.collateralSymbol||"").slice(0,35),
+beefyVaultId:String(x.beefyVaultId||"").slice(0,120),beefyOracleId:String(x.beefyOracleId||"").slice(0,130),
+beefyAssetSymbols:Array.isArray(x.beefyAssetSymbols)?x.beefyAssetSymbols.map(z=>String(z).slice(0,40)):[]};
+entry.additionalAssets=Array.isArray(x.additionalAssets)?x.additionalAssets.map(opAddr).filter(Boolean):[];
+entry.additionalAssetSymbols=Array.isArray(x.additionalAssetSymbols)?x.additionalAssetSymbols.map(z=>String(z||"").slice(0,32)):[];
+entry.depositMode=String(x.depositMode||"single-token");
+entry.indexOnly=entry.depositMode.startsWith("underlying basket;")||(!address&&!marketId);
+entry.directDepositCompatible=x.directDepositCompatible!==false&&!entry.indexOnly;
+entry.rateWarning=rawRate!==null&&checkedRate===null?"Unverified provider rate suppressed (invalid or >1,000%)":null;
+const old=out.get(id);
+if(!old||String(x.sourceUrl||"").startsWith("https://hub.stakedao.org/")||(!old.registryVerified&&entry.registryVerified)||(!old.address&&entry.address))out.set(id,entry);
 }
 async function opGet(url){
- const r=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});
- if(!r.ok)throw Error("HTTP "+r.status+" from "+new URL(url).hostname);
- return await r.json();
+const r=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});
+if(!r.ok)throw Error("HTTP "+r.status+" from "+new URL(url).hostname);
+return await r.json();
 }
 
 /* v91: strict source-bound Ethereum single-asset yield discoveries.
-   A dapp URL must identify the actual official supply/vault interface.
-   Native source identity establishes a trusted contract-specific route;
-   wallet interactivity is not claimed to be individually browser-tested. */
+A dapp URL must identify the actual official supply/vault interface.
+Native source identity establishes a trusted contract-specific route;
+wallet interactivity is not claimed to be individually browser-tested. */
 const OP_KNOWN_UNAVAILABLE_DAPPS=new Set(["0xe4db1c5a1b709ce4d2ada6985d9d506e58f73829","0x0655977feb2f289a4ab78af67bab0d17aab84367","0xbe53a109b494e5c9f97b9cd39fe969be68bf6204","0xde6c23e561f3e55846207ec45a91b777e0f7c889","0xe48fc1a3fd6c3da483fb587d6c24151e402be02c","0x6bb9d07be70d5c2c80c30b469759be92f6405c6b","0xf5730f6f5bcc2a3e98da199f40b1a8af1ac37a43","0x5e577efb2807d106e2a8bdde3fc5fcffffc9ec13","0x6e77018ee146d520edfc05f7ca33585ccedc7ea8","0x1c7245863000722a71f98dc8ebfe704579f13056","0xec7fe6e856fab7b3f6f82787ae73bc70a1e70192","0xbff47bd3916c89f366fa7517049ce18808c6dbf7","0x7b5a0182e400b241b317e781a4e9dedfc1429822","0x696d02db93291651ed510704c9b286841d506987","0xf470eb50b4a60c9b069f7fd6032532b8f5cc014d","0x3ed6aa32c930253fc990de58ff882b9186cd0072","0x697c54a84d83f37380d034e2bfc6f7ce8d89f4ee","0x9cfb40acedac259b1d23e790f6c6d0c3898361ad","0x46e9893422b9ae9246793489433f72c548cb2455","0xd91b6ded55c0fba2c1e88f2cdf6e051ecd788952","0x620082f33d442e5806122f71a72b12134f75ff2d","0xf20b02131c45b22e147c98e30cc889a20dc8a00d"]);
 function opAnnualizedApr(x){
- const y=opNum(x?.lendApr);
- if(y===null||y<=0||y>1000)return null;
- const apr=x.rateType==="APR"?y:Math.log1p(y/100)*100;
- return Number.isFinite(apr)?apr:null;
+const y=opNum(x?.lendApr);
+if(y===null||y<=0||y>1000)return null;
+const apr=x.rateType==="APR"?y:Math.log1p(y/100)*100;
+return Number.isFinite(apr)?apr:null;
 }
 function opNativeDepositDapp(x){
- if(x.dappLinkType!=="detail"||!x.dappUrl||OP_KNOWN_UNAVAILABLE_DAPPS.has(x.address))return false;
- let u;
- try{u=new URL(x.dappUrl);if(u.protocol!=="https:"||u.username||u.password)return false}catch{return false}
- const p=x.protocol,a=x.address,id=x.marketId,asset=x.asset;
- if(p==="Morpho Blue")return !!id&&u.hostname==="app.morpho.org"&&
-   u.pathname.startsWith("/ethereum/variable/"+id+"/");
- if(p==="Morpho Vault V1"||p==="Morpho Vault V2")return !!a&&
-   u.hostname==="app.morpho.org"&&u.pathname.startsWith("/ethereum/vault/"+a+"/");
- if(p==="Yearn V2"||p==="Yearn V3")return !!a&&
-   u.hostname==="yearn.fi"&&u.pathname==="/vaults/1/"+a;
- if(p==="Aave V3")return !!a&&u.hostname==="app.aave.com"&&
-   u.pathname==="/reserve-overview/"&&u.searchParams.get("underlyingAsset")===asset&&
-   /^proto_(mainnet|lido|horizon)_v3$/.test(u.searchParams.get("marketName")||"");
- if(p==="Aave V4")return !!a&&u.hostname==="pro.aave.com"&&
-   /^\/explore\/reserve\/[A-Za-z0-9_-]+$/.test(u.pathname)&&!!x.aaveReserveId;
- if(p==="CurveLend V1"||p==="CurveLend V2")return !!a&&
-   (u.hostname==="www.curve.finance"||u.hostname==="curve.finance")&&
-   /^\/lend\/ethereum\/markets\/0x[a-f0-9]{40}\/vault$/i.test(u.pathname)&&
-   !!x.curveController&&u.pathname.toLowerCase().includes(x.curveController);
- if(p==="Euler Earn")return !!a&&u.hostname==="app.euler.finance"&&
-  u.pathname.toLowerCase()==="/earn/"+a&&u.searchParams.get("network")==="ethereum";
- if(p==="Euler EVK")return !!a&&u.hostname==="app.euler.finance"&&
-   u.pathname.toLowerCase()==="/vault/"+a&&u.searchParams.get("network")==="ethereum";
- if(p==="Beefy Vaults")return !!a&&u.hostname==="app.beefy.com"&&
-   u.pathname==="/vault/"+encodeURIComponent(x.beefyVaultId);
- if(p==="SparkLend")return !!asset&&u.hostname==="app.spark.finance"&&
-   u.pathname.toLowerCase()==="/markets/1/"+asset;
- if(p==="Compound III")return !!a&&u.hostname==="app.compound.xyz"&&
-   u.pathname==="/"&&u.searchParams.get("market")===String(x.compoundMarket||"").toLowerCase()+"-mainnet"&&
-   String(x.assetSymbol||"").toLowerCase()===String(x.compoundMarket||"").toLowerCase();
- if(p==="Maple Syrup"){
-  const allowed={
-   "0x80ac24aa929eaf5013f6436cda2a7ba190f5cc0b":"usdc",
-   "0x356b8d89c1e1239cbbb9de4815c39a1474d5ba7d":"usdt",
-   "0x87b65c4aaffa76881f9e96f3e7ed945ddfc3cd7a":"usdg"};
-  const slug=allowed[a];
-  return !!slug&&!!opAddr(x.depositRouter)&&!!opAddr(x.syrupWithdrawalManager)&&
-   String(x.assetSymbol||"").toLowerCase()===slug&&
-   u.hostname==="app.maple.finance"&&u.pathname==="/earn"&&
-   u.searchParams.get("asset")===slug;
- }
- if(p==="Fraxlend")return false; // Quarantine until pair-specific UI points at the requested contract.
- if(p==="Stake DAO Lockers")return ["crv","yb","fxn"].includes(x.lockerSlug)&&!!opAddr(x.depositRouter)&&
-   u.hostname==="app.stakedao.org"&&u.pathname==="/lockers/"+x.lockerSlug;
- if(p==="Sky Savings")return !!a&&u.hostname==="app.spark.finance"&&
-  u.pathname==="/savings/mainnet/s"+String(x.assetSymbol).toLowerCase()&&
-  ({USDS:"0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",DAI:"0x83f20f44975d03b1b09e64809b757c47f942beea"})[x.assetSymbol]===a;
- if(p==="Spark Savings")return !!a&&u.hostname==="app.spark.finance"&&
-  ({USDC:["0x28b3a8fb53b741a8fd78c0fb9a6b2393d896a43d","spusdc"],USDT:["0xe2e7a17dff93280dec073c995595155283e3c372","spusdt"],WETH:["0xfe6eb3b609a7c8352a241f7f3a21cea4e9209b8f","speth"],PYUSD:["0x80128dbb9f07b93dde62a6daeadb69ed14a7d354","sppyusd"]})[x.assetSymbol]?.[0]===a&&
-  u.pathname==="/savings/mainnet/"+({USDC:"spusdc",USDT:"spusdt",WETH:"speth",PYUSD:"sppyusd"})[x.assetSymbol];
- if(p==="Silo Vaults")return !!a&&u.hostname==="app.silo.finance"&&
-  u.pathname.toLowerCase()==="/vaults/ethereum-"+a;
- if(p==="Harvest Finance")return !!a&&u.hostname==="app.harvest.finance"&&
-  u.pathname.toLowerCase()==="/ethereum/"+a;
- if(p==="Gearbox Pools")return !!a&&u.hostname==="app.gearbox.finance"&&
-  u.pathname.toLowerCase()==="/earn/lp/1/"+a;
- if(p==="Fluid Lending")return !!a&&u.hostname==="fluid.io"&&
-   u.pathname.startsWith("/1/lending/")&&u.searchParams.get("mode")==="deposit";
- if(p==="IPOR Fusion")return !!a&&u.hostname==="app.ipor.io"&&
-   u.pathname==="/fusion/ethereum/"+a+"/vault-info";
- return false;
+if(x.dappLinkType!=="detail"||!x.dappUrl||OP_KNOWN_UNAVAILABLE_DAPPS.has(x.address))return false;
+let u;
+try{u=new URL(x.dappUrl);if(u.protocol!=="https:"||u.username||u.password)return false}catch{return false}
+const p=x.protocol,a=x.address,id=x.marketId,asset=x.asset;
+if(p==="Morpho Blue")return !!id&&u.hostname==="app.morpho.org"&&
+u.pathname.startsWith("/ethereum/variable/"+id+"/");
+if(p==="Morpho Vault V1"||p==="Morpho Vault V2")return !!a&&
+u.hostname==="app.morpho.org"&&u.pathname.startsWith("/ethereum/vault/"+a+"/");
+if(p==="Yearn V2"||p==="Yearn V3")return !!a&&
+u.hostname==="yearn.fi"&&u.pathname==="/vaults/1/"+a;
+if(p==="Aave V3")return !!a&&u.hostname==="app.aave.com"&&
+u.pathname==="/reserve-overview/"&&u.searchParams.get("underlyingAsset")===asset&&
+/^proto_(mainnet|lido|horizon)_v3$/.test(u.searchParams.get("marketName")||"");
+if(p==="Aave V4")return !!a&&u.hostname==="pro.aave.com"&&
+/^\/explore\/reserve\/[A-Za-z0-9_-]+$/.test(u.pathname)&&!!x.aaveReserveId;
+if(p==="CurveLend V1"||p==="CurveLend V2")return !!a&&
+(u.hostname==="www.curve.finance"||u.hostname==="curve.finance")&&
+/^\/lend\/ethereum\/markets\/0x[a-f0-9]{40}\/vault$/i.test(u.pathname)&&
+!!x.curveController&&u.pathname.toLowerCase().includes(x.curveController);
+if(p==="Euler Earn")return !!a&&u.hostname==="app.euler.finance"&&
+u.pathname.toLowerCase()==="/earn/"+a&&u.searchParams.get("network")==="ethereum";
+if(p==="Euler EVK")return !!a&&u.hostname==="app.euler.finance"&&
+u.pathname.toLowerCase()==="/vault/"+a&&u.searchParams.get("network")==="ethereum";
+if(p==="Beefy Vaults")return !!a&&u.hostname==="app.beefy.com"&&
+u.pathname==="/vault/"+encodeURIComponent(x.beefyVaultId);
+if(p==="SparkLend")return !!asset&&u.hostname==="app.spark.finance"&&
+u.pathname.toLowerCase()==="/markets/1/"+asset;
+if(p==="Compound III")return !!a&&u.hostname==="app.compound.xyz"&&
+u.pathname==="/"&&u.searchParams.get("market")===String(x.compoundMarket||"").toLowerCase()+"-mainnet"&&
+String(x.assetSymbol||"").toLowerCase()===String(x.compoundMarket||"").toLowerCase();
+if(p==="Maple Syrup"){
+const allowed={
+"0x80ac24aa929eaf5013f6436cda2a7ba190f5cc0b":"usdc",
+"0x356b8d89c1e1239cbbb9de4815c39a1474d5ba7d":"usdt",
+"0x87b65c4aaffa76881f9e96f3e7ed945ddfc3cd7a":"usdg"};
+const slug=allowed[a];
+return !!slug&&!!opAddr(x.depositRouter)&&!!opAddr(x.syrupWithdrawalManager)&&
+String(x.assetSymbol||"").toLowerCase()===slug&&
+u.hostname==="app.maple.finance"&&u.pathname==="/earn"&&
+u.searchParams.get("asset")===slug;
+}
+if(p==="Fraxlend")return false; // Quarantine until pair-specific UI points at the requested contract.
+if(p==="Stake DAO Lockers")return ["crv","yb","fxn"].includes(x.lockerSlug)&&!!opAddr(x.depositRouter)&&
+u.hostname==="app.stakedao.org"&&u.pathname==="/lockers/"+x.lockerSlug;
+if(p==="Sky Savings")return !!a&&u.hostname==="app.spark.finance"&&
+u.pathname==="/savings/mainnet/s"+String(x.assetSymbol).toLowerCase()&&
+({USDS:"0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",DAI:"0x83f20f44975d03b1b09e64809b757c47f942beea"})[x.assetSymbol]===a;
+if(p==="Spark Savings")return !!a&&u.hostname==="app.spark.finance"&&
+({USDC:["0x28b3a8fb53b741a8fd78c0fb9a6b2393d896a43d","spusdc"],USDT:["0xe2e7a17dff93280dec073c995595155283e3c372","spusdt"],WETH:["0xfe6eb3b609a7c8352a241f7f3a21cea4e9209b8f","speth"],PYUSD:["0x80128dbb9f07b93dde62a6daeadb69ed14a7d354","sppyusd"]})[x.assetSymbol]?.[0]===a&&
+u.pathname==="/savings/mainnet/"+({USDC:"spusdc",USDT:"spusdt",WETH:"speth",PYUSD:"sppyusd"})[x.assetSymbol];
+if(p==="Silo Vaults")return !!a&&u.hostname==="app.silo.finance"&&
+u.pathname.toLowerCase()==="/vaults/ethereum-"+a;
+if(p==="Harvest Finance")return !!a&&u.hostname==="app.harvest.finance"&&
+u.pathname.toLowerCase()==="/ethereum/"+a;
+if(p==="Gearbox Pools")return !!a&&u.hostname==="app.gearbox.finance"&&
+u.pathname.toLowerCase()==="/earn/lp/1/"+a;
+if(p==="Fluid Lending")return !!a&&u.hostname==="fluid.io"&&
+u.pathname.startsWith("/1/lending/")&&u.searchParams.get("mode")==="deposit";
+if(p==="IPOR Fusion")return !!a&&u.hostname==="app.ipor.io"&&
+u.pathname==="/fusion/ethereum/"+a+"/vault-info";
+return false;
 }
 function opEligibleDiscovery(x){
- // Original governance deposits into Stake DAO liquid lockers are permanently
- // locked. Unstaking sdTokens from a gauge does not redeem the original token.
- // Under CurveYield's same-asset immediate-withdrawal rule, exclude lockers
- // while leaving independently redeemable Stake DAO vaults eligible.
- if(x.protocol==="Stake DAO Lockers")return false;
- if(x.chainId!==1||!opAddr(x.asset)||!opAddr(x.address)||
-    x.registryVerified!==true||x.indexOnly||x.directDepositCompatible!==true||
-    x.depositMode!=="single-token"||x.depositAssetType!=="erc20-or-unknown"||
-    x.lpComposition||x.additionalAssets?.length||x.beefyAssetSymbols?.length)return false;
- const symbol=String(x.assetSymbol||"").toLowerCase();
- if(!symbol||/^staked-g\(yb-/i.test(symbol)||
-    /(?:^|[-_/])(?:lp|bpt|3crv|2crv|4crv)(?:$|[-_/])|(?:[-_]lp|crv-f)$/i.test(symbol))return false;
- const apr=opAnnualizedApr(x);
- return apr!==null&&apr>1&&opNativeDepositDapp(x);
+// Original governance deposits into Stake DAO liquid lockers are permanently
+// locked. Unstaking sdTokens from a gauge does not redeem the original token.
+// Under CurveYield's same-asset immediate-withdrawal rule, exclude lockers
+// while leaving independently redeemable Stake DAO vaults eligible.
+if(x.protocol==="Stake DAO Lockers")return false;
+if(x.chainId!==1||!opAddr(x.asset)||!opAddr(x.address)||
+x.registryVerified!==true||x.indexOnly||x.directDepositCompatible!==true||
+x.depositMode!=="single-token"||x.depositAssetType!=="erc20-or-unknown"||
+x.lpComposition||x.additionalAssets?.length||x.beefyAssetSymbols?.length)return false;
+const symbol=String(x.assetSymbol||"").toLowerCase();
+if(!symbol||/^staked-g\(yb-/i.test(symbol)||
+/(?:^|[-_/])(?:lp|bpt|3crv|2crv|4crv)(?:$|[-_/])|(?:[-_]lp|crv-f)$/i.test(symbol))return false;
+const apr=opAnnualizedApr(x);
+return apr!==null&&apr>1&&opNativeDepositDapp(x);
 }
 
 async function opBuild(research=false, sourceOnly=null){
- let curveByLp=null,curveByCoins=null,convexPools=null,convexRpcCall=null;
- let fraxlendRegisteredCount=0,fraxlendDecodedCount=0,fraxlendPricedCount=0,fraxlendCatalogCount=0;
- const out=new Map(),failures=[],status=[],gaps=[],put=x=>opPut(out,x);
- // Re-enable source-bound discovery from existing collectors without restoring
- // DeFiLlama's unresolved synthetic/opague pool rows.
- const nativeSources=new Set(["IPOR Fusion v2",
- "Curve official Ethereum LP composition registry","Aave V4 native GraphQL Ethereum spoke reserves",
- "Aave V3 native GraphQL Ethereum market reserves","Yearn Kong REST V2/V3",
- "Yearn yDaemon official legacy vault reconciliation","Curve official Ethereum lending",
- "Fluid official fTokens","Fluid smart lending dual-token","Fluid collateral borrow vaults",
- "Euler EVK official Ethereum vaults","Beefy official vault/TVL/APY",
- "Beefy official LP component balances Ethereum","SparkLend Ethereum native reserves",
- "Compound III native Ethereum Comets","Morpho Blue complete Ethereum market index",
- "Stake DAO Hub comprehensive Ethereum VaultV2/V1","Stake DAO Hub lockers comprehensive",
- "Stake DAO native strategy registry","Stake DAO native locker registry",
- "Maple Finance official V2 pools","Convex Booster onchain batched pool registry",
- "Convex native receipt supply and Curve LP TVL",
- "Fraxlend native registry and pair-level Ethereum RPC",
- "Balancer official Ethereum BPT token composition"]);
- // The direct vault-eligible catalog retains the v104 provider set.
- // Research failures must not delay direct-market browsing.
- const directSources=new Set([
- "Curve official Ethereum LP composition registry",
- "Aave V4 native GraphQL Ethereum spoke reserves",
- "Aave V3 native GraphQL Ethereum market reserves",
- "Euler EVK official Ethereum vaults",
- "Beefy official vault/TVL/APY",
- "SparkLend Ethereum native reserves",
- "Compound III native Ethereum Comets"]);
- const allowedDiscoverySource=name=>sourceOnly?(name===sourceOnly||(sourceOnly==="IPOR Fusion v2"&&name==="IPOR onchain ERC4626 deposit capacity")||(sourceOnly==="Fluid official fTokens"&&name==="Fluid onchain ERC4626 deposit capacity")||(["Curve official Ethereum lending","Maple Finance official V2 pools","Yearn Kong REST V2/V3"].includes(sourceOnly)&&name==="Independent ERC4626 deposit eligibility")):(research?nativeSources:directSources).has(name)||(research&&(/^Morpho Vault V[12] bulk USD$/.test(name)||/^Morpho REST v0\/vaults-v[12]$/.test(name)));
- const collect=async(name,fn)=>{
-  // v91: skip network requests to providers whose opportunities cannot meet
-  // the native single-asset deposit + exact front-end + >1% yield rules.
-  if(!allowedDiscoverySource(name))return;
-  try{await fn();status.push({name,status:"ok"})}
-  catch(e){failures.push({source:name,error:String(e?.message||e).slice(0,170)});status.push({name,status:"failed"})}};
- await collect("DeFiLlama yields",async()=>{
-  const j=await opGet("https://yields.llama.fi/pools");if(!Array.isArray(j?.data))throw Error("Invalid yields schema");
-  for(const p of j.data){
-   if(String(p.chain||"").toLowerCase()!=="ethereum")continue;
-   const protocol=opName(p.project,p.poolMeta);if(!protocol)continue;
-   const addresses=Array.isArray(p.underlyingTokens)?p.underlyingTokens.map(x=>opAddr(x?.address||x)).filter(Boolean):[];
-   // Convex's public index sometimes describes a basket of underlying pool coins,
-   // NOT the actual depositable LP token. Preserve those records for aggregate
-   // discovery, but never label them single-token compatible or permit allocation.
-   const convexBasket=protocol==="Convex Finance"&&addresses.length>1;
-   if(addresses.length===0||(addresses.length!==1&&!convexBasket))continue;
-   const pool=String(p.pool||"");
-   put({protocol,address:opAddr(pool),marketId:OP_ID.test(pool)?pool:null,poolId:pool,
-    asset:addresses[0],assetSymbol:convexBasket?"Basket (unverified LP)":p.symbol,
-    additionalAssets:convexBasket?addresses.slice(1):[],
-    additionalAssetSymbols:convexBasket?[String(p.symbol||"Curve pool")]:[],
-    depositMode:convexBasket?"underlying basket; LP deposit token not verified":"single-token",
-    directDepositCompatible:!convexBasket,
-    marketName:p.poolMeta||p.symbol||protocol,
-    tvlUsdEstimate:p.tvlUsd,lendApr:p.apy,rateType:"APY",rateSource:"DeFiLlama public yields",
-    sourceUrl:"https://yields.llama.fi/pools"});
-  }
- });
- await Promise.all([
-  collect("IPOR Fusion v2",async()=>{
-   const j=await opGet("https://api.ipor.io/v2/fusion/vaults");
-   if(!Array.isArray(j?.vaults))throw Error("Invalid IPOR schema");
-   for(const v of j.vaults)if(Number(v.chainId)===1)put({protocol:"IPOR Fusion",address:v.address,asset:v.assetAddress,
-    assetSymbol:v.asset,marketName:v.name,tvlUsdEstimate:v.tvl,lendApr:v.netApy??v.apy,rateType:"APY",
-    rateSource:v.netApy!=null?"IPOR after-fees net APY":"IPOR before-fees APY",
-    sourceUrl:"https://api.ipor.io/v2/fusion/vaults",registryVerified:true});
-  }),
-  collect("SparkLend Ethereum native reserves",async()=>{
- const registry="0x02c3ea4e34c0cbd694d2adfa2c690eecbc1793ee",mc="0xca11bde05977b3631167028862be2a173976ca11";
- const endpoints=["https://ethereum-rpc.publicnode.com","https://eth.llamarpc.com","https://eth.drpc.org"];
- const word=n=>BigInt(n).toString(16).padStart(64,"0"),addressWord=a=>a.slice(2).padStart(64,"0");
- const addr=s=>opAddr("0x"+s.slice(-40));
- const read=(s,o)=>{const h=s.slice(o*2,(o+32)*2);if(h.length!==64)throw Error("Spark ABI truncated");return BigInt("0x"+h)};
- let pref=0;
- const rpc=async(to,data)=>{
-  let err;
-  for(let n=0;n<endpoints.length;n++){
-   const index=(pref+n)%endpoints.length;
-   try{
-    const r=await fetch(endpoints[index],{method:"POST",headers:{"content-type":"application/json"},
-     body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_call",params:[{to,data,gas:"0x1c9c380"},"latest"]}),
-     signal:AbortSignal.timeout(18000)});
-    const j=await r.json();
-    if(!r.ok||j?.error||!/^0x[0-9a-f]+$/i.test(j?.result||""))
-     throw Error("Spark RPC "+r.status+" "+JSON.stringify(j?.error||j).slice(0,140));
-    pref=index;return j.result.toLowerCase();
-   }catch(e){err=e}
-  }
-  throw err||Error("Spark RPC unavailable");
- };
- const locate=async sel=>{
-  const h=(await rpc(registry,sel)).slice(2),a=addr(h);
-  if(h.length!==64||!a||/^0x0{40}$/.test(a))throw Error("Spark registry address invalid");
-  return a;
- };
- const [pool,provider,oracle]=await Promise.all([
-  locate("0x026b1d5f"),locate("0xe860accb"),locate("0xfca513a8")]);
- const ret=(await rpc(pool,"0xd1946dbc")).slice(2),head=Number(read(ret,0));
- const count=Number(read(ret,head));
- if(!Number.isSafeInteger(count)||count<1||count>80||ret.length<(head+32+32*count)*2)
-  throw Error("Spark reserve registry malformed");
- const assets=Array.from({length:count},(_,i)=>addr(ret.slice((head+32+i*32)*2,(head+64+i*32)*2)));
- if(assets.some(a=>!a)||new Set(assets).size!==count)throw Error("Spark reserve list invalid");
- const requests=assets.flatMap(a=>[
-  {a,k:"data",to:provider,data:"0x35ea6a75"+addressWord(a)},
-  {a,k:"config",to:pool,data:"0xc44b11f7"+addressWord(a)},
-  {a,k:"caps",to:provider,data:"0x46fbe558"+addressWord(a)},
-  {a,k:"price",to:oracle,data:"0xb3596f07"+addressWord(a)},
-  {a,k:"symbol",to:a,data:"0x95d89b41"}]);
- const byAsset=new Map(assets.map(a=>[a,{}]));
- for(let start=0;start<requests.length;start+=40){
-  const jobs=requests.slice(start,start+40);
-  const tuples=jobs.map(q=>{
-   const h=q.data.slice(2),len=h.length/2;
-   return addressWord(q.to)+word(1)+word(96)+word(len)+h.padEnd(Math.ceil(len/32)*64,"0");
-  });
-  let cursor=jobs.length*32;
-  const heads=tuples.map(t=>{const w=word(cursor);cursor+=t.length/2;return w});
-  const buf=(await rpc(mc,"0x82ad56cb"+word(32)+word(jobs.length)+heads.join("")+tuples.join(""))).slice(2);
-  const offset=Number(read(buf,0)),n=Number(read(buf,offset)),base=offset+32;
-  if(n!==jobs.length)throw Error("Spark RPC batch count mismatch");
-  for(let i=0;i<n;i++){
-   const p=base+Number(read(buf,base+i*32)),success=read(buf,p)!==0n;
-   const ptr=p+Number(read(buf,p+32)),len=Number(read(buf,ptr));
-   if(!success||len<=0||len>4096)throw Error("Spark reserve read failed: "+jobs[i].k+" "+jobs[i].a);
-   const value=buf.slice((ptr+32)*2,(ptr+32+len)*2);
-   if(value.length!==len*2)throw Error("Spark batch return truncated");
-   byAsset.get(jobs[i].a)[jobs[i].k]=value;
-  }
- }
- const symbol=h=>{
-  const offset=Number(read(h,0)),size=Number(read(h,offset));
-  if(size<1||size>60||h.length<(offset+32+size)*2)throw Error("Spark ERC20 symbol malformed");
-  const parts=h.slice((offset+32)*2,(offset+32+size)*2).match(/../g);
-  return new TextDecoder().decode(Uint8Array.from(parts.map(p=>parseInt(p,16))));
- };
- const qualified=[];
- for(const a of assets){
-  const d=byAsset.get(a),cfg=read(d.config,0);
-  const active=(cfg>>56n&1n)!==0n,frozen=(cfg>>57n&1n)!==0n,paused=(cfg>>60n&1n)!==0n;
-  const decimals=Number(cfg>>48n&255n);
-  if(decimals>36)throw Error("Spark invalid token decimals");
-  const total=Number(read(d.data,64))/10**decimals;
-  const apr=Number(read(d.data,160))/1e27*100;
-  const price=Number(read(d.price,0))/1e8;
-  const cap=Number(read(d.caps,0)),tvl=total*price;
-  if(!Number.isFinite(total)||!Number.isFinite(apr)||!Number.isFinite(tvl)||!Number.isSafeInteger(cap))
-   throw Error("Spark reserve returned invalid numbers");
-  if(!active||frozen||paused||apr<=1||tvl<=100||(cap>0&&total>=cap))continue;
-  const sym=symbol(d.symbol);
-  if(!/^[\w.-]{1,30}$/.test(sym))throw Error("Spark unrecognized token symbol");
-  qualified.push({protocol:"SparkLend",address:pool,asset:a,assetSymbol:sym,
-   marketName:"SparkLend "+sym,tvlUsdEstimate:tvl,lendApr:apr,rateType:"APR",
-   rateSource:"Spark on-chain PoolDataProvider liquidityRate RAY",
-   sourceUrl:"https://github.com/sparkdotfi/spark-address-registry/blob/master/src/Ethereum.sol",
-   registryVerified:true,directDepositCompatible:true,depositMode:"single-token"});
- }
- for(const x of qualified)put(x);
+let curveByLp=null,curveByCoins=null,convexPools=null,convexRpcCall=null;
+let fraxlendRegisteredCount=0,fraxlendDecodedCount=0,fraxlendPricedCount=0,fraxlendCatalogCount=0;
+const out=new Map(),failures=[],status=[],gaps=[],put=x=>opPut(out,x);
+// Re-enable source-bound discovery from existing collectors without restoring
+// DeFiLlama's unresolved synthetic/opague pool rows.
+const nativeSources=new Set(["IPOR Fusion v2",
+"Curve official Ethereum LP composition registry","Aave V4 native GraphQL Ethereum spoke reserves",
+"Aave V3 native GraphQL Ethereum market reserves","Yearn Kong REST V2/V3",
+"Yearn yDaemon official legacy vault reconciliation","Curve official Ethereum lending",
+"Fluid official fTokens","Fluid smart lending dual-token","Fluid collateral borrow vaults",
+"Euler EVK official Ethereum vaults","Beefy official vault/TVL/APY",
+"Beefy official LP component balances Ethereum","SparkLend Ethereum native reserves",
+"Compound III native Ethereum Comets","Morpho Blue complete Ethereum market index",
+"Stake DAO Hub comprehensive Ethereum VaultV2/V1","Stake DAO Hub lockers comprehensive",
+"Stake DAO native strategy registry","Stake DAO native locker registry",
+"Maple Finance official V2 pools","Convex Booster onchain batched pool registry",
+"Convex native receipt supply and Curve LP TVL",
+"Fraxlend native registry and pair-level Ethereum RPC",
+"Balancer official Ethereum BPT token composition"]);
+// The direct vault-eligible catalog retains the v104 provider set.
+// Research failures must not delay direct-market browsing.
+const directSources=new Set([
+"Curve official Ethereum LP composition registry",
+"Aave V4 native GraphQL Ethereum spoke reserves",
+"Aave V3 native GraphQL Ethereum market reserves",
+"Euler EVK official Ethereum vaults",
+"Beefy official vault/TVL/APY",
+"SparkLend Ethereum native reserves",
+"Compound III native Ethereum Comets"]);
+const allowedDiscoverySource=name=>sourceOnly?(name===sourceOnly||(sourceOnly==="IPOR Fusion v2"&&name==="IPOR onchain ERC4626 deposit capacity")||(sourceOnly==="Fluid official fTokens"&&name==="Fluid onchain ERC4626 deposit capacity")||(["Curve official Ethereum lending","Maple Finance official V2 pools","Yearn Kong REST V2/V3"].includes(sourceOnly)&&name==="Independent ERC4626 deposit eligibility")):(research?nativeSources:directSources).has(name)||(research&&(/^Morpho Vault V[12] bulk USD$/.test(name)||/^Morpho REST v0\/vaults-v[12]$/.test(name)));
+const collect=async(name,fn)=>{
+// v91: skip network requests to providers whose opportunities cannot meet
+// the native single-asset deposit + exact front-end + >1% yield rules.
+if(!allowedDiscoverySource(name))return;
+try{await fn();status.push({name,status:"ok"})}
+catch(e){failures.push({source:name,error:String(e?.message||e).slice(0,170)});status.push({name,status:"failed"})}};
+await collect("DeFiLlama yields",async()=>{
+const j=await opGet("https://yields.llama.fi/pools");if(!Array.isArray(j?.data))throw Error("Invalid yields schema");
+for(const p of j.data){
+if(String(p.chain||"").toLowerCase()!=="ethereum")continue;
+const protocol=opName(p.project,p.poolMeta);if(!protocol)continue;
+const addresses=Array.isArray(p.underlyingTokens)?p.underlyingTokens.map(x=>opAddr(x?.address||x)).filter(Boolean):[];
+// Convex's public index sometimes describes a basket of underlying pool coins,
+// NOT the actual depositable LP token. Preserve those records for aggregate
+// discovery, but never label them single-token compatible or permit allocation.
+const convexBasket=protocol==="Convex Finance"&&addresses.length>1;
+if(addresses.length===0||(addresses.length!==1&&!convexBasket))continue;
+const pool=String(p.pool||"");
+put({protocol,address:opAddr(pool),marketId:OP_ID.test(pool)?pool:null,poolId:pool,
+asset:addresses[0],assetSymbol:convexBasket?"Basket (unverified LP)":p.symbol,
+additionalAssets:convexBasket?addresses.slice(1):[],
+additionalAssetSymbols:convexBasket?[String(p.symbol||"Curve pool")]:[],
+depositMode:convexBasket?"underlying basket; LP deposit token not verified":"single-token",
+directDepositCompatible:!convexBasket,
+marketName:p.poolMeta||p.symbol||protocol,
+tvlUsdEstimate:p.tvlUsd,lendApr:p.apy,rateType:"APY",rateSource:"DeFiLlama public yields",
+sourceUrl:"https://yields.llama.fi/pools"});
+}
+});
+await Promise.all([
+collect("IPOR Fusion v2",async()=>{
+const j=await opGet("https://api.ipor.io/v2/fusion/vaults");
+if(!Array.isArray(j?.vaults))throw Error("Invalid IPOR schema");
+for(const v of j.vaults)if(Number(v.chainId)===1)put({protocol:"IPOR Fusion",address:v.address,asset:v.assetAddress,
+assetSymbol:v.asset,marketName:v.name,tvlUsdEstimate:v.tvl,lendApr:v.netApy??v.apy,rateType:"APY",
+rateSource:v.netApy!=null?"IPOR after-fees net APY":"IPOR before-fees APY",
+sourceUrl:"https://api.ipor.io/v2/fusion/vaults",registryVerified:true});
 }),
-  collect("Compound III native Ethereum Comets",async()=>{
-   // Discover current Comet market directories through Compound's maintained hardhat deployment imports.
-   const official=async path=>{
-    const hosts=["https://raw.githubusercontent.com/compound-finance/comet/main/",
-     "https://cdn.jsdelivr.net/gh/compound-finance/comet@main/"];
-    let last;
-    for(const h of hosts){
-     try{
-      const resp=await fetch(h+path,{headers:{accept:"text/plain,application/json"},signal:AbortSignal.timeout(18000)});
-      if(!resp.ok)throw Error("HTTP "+resp.status);
-      const t=await resp.text();
-      if(!t||t.length>250000)throw Error("Invalid source size");
-      return t;
-     }catch(e){last=e}
-    }
-    throw Error("Compound official source unavailable "+path+": "+String(last));
-   };
-   const textConfig=await official("hardhat.config.ts");
-   const folders=[...new Set([...textConfig.matchAll(/from\s+['"]\.\/deployments\/mainnet\/([a-z0-9-]{2,30})\/relations['"]/g)].map(m=>m[1]))].sort();
-   if(!folders.length||folders.length>50)throw Error("Compound mainnet deployment imports invalid");
-   const roots=await Promise.all(folders.map(async name=>{
-    const path="deployments/mainnet/"+name+"/roots.json";
-    const url="https://raw.githubusercontent.com/compound-finance/comet/main/"+path;
-    const comet=opAddr(JSON.parse(await official(path))?.comet);
-    if(!comet)throw Error("Compound official Comet manifest invalid "+name);
-    return {name,comet,url};
-   }));
-   if(new Set(roots.map(x=>x.comet)).size!==roots.length)throw Error("Compound duplicate Comet contracts");
-   const mc="0xca11bde05977b3631167028862be2a173976ca11";
-   const endpoints=["https://ethereum-rpc.publicnode.com","https://eth.llamarpc.com","https://eth.drpc.org"];
-   const word=n=>BigInt(n).toString(16).padStart(64,"0"),aw=a=>a.slice(2).padStart(64,"0");
-   const addr=h=>opAddr("0x"+h.slice(-40));
-   const read=(h,off)=>{
-    const w=h.slice(off*2,(off+32)*2);
-    if(w.length!==64)throw Error("Compound ABI truncated at "+off);
-    return BigInt("0x"+w);
-   };
-   let preferred=0;
-   const rpc=async(to,data)=>{
-    let last;
-    for(let n=0;n<endpoints.length;n++){
-     const ix=(preferred+n)%endpoints.length;
-     try{
-      const res=await fetch(endpoints[ix],{method:"POST",headers:{"content-type":"application/json"},
-       body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_call",params:[{to,data,gas:"0x1c9c380"},"latest"]}),
-       signal:AbortSignal.timeout(18000)});
-      const json=await res.json();
-      if(!res.ok||json?.error||!/^0x[0-9a-f]+$/i.test(json?.result||""))
-       throw Error("Compound RPC "+res.status+" "+JSON.stringify(json?.error||json).slice(0,100));
-      preferred=ix;return json.result.toLowerCase();
-     }catch(e){last=e}
-    }
-    throw last||Error("Compound Ethereum RPC unavailable");
-   };
-   const multi=async jobs=>{
-    const ret=[];
-    for(let start=0;start<jobs.length;start+=35){
-     const section=jobs.slice(start,start+35),tuples=section.map(q=>{
-      const h=q.data.slice(2),n=h.length/2;
-      return aw(q.to)+word(1)+word(96)+word(n)+h.padEnd(Math.ceil(n/32)*64,"0");
-     });
-     let cursor=section.length*32;
-     const heads=tuples.map(t=>{const h=word(cursor);cursor+=t.length/2;return h});
-     const buffer=(await rpc(mc,"0x82ad56cb"+word(32)+word(section.length)+heads.join("")+tuples.join(""))).slice(2);
-     const offset=Number(read(buffer,0)),count=Number(read(buffer,offset)),base=offset+32;
-     if(count!==section.length)throw Error("Compound batch count mismatch");
-     for(let i=0;i<count;i++){
-      const p=base+Number(read(buffer,base+i*32)),success=read(buffer,p)!==0n;
-      const ptr=p+Number(read(buffer,p+32)),len=Number(read(buffer,ptr));
-      if(!success||len<=0||len>4096)throw Error("Compound Comet field failed "+section[i].name+" "+section[i].key);
-      const h=buffer.slice((ptr+32)*2,(ptr+32+len)*2);
-      if(h.length!==len*2)throw Error("Compound Comet batch truncated");
-      ret.push({...section[i],result:h});
-     }
-    }
-    return ret;
-   };
-   const byName=new Map(roots.map(x=>[x.name,{}]));
-   const basic=[
-    ["token","c55dae63"],["scale","44c1e5eb"],["feed","e7dad6bd"],["util","7eb71131"],
-    ["supply","18160ddd"],["supplyPaused","0bc47ad1"],["withdrawPaused","67800b5f"]];
-   const first=await multi(roots.flatMap(x=>basic.map(([key,selector])=>({
-    name:x.name,key,to:x.comet,data:"0x"+selector
-   }))));
-   for(const x of first)byName.get(x.name)[x.key]=x.result;
-   const nextCalls=[];
-   for(const market of roots){
-    const a=byName.get(market.name),util=read(a.util,0),feed=addr(a.feed);
-    if(!feed)throw Error("Compound Comet base feed invalid "+market.name);
-    a.feedAddress=feed;
-    nextCalls.push(
-      {name:market.name,key:"rate",to:market.comet,data:"0xd955759d"+word(util)},
-      {name:market.name,key:"price",to:market.comet,data:"0x41976e09"+aw(feed)},
-      {name:market.name,key:"symbol",to:addr(a.token),data:"0x95d89b41"},
-      {name:market.name,key:"decimals",to:addr(a.token),data:"0x313ce567"});
-   }
-   for(const q of nextCalls)if(!q.to)throw Error("Compound Comet base token missing");
-   const second=await multi(nextCalls);
-   for(const x of second)byName.get(x.name)[x.key]=x.result;
-   const parseSymbol=h=>{
-    const off=Number(read(h,0)),len=Number(read(h,off));
-    if(len<1||len>40||h.length<(off+32+len)*2)throw Error("Compound token symbol invalid");
-    const octets=h.slice((off+32)*2,(off+32+len)*2).match(/../g);
-    return new TextDecoder().decode(Uint8Array.from(octets.map(k=>parseInt(k,16))));
-   };
-   const feedPrice=async(feed)=>{
-    const h=(await rpc(feed,"0xfeaf968c")).slice(2);
-    if(h.length!==320)throw Error("Chainlink latestRoundData ABI malformed");
-    const answer=read(h,32),updated=Number(read(h,96)),now=Math.floor(Date.now()/1000);
-    if(answer<=0n||updated>now+120||now-updated>14400)throw Error("Chainlink USD price invalid/stale");
-    const d=(await rpc(feed,"0x313ce567")).slice(2),dec=Number(read(d,0));
-    if(dec<0||dec>18)throw Error("Chainlink USD decimals invalid");
-    return Number(answer)/10**dec;
-   };
-   const qualified=[];
-   for(const m of roots){
-    const x=byName.get(m.name),sym=parseSymbol(x.symbol),token=addr(x.token);
-    if(!token||sym.toLowerCase()!==m.name.toLowerCase())continue;
-    const scale=Number(read(x.scale,0)),decimals=Number(read(x.decimals,0)),rawRate=Number(read(x.rate,0));
-    const supply=Number(read(x.supply,0)),paused=read(x.supplyPaused,0)!==0n,
-     withdrawPaused=read(x.withdrawPaused,0)!==0n;
-    if(!Number.isFinite(scale)||scale<=0||decimals<0||decimals>36||
-       scale!==10**decimals||!Number.isFinite(rawRate)||!Number.isFinite(supply))
-     throw Error("Compound onchain token supply/scale invalid "+m.name);
-    const apr=rawRate/1e18*31536000*100;
-    if(!Number.isFinite(apr)||apr<=1||paused||withdrawPaused)continue;
-    let usd=null;
-    if(["USDC","USDT","USDS"].includes(sym))usd=Number(read(x.price,0))/1e8;
-    else if(sym==="WETH")usd=await feedPrice("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419");
-    else if(sym==="WBTC")usd=await feedPrice("0xf4030086522a5beea4988f8ca5b36dbc97bee88c");
-    else if(sym==="wstETH"){
-     const [eth,ratio]=await Promise.all([
-      feedPrice("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419"),
-      rpc(token,"0x035faf82")]);
-     usd=eth*Number(read(ratio.slice(2),0))/1e18;
-    }else continue; // Unknown denomination requires a source-bound USD oracle before listing.
-    if(!Number.isFinite(usd)||usd<=0)throw Error("Compound USD price invalid "+m.name);
-    const tvl=supply/scale*usd;
-    if(tvl<=100)continue;
-    qualified.push({protocol:"Compound III",address:m.comet,asset:token,assetSymbol:sym,
-     compoundMarket:m.name,marketName:"Compound III "+sym+" Ethereum",
-     tvlUsdEstimate:tvl,lendApr:apr,rateType:"APR",
-     rateSource:"Compound III native Comet getSupplyRate annualized at live utilization",
-     sourceUrl:m.url,registryVerified:true,directDepositCompatible:true,depositMode:"single-token"});
-   }
-   for(const x of qualified)put(x);
-  }),
-  collect("Beefy official vault/TVL/APY",async()=>{
-   const [vaults,apy,tvl,fees]=await Promise.all(["vaults","apy","tvl","fees"].map(p=>opGet("https://api.beefy.finance/"+p)));
-   if(!Array.isArray(vaults)||!fees||typeof fees!=="object")throw Error("Invalid Beefy vault/fee schemas");
-   for(const v of vaults){
-    if(!["ethereum","eth"].includes(String(v.chain||v.network).toLowerCase())||
-       v.status!=="active"||v.type!=="standard"||
-       !Array.isArray(v.assets)||v.assets.length<1||
-       ["pendle","yb","yieldbasis"].includes(String(v.platformId||"").toLowerCase())||
-       /^staked-g\(yb-/i.test(String(v.token||""))||
-       /(?:^|[-_/])(?:lp|bpt)(?:$|[-_/])/i.test(String(v.token||"")))continue;
-    // The direct ERC20 route deposits and withdraws the exact vault want token.
-    // Withdrawal or deposit penalties are disqualifying, regardless of amount or time held.
-    // Refresh published fee settings with each catalog build; never assume absent means zero.
-    const fee=fees[v.id],withdraw=opNum(fee?.withdraw),deposit=opNum(fee?.deposit);
-    const feeTime=opNum(fee?.lastUpdated);
-    if(withdraw!==0||deposit!==0||feeTime===null||feeTime<=0||
-       Date.now()-feeTime>172800000||feeTime>Date.now()+300000)continue;
-    const address=opAddr(v.earnContractAddress),asset=opAddr(v.tokenAddress),rate=opNum(apy?.[v.id]);
-    const suppliedTvl=opNum(tvl?.["1"]?.[v.id]);
-    if(!address||!asset||rate===null||rate<0||rate>10||suppliedTvl===null)continue;
-    put({protocol:"Beefy Vaults",address,asset,assetSymbol:v.token,marketName:v.name||v.id,
-     beefyVaultId:v.id,beefyOracleId:v.oracleId||v.id,
-     beefyAssetSymbols:v.assets.length>1?v.assets:[],
-     tvlUsdEstimate:suppliedTvl,lendApr:rate*100,rateType:"APY",
-     rateSource:"Beefy active standard vault API APY (deposit/withdraw fees both zero)",
-     sourceUrl:"https://api.beefy.finance/vaults",registryVerified:true,
-     directDepositCompatible:v.assets.length===1,
-     depositMode:v.assets.length===1?"single-token":"LP-token vault (actual want token only)"});
-   }
-  }),
+collect("SparkLend Ethereum native reserves",async()=>{
+const registry="0x02c3ea4e34c0cbd694d2adfa2c690eecbc1793ee",mc="0xca11bde05977b3631167028862be2a173976ca11";
+const endpoints=["https://ethereum-rpc.publicnode.com","https://eth.llamarpc.com","https://eth.drpc.org"];
+const word=n=>BigInt(n).toString(16).padStart(64,"0"),addressWord=a=>a.slice(2).padStart(64,"0");
+const addr=s=>opAddr("0x"+s.slice(-40));
+const read=(s,o)=>{const h=s.slice(o*2,(o+32)*2);if(h.length!==64)throw Error("Spark ABI truncated");return BigInt("0x"+h)};
+let pref=0;
+const rpc=async(to,data)=>{
+let err;
+for(let n=0;n<endpoints.length;n++){
+const index=(pref+n)%endpoints.length;
+try{
+const r=await fetch(endpoints[index],{method:"POST",headers:{"content-type":"application/json"},
+body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_call",params:[{to,data,gas:"0x1c9c380"},"latest"]}),
+signal:AbortSignal.timeout(18000)});
+const j=await r.json();
+if(!r.ok||j?.error||!/^0x[0-9a-f]+$/i.test(j?.result||""))
+throw Error("Spark RPC "+r.status+" "+JSON.stringify(j?.error||j).slice(0,140));
+pref=index;return j.result.toLowerCase();
+}catch(e){err=e}
+}
+throw err||Error("Spark RPC unavailable");
+};
+const locate=async sel=>{
+const h=(await rpc(registry,sel)).slice(2),a=addr(h);
+if(h.length!==64||!a||/^0x0{40}$/.test(a))throw Error("Spark registry address invalid");
+return a;
+};
+const [pool,provider,oracle]=await Promise.all([
+locate("0x026b1d5f"),locate("0xe860accb"),locate("0xfca513a8")]);
+const ret=(await rpc(pool,"0xd1946dbc")).slice(2),head=Number(read(ret,0));
+const count=Number(read(ret,head));
+if(!Number.isSafeInteger(count)||count<1||count>80||ret.length<(head+32+32*count)*2)
+throw Error("Spark reserve registry malformed");
+const assets=Array.from({length:count},(_,i)=>addr(ret.slice((head+32+i*32)*2,(head+64+i*32)*2)));
+if(assets.some(a=>!a)||new Set(assets).size!==count)throw Error("Spark reserve list invalid");
+const requests=assets.flatMap(a=>[
+{a,k:"data",to:provider,data:"0x35ea6a75"+addressWord(a)},
+{a,k:"config",to:pool,data:"0xc44b11f7"+addressWord(a)},
+{a,k:"caps",to:provider,data:"0x46fbe558"+addressWord(a)},
+{a,k:"price",to:oracle,data:"0xb3596f07"+addressWord(a)},
+{a,k:"symbol",to:a,data:"0x95d89b41"}]);
+const byAsset=new Map(assets.map(a=>[a,{}]));
+for(let start=0;start<requests.length;start+=40){
+const jobs=requests.slice(start,start+40);
+const tuples=jobs.map(q=>{
+const h=q.data.slice(2),len=h.length/2;
+return addressWord(q.to)+word(1)+word(96)+word(len)+h.padEnd(Math.ceil(len/32)*64,"0");
+});
+let cursor=jobs.length*32;
+const heads=tuples.map(t=>{const w=word(cursor);cursor+=t.length/2;return w});
+const buf=(await rpc(mc,"0x82ad56cb"+word(32)+word(jobs.length)+heads.join("")+tuples.join(""))).slice(2);
+const offset=Number(read(buf,0)),n=Number(read(buf,offset)),base=offset+32;
+if(n!==jobs.length)throw Error("Spark RPC batch count mismatch");
+for(let i=0;i<n;i++){
+const p=base+Number(read(buf,base+i*32)),success=read(buf,p)!==0n;
+const ptr=p+Number(read(buf,p+32)),len=Number(read(buf,ptr));
+if(!success||len<=0||len>4096)throw Error("Spark reserve read failed: "+jobs[i].k+" "+jobs[i].a);
+const value=buf.slice((ptr+32)*2,(ptr+32+len)*2);
+if(value.length!==len*2)throw Error("Spark batch return truncated");
+byAsset.get(jobs[i].a)[jobs[i].k]=value;
+}
+}
+const symbol=h=>{
+const offset=Number(read(h,0)),size=Number(read(h,offset));
+if(size<1||size>60||h.length<(offset+32+size)*2)throw Error("Spark ERC20 symbol malformed");
+const parts=h.slice((offset+32)*2,(offset+32+size)*2).match(/../g);
+return new TextDecoder().decode(Uint8Array.from(parts.map(p=>parseInt(p,16))));
+};
+const qualified=[];
+for(const a of assets){
+const d=byAsset.get(a),cfg=read(d.config,0);
+const active=(cfg>>56n&1n)!==0n,frozen=(cfg>>57n&1n)!==0n,paused=(cfg>>60n&1n)!==0n;
+const decimals=Number(cfg>>48n&255n);
+if(decimals>36)throw Error("Spark invalid token decimals");
+const total=Number(read(d.data,64))/10**decimals;
+const apr=Number(read(d.data,160))/1e27*100;
+const price=Number(read(d.price,0))/1e8;
+const cap=Number(read(d.caps,0)),tvl=total*price;
+if(!Number.isFinite(total)||!Number.isFinite(apr)||!Number.isFinite(tvl)||!Number.isSafeInteger(cap))
+throw Error("Spark reserve returned invalid numbers");
+if(!active||frozen||paused||apr<=1||tvl<=100||(cap>0&&total>=cap))continue;
+const sym=symbol(d.symbol);
+if(!/^[\w.-]{1,30}$/.test(sym))throw Error("Spark unrecognized token symbol");
+qualified.push({protocol:"SparkLend",address:pool,asset:a,assetSymbol:sym,
+marketName:"SparkLend "+sym,tvlUsdEstimate:tvl,lendApr:apr,rateType:"APR",
+rateSource:"Spark on-chain PoolDataProvider liquidityRate RAY",
+sourceUrl:"https://github.com/sparkdotfi/spark-address-registry/blob/master/src/Ethereum.sol",
+registryVerified:true,directDepositCompatible:true,depositMode:"single-token"});
+}
+for(const x of qualified)put(x);
+}),
+collect("Compound III native Ethereum Comets",async()=>{
+// Discover current Comet market directories through Compound's maintained hardhat deployment imports.
+const official=async path=>{
+const hosts=["https://raw.githubusercontent.com/compound-finance/comet/main/",
+"https://cdn.jsdelivr.net/gh/compound-finance/comet@main/"];
+let last;
+for(const h of hosts){
+try{
+const resp=await fetch(h+path,{headers:{accept:"text/plain,application/json"},signal:AbortSignal.timeout(18000)});
+if(!resp.ok)throw Error("HTTP "+resp.status);
+const t=await resp.text();
+if(!t||t.length>250000)throw Error("Invalid source size");
+return t;
+}catch(e){last=e}
+}
+throw Error("Compound official source unavailable "+path+": "+String(last));
+};
+const textConfig=await official("hardhat.config.ts");
+const folders=[...new Set([...textConfig.matchAll(/from\s+['"]\.\/deployments\/mainnet\/([a-z0-9-]{2,30})\/relations['"]/g)].map(m=>m[1]))].sort();
+if(!folders.length||folders.length>50)throw Error("Compound mainnet deployment imports invalid");
+const roots=await Promise.all(folders.map(async name=>{
+const path="deployments/mainnet/"+name+"/roots.json";
+const url="https://raw.githubusercontent.com/compound-finance/comet/main/"+path;
+const comet=opAddr(JSON.parse(await official(path))?.comet);
+if(!comet)throw Error("Compound official Comet manifest invalid "+name);
+return {name,comet,url};
+}));
+if(new Set(roots.map(x=>x.comet)).size!==roots.length)throw Error("Compound duplicate Comet contracts");
+const mc="0xca11bde05977b3631167028862be2a173976ca11";
+const endpoints=["https://ethereum-rpc.publicnode.com","https://eth.llamarpc.com","https://eth.drpc.org"];
+const word=n=>BigInt(n).toString(16).padStart(64,"0"),aw=a=>a.slice(2).padStart(64,"0");
+const addr=h=>opAddr("0x"+h.slice(-40));
+const read=(h,off)=>{
+const w=h.slice(off*2,(off+32)*2);
+if(w.length!==64)throw Error("Compound ABI truncated at "+off);
+return BigInt("0x"+w);
+};
+let preferred=0;
+const rpc=async(to,data)=>{
+let last;
+for(let n=0;n<endpoints.length;n++){
+const ix=(preferred+n)%endpoints.length;
+try{
+const res=await fetch(endpoints[ix],{method:"POST",headers:{"content-type":"application/json"},
+body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_call",params:[{to,data,gas:"0x1c9c380"},"latest"]}),
+signal:AbortSignal.timeout(18000)});
+const json=await res.json();
+if(!res.ok||json?.error||!/^0x[0-9a-f]+$/i.test(json?.result||""))
+throw Error("Compound RPC "+res.status+" "+JSON.stringify(json?.error||json).slice(0,100));
+preferred=ix;return json.result.toLowerCase();
+}catch(e){last=e}
+}
+throw last||Error("Compound Ethereum RPC unavailable");
+};
+const multi=async jobs=>{
+const ret=[];
+for(let start=0;start<jobs.length;start+=35){
+const section=jobs.slice(start,start+35),tuples=section.map(q=>{
+const h=q.data.slice(2),n=h.length/2;
+return aw(q.to)+word(1)+word(96)+word(n)+h.padEnd(Math.ceil(n/32)*64,"0");
+});
+let cursor=section.length*32;
+const heads=tuples.map(t=>{const h=word(cursor);cursor+=t.length/2;return h});
+const buffer=(await rpc(mc,"0x82ad56cb"+word(32)+word(section.length)+heads.join("")+tuples.join(""))).slice(2);
+const offset=Number(read(buffer,0)),count=Number(read(buffer,offset)),base=offset+32;
+if(count!==section.length)throw Error("Compound batch count mismatch");
+for(let i=0;i<count;i++){
+const p=base+Number(read(buffer,base+i*32)),success=read(buffer,p)!==0n;
+const ptr=p+Number(read(buffer,p+32)),len=Number(read(buffer,ptr));
+if(!success||len<=0||len>4096)throw Error("Compound Comet field failed "+section[i].name+" "+section[i].key);
+const h=buffer.slice((ptr+32)*2,(ptr+32+len)*2);
+if(h.length!==len*2)throw Error("Compound Comet batch truncated");
+ret.push({...section[i],result:h});
+}
+}
+return ret;
+};
+const byName=new Map(roots.map(x=>[x.name,{}]));
+const basic=[
+["token","c55dae63"],["scale","44c1e5eb"],["feed","e7dad6bd"],["util","7eb71131"],
+["supply","18160ddd"],["supplyPaused","0bc47ad1"],["withdrawPaused","67800b5f"]];
+const first=await multi(roots.flatMap(x=>basic.map(([key,selector])=>({
+name:x.name,key,to:x.comet,data:"0x"+selector
+}))));
+for(const x of first)byName.get(x.name)[x.key]=x.result;
+const nextCalls=[];
+for(const market of roots){
+const a=byName.get(market.name),util=read(a.util,0),feed=addr(a.feed);
+if(!feed)throw Error("Compound Comet base feed invalid "+market.name);
+a.feedAddress=feed;
+nextCalls.push(
+{name:market.name,key:"rate",to:market.comet,data:"0xd955759d"+word(util)},
+{name:market.name,key:"price",to:market.comet,data:"0x41976e09"+aw(feed)},
+{name:market.name,key:"symbol",to:addr(a.token),data:"0x95d89b41"},
+{name:market.name,key:"decimals",to:addr(a.token),data:"0x313ce567"});
+}
+for(const q of nextCalls)if(!q.to)throw Error("Compound Comet base token missing");
+const second=await multi(nextCalls);
+for(const x of second)byName.get(x.name)[x.key]=x.result;
+const parseSymbol=h=>{
+const off=Number(read(h,0)),len=Number(read(h,off));
+if(len<1||len>40||h.length<(off+32+len)*2)throw Error("Compound token symbol invalid");
+const octets=h.slice((off+32)*2,(off+32+len)*2).match(/../g);
+return new TextDecoder().decode(Uint8Array.from(octets.map(k=>parseInt(k,16))));
+};
+const feedPrice=async(feed)=>{
+const h=(await rpc(feed,"0xfeaf968c")).slice(2);
+if(h.length!==320)throw Error("Chainlink latestRoundData ABI malformed");
+const answer=read(h,32),updated=Number(read(h,96)),now=Math.floor(Date.now()/1000);
+if(answer<=0n||updated>now+120||now-updated>14400)throw Error("Chainlink USD price invalid/stale");
+const d=(await rpc(feed,"0x313ce567")).slice(2),dec=Number(read(d,0));
+if(dec<0||dec>18)throw Error("Chainlink USD decimals invalid");
+return Number(answer)/10**dec;
+};
+const qualified=[];
+for(const m of roots){
+const x=byName.get(m.name),sym=parseSymbol(x.symbol),token=addr(x.token);
+if(!token||sym.toLowerCase()!==m.name.toLowerCase())continue;
+const scale=Number(read(x.scale,0)),decimals=Number(read(x.decimals,0)),rawRate=Number(read(x.rate,0));
+const supply=Number(read(x.supply,0)),paused=read(x.supplyPaused,0)!==0n,
+withdrawPaused=read(x.withdrawPaused,0)!==0n;
+if(!Number.isFinite(scale)||scale<=0||decimals<0||decimals>36||
+scale!==10**decimals||!Number.isFinite(rawRate)||!Number.isFinite(supply))
+throw Error("Compound onchain token supply/scale invalid "+m.name);
+const apr=rawRate/1e18*31536000*100;
+if(!Number.isFinite(apr)||apr<=1||paused||withdrawPaused)continue;
+let usd=null;
+if(["USDC","USDT","USDS"].includes(sym))usd=Number(read(x.price,0))/1e8;
+else if(sym==="WETH")usd=await feedPrice("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419");
+else if(sym==="WBTC")usd=await feedPrice("0xf4030086522a5beea4988f8ca5b36dbc97bee88c");
+else if(sym==="wstETH"){
+const [eth,ratio]=await Promise.all([
+feedPrice("0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419"),
+rpc(token,"0x035faf82")]);
+usd=eth*Number(read(ratio.slice(2),0))/1e18;
+}else continue; // Unknown denomination requires a source-bound USD oracle before listing.
+if(!Number.isFinite(usd)||usd<=0)throw Error("Compound USD price invalid "+m.name);
+const tvl=supply/scale*usd;
+if(tvl<=100)continue;
+qualified.push({protocol:"Compound III",address:m.comet,asset:token,assetSymbol:sym,
+compoundMarket:m.name,marketName:"Compound III "+sym+" Ethereum",
+tvlUsdEstimate:tvl,lendApr:apr,rateType:"APR",
+rateSource:"Compound III native Comet getSupplyRate annualized at live utilization",
+sourceUrl:m.url,registryVerified:true,directDepositCompatible:true,depositMode:"single-token"});
+}
+for(const x of qualified)put(x);
+}),
+collect("Beefy official vault/TVL/APY",async()=>{
+const [vaults,apy,tvl,fees]=await Promise.all(["vaults","apy","tvl","fees"].map(p=>opGet("https://api.beefy.finance/"+p)));
+if(!Array.isArray(vaults)||!fees||typeof fees!=="object")throw Error("Invalid Beefy vault/fee schemas");
+for(const v of vaults){
+if(!["ethereum","eth"].includes(String(v.chain||v.network).toLowerCase())||
+v.status!=="active"||v.type!=="standard"||
+!Array.isArray(v.assets)||v.assets.length<1||
+["pendle","yb","yieldbasis"].includes(String(v.platformId||"").toLowerCase())||
+/^staked-g\(yb-/i.test(String(v.token||""))||
+/(?:^|[-_/])(?:lp|bpt)(?:$|[-_/])/i.test(String(v.token||"")))continue;
+// The direct ERC20 route deposits and withdraws the exact vault want token.
+// Withdrawal or deposit penalties are disqualifying, regardless of amount or time held.
+// Refresh published fee settings with each catalog build; never assume absent means zero.
+const fee=fees[v.id],withdraw=opNum(fee?.withdraw),deposit=opNum(fee?.deposit);
+const feeTime=opNum(fee?.lastUpdated);
+if(withdraw!==0||deposit!==0||feeTime===null||feeTime<=0||
+Date.now()-feeTime>172800000||feeTime>Date.now()+300000)continue;
+const address=opAddr(v.earnContractAddress),asset=opAddr(v.tokenAddress),rate=opNum(apy?.[v.id]);
+const suppliedTvl=opNum(tvl?.["1"]?.[v.id]);
+if(!address||!asset||rate===null||rate<0||rate>10||suppliedTvl===null)continue;
+put({protocol:"Beefy Vaults",address,asset,assetSymbol:v.token,marketName:v.name||v.id,
+beefyVaultId:v.id,beefyOracleId:v.oracleId||v.id,
+beefyAssetSymbols:v.assets.length>1?v.assets:[],
+tvlUsdEstimate:suppliedTvl,lendApr:rate*100,rateType:"APY",
+rateSource:"Beefy active standard vault API APY (deposit/withdraw fees both zero)",
+sourceUrl:"https://api.beefy.finance/vaults",registryVerified:true,
+directDepositCompatible:v.assets.length===1,
+depositMode:v.assets.length===1?"single-token":"LP-token vault (actual want token only)"});
+}
+}),
 
 
 
 
 
-  collect("Curve official Ethereum LP composition registry",async()=>{
-   const url="https://api.curve.finance/v1/getPools/all/ethereum";
-   const resp=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(28000)});
-   if(!resp.ok)throw Error("Curve pool registry HTTP "+resp.status);
-   const j=await resp.json();
-   if(!Array.isArray(j?.data?.poolData)||j.success!==true)throw Error("Curve pool schema changed");
-   const byLp=new Map(),byCoins=new Map(),candidateByLp=new Map();
-   const validCoin=c=>{
-    const addr=opAddr(c?.address);
-    if(!addr||addr==="0x0000000000000000000000000000000000000000")return null;
-    const decimals=Number(c?.decimals);
-    const safeDecimals=Number.isInteger(decimals)&&decimals>=0&&decimals<=36?decimals:null;
-    const raw=typeof c.poolBalance==="string"?c.poolBalance:String(c.poolBalance??"");
-    const balance=safeDecimals==null||!/^\d+$/.test(raw)?null:Number(raw)/10**safeDecimals;
-    const price=opNum(c.usdPrice);
-    const usd=balance!=null&&Number.isFinite(balance)&&price!=null?balance*price:null;
-    return {address:addr,symbol:String(c.symbol||"").slice(0,35),
-     decimals:safeDecimals,poolBalanceRaw:/^\d+$/.test(raw)?raw:null,
-     balance:balance!=null&&Number.isFinite(balance)?balance:null,
-     usdPrice:price,usdValue:usd!=null&&Number.isFinite(usd)?usd:null,
-     isBasePoolLpToken:!!c.isBasePoolLpToken};
-   };
-   for(const p of j.data.poolData){
-    const lp=opAddr(p.lpTokenAddress||p.address),pool=opAddr(p.address);
-    if(!lp||!pool)continue;
-    const coins=(Array.isArray(p.coins)?p.coins:[]).map(validCoin).filter(Boolean);
-    if(!coins.length)continue;
-    const underlying=(Array.isArray(p.underlyingCoins)?p.underlyingCoins:[]).map(validCoin).filter(Boolean);
-    const total=coins.reduce((v,c)=>v+(c.usdValue||0),0);
-    const packed=coins.map(c=>({...c,poolSharePct:total>0&&c.usdValue!=null?100*c.usdValue/total:null}));
-    const composition={
-     lpToken:lp,poolAddress:pool,poolName:String(p.name||"").slice(0,100),
-     lpSymbol:String(p.symbol||"").slice(0,40),poolRegistry:String(p.registryId||"").slice(0,45),
-     tvlUsd:opNum(p.usdTotal),lpTotalSupplyRaw:String(p.totalSupply??""),gaugeAddress:opAddr(p.gaugeAddress),
-     coins:packed,underlyingCoins:underlying,
-     singleCoinCandidates:packed.map(c=>({address:c.address,symbol:c.symbol,
-      requiresMetaRoute:!!c.isBasePoolLpToken,kind:"direct-pool-coin"})),
-     underlyingCandidates:underlying.filter(c=>!packed.some(z=>z.address===c.address))
-      .map(c=>({address:c.address,symbol:c.symbol,kind:"nested-underlying-candidate"})),
-     compositionStatus:total>0?"pool-reserve-estimate":"token-identities-only",
-     sourceUrl:url};
-    // Keep the first nonbroken candidate if duplicate registry rows represent same pool.
-    if(!byLp.has(lp)||(!p.isBroken&&(byLp.get(lp).isBroken)))byLp.set(lp,{...composition,isBroken:!!p.isBroken});
-    const key=[...new Set(coins.map(c=>c.address))].sort().join(",");
-    if(key){
-     if(!byCoins.has(key))byCoins.set(key,[]);
-     byCoins.get(key).push(composition);
-    }
-   }
-   if(!byLp.size)throw Error("Curve registry contained no recognized LPs");
-   curveByLp=byLp;curveByCoins=byCoins;
-  }),
-  collect("Stake DAO Hub comprehensive Ethereum VaultV2/V1",async()=>{
-   const base="https://hub.stakedao.org/v1/vaults";
-   let offset=0,finished=false,seen=new Set();
-   for(let n=0;n<10;n++){
-    const url=new URL(base);
-    url.searchParams.set("chainId","1");url.searchParams.set("sort","tvl");
-    url.searchParams.set("order","desc");url.searchParams.set("limit","500");
-    url.searchParams.set("offset",String(offset));
-    url.searchParams.set("fields","vault,lpToken,tvl,apr,name,protocol,version,chainId,isLending,streaming,coins,underlyingCoins");
-    const j=await opGet(url.toString());
-    if(!Array.isArray(j?.items)||!Number.isInteger(j?.total))throw Error("Stake DAO Hub schema changed");
-    for(const v of j.items){
-     const address=opAddr(v.vault),asset=opAddr(v.lpToken?.address);
-     if(Number(v.chainId)!==1||!address||!asset)continue;
-     if(seen.has(address))continue;
-     seen.add(address);
-     const rate=opNum(v.apr?.current?.total),tvl=opNum(v.tvl);
-     const parseCoins=a=>(Array.isArray(a)?a:[]).map(c=>({
-      address:opAddr(c?.address),symbol:String(c?.symbol||"").slice(0,35),
-      decimals:Number.isInteger(Number(c?.decimals))?Number(c.decimals):null,
-      balance:null,usdPrice:opNum(c?.price),usdValue:null,poolSharePct:null})).filter(c=>c.address);
-     const depositCoins=parseCoins(v.coins),underlying=parseCoins(v.underlyingCoins);
-     const lpFallback=depositCoins.length?{
-      lpToken:asset,poolAddress:null,poolName:String(v.name||"Stake DAO LP"),
-      lpSymbol:String(v.lpToken?.symbol||""),poolRegistry:"Stake DAO Hub",
-      tvlUsd:opNum(v.tvl),gaugeAddress:null,coins:depositCoins,underlyingCoins:underlying,
-      singleCoinCandidates:depositCoins.map(c=>({address:c.address,symbol:c.symbol,kind:"source-listed-component"})),
-      underlyingCandidates:underlying.filter(c=>!depositCoins.some(z=>z.address===c.address))
-       .map(c=>({address:c.address,symbol:c.symbol,kind:"nested-underlying-candidate"})),
-      compositionStatus:"token-identities-only",sourceUrl:"https://hub.stakedao.org/v1/vaults"}:null;
-     put({protocol:"Stake DAO",address,asset,stakeDaoProtocol:v.protocol,assetSymbol:v.lpToken?.symbol,lpComposition:lpFallback,
-      marketName:"Stake DAO "+String(v.protocol||"")+" v"+String(v.version||"?")+" "+String(v.name||"Vault"),
-      tvlUsdEstimate:tvl,lendApr:rate,rateType:"APR",
-      rateSource:"Stake DAO Hub current total APR",sourceUrl:base,
-      registryVerified:true,directDepositCompatible:true,
-      depositMode:v.isLending?"lending-vault":"LP-token staking"});
-    }
-    offset+=j.items.length;
-    if(offset>=j.total||j.items.length===0){finished=true;break}
-   }
-   if(!finished)gaps.push("Stake DAO Hub enumeration exceeds 5000 vaults");
-  }),
-  collect("Stake DAO Hub lockers comprehensive",async()=>{
-   const endpoint="https://hub.stakedao.org/v1/lockers?chainId=1&limit=500&offset=0";
-   const j=await opGet(endpoint),items=j?.items;
-   if(!Array.isArray(items)||!Number.isInteger(j.total))throw Error("Stake DAO Hub locker schema changed");
-   if(j.total>items.length)gaps.push("Stake DAO Hub lockers exceeded 500 records");
-   for(const v of items){
-    const address=opAddr(v.sdToken?.address),asset=opAddr(v.token?.address);
-    if(!address||!asset||Number(v.chainId)!==1)continue;
-    const rate=opNum(Array.isArray(v.apr)?v.apr[0]:null);
-    put({protocol:"Stake DAO Lockers",address,asset,assetSymbol:v.token?.symbol,
-     marketName:"Stake DAO "+String(v.symbol||v.protocol||"") + " locker",
-     tvlUsdEstimate:v.tvl,lendApr:rate,rateType:"APR",
-     rateSource:"Stake DAO Hub variable locker APR",sourceUrl:"https://hub.stakedao.org/v1/lockers",
-     registryVerified:true,directDepositCompatible:false,
-     depositMode:"vote-locked staking, withdrawal restrictions"});
-   }
-  }),
-  collect("Stake DAO native strategy registry",async()=>{
-   for(const group of ["curve","pendle","pancakeswap","balancer"]){
-    const url="https://api.stakedao.org/api/strategies/"+group+"/1.json";
-    const j=await opGet(url);
-    if(!Array.isArray(j?.deployed))throw Error("Stake DAO "+group+" deployed schema changed");
-    for(const v of j.deployed){
-     if(Number(v.chainId)!==1)continue;
-     const vault=opAddr(v.vault),lp=opAddr(v.lpToken?.address);
-     if(!vault||!lp)continue;
-     const tvl=opNum(v.tvl),current=opNum(v.apr?.current?.total);
-     put({protocol:"Stake DAO",address:vault,asset:lp,stakeDaoProtocol:group,assetSymbol:v.lpToken?.symbol,
-      marketName:"Stake DAO "+group+" "+String(v.name||v.key||""),
+collect("Curve official Ethereum LP composition registry",async()=>{
+const url="https://api.curve.finance/v1/getPools/all/ethereum";
+const resp=await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(28000)});
+if(!resp.ok)throw Error("Curve pool registry HTTP "+resp.status);
+const j=await resp.json();
+if(!Array.isArray(j?.data?.poolData)||j.success!==true)throw Error("Curve pool schema changed");
+const byLp=new Map(),byCoins=new Map(),candidateByLp=new Map();
+const validCoin=c=>{
+const addr=opAddr(c?.address);
+if(!addr||addr==="0x0000000000000000000000000000000000000000")return null;
+const decimals=Number(c?.decimals);
+const safeDecimals=Number.isInteger(decimals)&&decimals>=0&&decimals<=36?decimals:null;
+const raw=typeof c.poolBalance==="string"?c.poolBalance:String(c.poolBalance??"");
+const balance=safeDecimals==null||!/^\d+$/.test(raw)?null:Number(raw)/10**safeDecimals;
+const price=opNum(c.usdPrice);
+const usd=balance!=null&&Number.isFinite(balance)&&price!=null?balance*price:null;
+return {address:addr,symbol:String(c.symbol||"").slice(0,35),
+decimals:safeDecimals,poolBalanceRaw:/^\d+$/.test(raw)?raw:null,
+balance:balance!=null&&Number.isFinite(balance)?balance:null,
+usdPrice:price,usdValue:usd!=null&&Number.isFinite(usd)?usd:null,
+isBasePoolLpToken:!!c.isBasePoolLpToken};
+};
+for(const p of j.data.poolData){
+const lp=opAddr(p.lpTokenAddress||p.address),pool=opAddr(p.address);
+if(!lp||!pool)continue;
+const coins=(Array.isArray(p.coins)?p.coins:[]).map(validCoin).filter(Boolean);
+if(!coins.length)continue;
+const underlying=(Array.isArray(p.underlyingCoins)?p.underlyingCoins:[]).map(validCoin).filter(Boolean);
+const total=coins.reduce((v,c)=>v+(c.usdValue||0),0);
+const packed=coins.map(c=>({...c,poolSharePct:total>0&&c.usdValue!=null?100*c.usdValue/total:null}));
+const composition={
+lpToken:lp,poolAddress:pool,poolName:String(p.name||"").slice(0,100),
+lpSymbol:String(p.symbol||"").slice(0,40),poolRegistry:String(p.registryId||"").slice(0,45),
+tvlUsd:opNum(p.usdTotal),lpTotalSupplyRaw:String(p.totalSupply??""),gaugeAddress:opAddr(p.gaugeAddress),
+coins:packed,underlyingCoins:underlying,
+singleCoinCandidates:packed.map(c=>({address:c.address,symbol:c.symbol,
+requiresMetaRoute:!!c.isBasePoolLpToken,kind:"direct-pool-coin"})),
+underlyingCandidates:underlying.filter(c=>!packed.some(z=>z.address===c.address))
+.map(c=>({address:c.address,symbol:c.symbol,kind:"nested-underlying-candidate"})),
+compositionStatus:total>0?"pool-reserve-estimate":"token-identities-only",
+sourceUrl:url};
+// Keep the first nonbroken candidate if duplicate registry rows represent same pool.
+if(!byLp.has(lp)||(!p.isBroken&&(byLp.get(lp).isBroken)))byLp.set(lp,{...composition,isBroken:!!p.isBroken});
+const key=[...new Set(coins.map(c=>c.address))].sort().join(",");
+if(key){
+if(!byCoins.has(key))byCoins.set(key,[]);
+byCoins.get(key).push(composition);
+}
+}
+if(!byLp.size)throw Error("Curve registry contained no recognized LPs");
+curveByLp=byLp;curveByCoins=byCoins;
+}),
+collect("Stake DAO Hub comprehensive Ethereum VaultV2/V1",async()=>{
+const base="https://hub.stakedao.org/v1/vaults";
+let offset=0,finished=false,seen=new Set();
+for(let n=0;n<10;n++){
+const url=new URL(base);
+url.searchParams.set("chainId","1");url.searchParams.set("sort","tvl");
+url.searchParams.set("order","desc");url.searchParams.set("limit","500");
+url.searchParams.set("offset",String(offset));
+url.searchParams.set("fields","vault,lpToken,tvl,apr,name,protocol,version,chainId,isLending,streaming,coins,underlyingCoins");
+const j=await opGet(url.toString());
+if(!Array.isArray(j?.items)||!Number.isInteger(j?.total))throw Error("Stake DAO Hub schema changed");
+for(const v of j.items){
+const address=opAddr(v.vault),asset=opAddr(v.lpToken?.address);
+if(Number(v.chainId)!==1||!address||!asset)continue;
+if(seen.has(address))continue;
+seen.add(address);
+const rate=opNum(v.apr?.current?.total),tvl=opNum(v.tvl);
+const parseCoins=a=>(Array.isArray(a)?a:[]).map(c=>({
+address:opAddr(c?.address),symbol:String(c?.symbol||"").slice(0,35),
+decimals:Number.isInteger(Number(c?.decimals))?Number(c.decimals):null,
+balance:null,usdPrice:opNum(c?.price),usdValue:null,poolSharePct:null})).filter(c=>c.address);
+const depositCoins=parseCoins(v.coins),underlying=parseCoins(v.underlyingCoins);
+const lpFallback=depositCoins.length?{
+lpToken:asset,poolAddress:null,poolName:String(v.name||"Stake DAO LP"),
+lpSymbol:String(v.lpToken?.symbol||""),poolRegistry:"Stake DAO Hub",
+tvlUsd:opNum(v.tvl),gaugeAddress:null,coins:depositCoins,underlyingCoins:underlying,
+singleCoinCandidates:depositCoins.map(c=>({address:c.address,symbol:c.symbol,kind:"source-listed-component"})),
+underlyingCandidates:underlying.filter(c=>!depositCoins.some(z=>z.address===c.address))
+.map(c=>({address:c.address,symbol:c.symbol,kind:"nested-underlying-candidate"})),
+compositionStatus:"token-identities-only",sourceUrl:"https://hub.stakedao.org/v1/vaults"}:null;
+put({protocol:"Stake DAO",address,asset,stakeDaoProtocol:v.protocol,assetSymbol:v.lpToken?.symbol,lpComposition:lpFallback,
+marketName:"Stake DAO "+String(v.protocol||"")+" v"+String(v.version||"?")+" "+String(v.name||"Vault"),
+tvlUsdEstimate:tvl,lendApr:rate,rateType:"APR",
+rateSource:"Stake DAO Hub current total APR",sourceUrl:base,
+registryVerified:true,directDepositCompatible:true,
+depositMode:v.isLending?"lending-vault":"LP-token staking"});
+}
+offset+=j.items.length;
+if(offset>=j.total||j.items.length===0){finished=true;break}
+}
+if(!finished)gaps.push("Stake DAO Hub enumeration exceeds 5000 vaults");
+}),
+collect("Stake DAO Hub lockers comprehensive",async()=>{
+const endpoint="https://hub.stakedao.org/v1/lockers?chainId=1&limit=500&offset=0";
+const j=await opGet(endpoint),items=j?.items;
+if(!Array.isArray(items)||!Number.isInteger(j.total))throw Error("Stake DAO Hub locker schema changed");
+if(j.total>items.length)gaps.push("Stake DAO Hub lockers exceeded 500 records");
+for(const v of items){
+const address=opAddr(v.sdToken?.address),asset=opAddr(v.token?.address);
+if(!address||!asset||Number(v.chainId)!==1)continue;
+const rate=opNum(Array.isArray(v.apr)?v.apr[0]:null);
+put({protocol:"Stake DAO Lockers",address,asset,assetSymbol:v.token?.symbol,
+marketName:"Stake DAO "+String(v.symbol||v.protocol||"") + " locker",
+tvlUsdEstimate:v.tvl,lendApr:rate,rateType:"APR",
+rateSource:"Stake DAO Hub variable locker APR",sourceUrl:"https://hub.stakedao.org/v1/lockers",
+registryVerified:true,directDepositCompatible:false,
+depositMode:"vote-locked staking, withdrawal restrictions"});
+}
+}),
+collect("Stake DAO native strategy registry",async()=>{
+for(const group of ["curve","pendle","pancakeswap","balancer"]){
+const url="https://api.stakedao.org/api/strategies/"+group+"/1.json";
+const j=await opGet(url);
+if(!Array.isArray(j?.deployed))throw Error("Stake DAO "+group+" deployed schema changed");
+for(const v of j.deployed){
+if(Number(v.chainId)!==1)continue;
+const vault=opAddr(v.vault),lp=opAddr(v.lpToken?.address);
+if(!vault||!lp)continue;
+const tvl=opNum(v.tvl),current=opNum(v.apr?.current?.total);
+put({protocol:"Stake DAO",address:vault,asset:lp,stakeDaoProtocol:group,assetSymbol:v.lpToken?.symbol,
+marketName:"Stake DAO "+group+" "+String(v.name||v.key||""),
       tvlUsdEstimate:tvl,lendApr:current,rateType:"APR",
       rateSource:"Stake DAO API current total APR",sourceUrl:url,registryVerified:true,
       directDepositCompatible:true,depositMode:"LP-token staking"});
@@ -3270,7 +3270,7 @@ async function cyMarketplaceLiveScript(request){
 const CY_CREATE_MARKET_STYLE_V10="\n/* CurveYield v10: approved Morpho-style create-market layout, preserve transaction controls. */\n.create-shell{width:min(100%,1280px);padding-inline:clamp(20px,4.5vw,68px);box-sizing:border-box}\n.create-head{text-align:center;padding-block:26px 34px}\n.create-head h1{text-align:center;font-size:clamp(30px,3vw,39px)}\n.create-head p{margin-inline:auto;max-width:740px}\n.create-grid{grid-template-columns:minmax(0,1.52fr) minmax(285px,.78fr);gap:20px}\n.create-card,.create-summary-card{padding:22px 23px;min-width:0}\n.create-card .create-field{display:grid;grid-template-columns:minmax(145px,.78fr) minmax(0,1.25fr);column-gap:15px;row-gap:5px;align-items:start}\n.create-card .create-field>span{margin:12px 0 0}\n.create-card .create-field input,.create-card .create-field select,.create-card .create-field .create-fee-input{min-width:0;max-width:100%;box-sizing:border-box}\n.create-card .create-field small{grid-column:2;min-width:0;margin:0}\n.create-card,.create-summary,.create-summary-card,.create-form,.create-grid{min-width:0}\n.create-review,.create-submit,.create-cta button{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}\n@media(max-width:1040px){.create-grid{grid-template-columns:minmax(0,1fr)}.create-summary{position:static}}\n@media(max-width:700px){.create-shell{padding-inline:16px}.create-head{padding-block:10px 26px}.create-card .create-field{grid-template-columns:minmax(0,1fr)}.create-card .create-field>span{margin:0}.create-card .create-field small{grid-column:1}.create-card,.create-summary-card{padding:17px}}\n";
 
 // CurveYield Vault UI v11, Fraxtal only. The original VAULT_CLIENT owns all contract calls.
-const CY_VAULT_UI_V12="862ccf2e9298e1ff0f41c3511b17354a96aa87d1";
+const CY_VAULT_UI_V12="31adbf5b68b737588b1daca94daa44a58ebd9c67";
 const CY_VAULT_ASSET_BASE="https://raw.githubusercontent.com/curveyield3/Smart-Contracts/"+CY_VAULT_UI_V12+"/CurveYield%20Markets/Marketplace%20Web%20UI/site/";
 async function cyVaultUiAsset(path,request){
  const name=path.endsWith(".css")?"vault-ui-v11.css":"vault-ui-v12.js";
@@ -3338,7 +3338,28 @@ async function cyVaultReadiness(u){
  const unique=[...new Set(candidates)];
  const roleResults=unique.length?await rpc(unique.map(a=>ethCall(vault,calldata("0xba03a75f",a)))):[];
  const sentinelChecks=unique.map((address,i)=>({address,isSentinel:oneWord(roleResults[i]?.result)===null?null:oneWord(roleResults[i].result)!==0n,error:roleResults[i]?.error||null}));
- return {chainId:252,vault,verified:true,factory:CY_V2_FRAXTAL_FACTORY,owner,curator,
+
+ let detail={};
+ if(u.searchParams.get("detail")==="1"){
+  const read=async q=>rpcChunks(q),word=x=>oneWord(x?.result),str=x=>word(x)?.toString()??null,address=x=>cyV2HexAddress(word(x)),n=word(result[2]),factory="0x3d36d5a098881e34d391b01032126c1ee802b31c";
+  const t=await read(["0x38d52e0f","0x01e1d114","0xad468d11"].map(x=>ethCall(vault,x)));
+  const asset=address(t[0]),validAsset=asset&&asset!=="0x"+"0".repeat(40),count=n===null?0:Number(n>32n?32n:n);
+  const q=Array.from({length:count},(_,i)=>ethCall(vault,calldata("0x4ef501ac",i)));
+  if(validAsset)q.push(ethCall(asset,"0x313ce567"),ethCall(asset,"0x95d89b41"),ethCall(asset,calldata("0x70a08231",vault)));
+  const z=q.length?await read(q):[],adapters=z.slice(0,count).map(x=>({address:address(x),verified:false,allocation:null,absoluteCap:null,relativeCap:null}));
+  const available=adapters.filter(x=>x.address&&x.address!=="0x"+"0".repeat(40));
+  const checks=available.length?await read(available.map(x=>ethCall(factory,calldata("0x3f8109f9",x.address)))):[];
+  available.forEach((x,i)=>{x.verified=word(checks[i])===1n});
+  const known=available.filter(x=>x.verified);
+  const ids=known.length?await read(known.flatMap(x=>[ethCall(x.address,"0x5fb86b01"),ethCall(x.address,"0x80f55605")])):[];
+  known.forEach((x,i)=>{x.id=/^0x[0-9a-f]{64}$/i.test(ids[2*i]?.result||"")?ids[2*i].result:null;x.market=address(ids[2*i+1])});
+  const identified=known.filter(x=>x.id);
+  const caps=identified.length?await read(identified.flatMap(x=>["0xc69507dd","0xbc0dd374","0xa68bafa3"].map(k=>ethCall(vault,calldata(k,x.id))))):[];
+  identified.forEach((x,i)=>{x.allocation=str(caps[3*i]);x.absoluteCap=str(caps[3*i+1]);x.relativeCap=str(caps[3*i+2])});
+  const dec=validAsset?word(z[count]):null;
+  detail={asset,totalAssets:str(t[1]),liquidityAdapter:address(t[2]),decimals:dec!==null&&dec<=36n?Number(dec):null,assetSymbol:validAsset?safeSymbol(z[count+1]?.result):null,idle:validAsset?str(z[count+2]):null,adapters:available,adaptersComplete:n!==null&&n===BigInt(available.length)&&available.every(x=>x.verified&&x.allocation!==null&&x.absoluteCap!==null&&x.relativeCap!==null)};
+ }
+ return {chainId:252,vault,verified:true,factory:CY_V2_FRAXTAL_FACTORY,owner,curator,...detail,
    adaptersLength:oneWord(result[2]?.result)?.toString()??null,timelocks,sentinelChecks,
    sentinelListComplete:false,pendingActionsIndexed:false,updatedAt:new Date().toISOString()};
 }
