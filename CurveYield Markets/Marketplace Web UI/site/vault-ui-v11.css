@@ -1,4 +1,4 @@
-/* CurveYield live curator layout: visual-authority refinement for Worker v190; contract handlers unchanged. */
+/* CurveYield live curator layout: visual-authority refinement for Worker v191; contract handlers unchanged. */
 body[data-cy-vault] #content,body[data-cy-vault] #page{min-width:0}
 body[data-cy-vault] .v-page{width:100%;max-width:100%;box-sizing:border-box;padding:10px clamp(18px,4.3vw,66px) 60px}
 body[data-cy-vault] .v-page .lm-chain-tabs{display:none}
@@ -7,7 +7,7 @@ body[data-cy-vault] .v-page .v-heading{text-align:center;padding:9px 0 25px}
 body[data-cy-vault] .v-page .v-heading h1{font-size:clamp(27px,3vw,38px);line-height:1.2;font-weight:570;letter-spacing:-1px;margin:8px 0}
 body[data-cy-vault] .v-page .v-heading p{font-size:13px;line-height:1.6;color:#80868e;max-width:770px;margin:10px auto}
 body[data-cy-vault] .v-page .v-heading>a{display:inline-block;color:#a77c19;font-size:12px;margin-top:6px}
-body[data-cy-vault] .cy-create{max-width:900px;margin-inline:auto}
+body[data-cy-vault] .cy-create{width:min(100%,900px,78%);max-width:900px;margin-inline:auto}
 body[data-cy-vault] .cy-create .create-grid{max-width:820px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 body[data-cy-vault] .cy-create .create-form{display:grid;gap:15px;min-width:0}
 body[data-cy-vault] .cy-create .create-card,body[data-cy-vault] .cy-manage .create-card{min-width:0;border:1px solid #d8dbde;border-radius:10px;background:#fff;padding:20px 23px;box-shadow:0 1px 4px #18232c08}
@@ -63,9 +63,9 @@ body[data-cy-vault] .cy-config-row>span{font-size:11px;color:#868c92;background:
 
 /* Shared screenshot-aligned creation and dashboard layout. */
 body[data-cy-vault] .cy-manage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:start;column-gap:12px;row-gap:0}
-body[data-cy-vault] .cy-manage>.topcrumb{grid-column:1;grid-row:1;margin:0;padding:12px 0;min-width:0;overflow-wrap:anywhere}
+body[data-cy-vault] .cy-manage>.topcrumb{grid-column:1;grid-row:1;margin:0;padding:12px 0;min-width:0;display:flex;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere;gap:6px}
 body[data-cy-vault] .cy-manage>.cy-dashboard-tabs{grid-column:2;grid-row:1}
-body[data-cy-vault] .cy-manage>.v-heading{grid-column:1/-1;grid-row:2;border-top:1px solid #e5e7eb;padding:22px 0 24px;margin:0}
+body[data-cy-vault] .cy-manage>.v-heading{grid-column:1/-1;grid-row:2;border-top:1px solid #e5e7eb;padding:12px 0 20px;margin:0}
 body[data-cy-vault] .cy-manage>.create-grid{grid-column:1/-1;grid-row:3}
 body[data-cy-vault] .cy-manage .create-card{padding:17px 20px;border-radius:8px;box-shadow:none}
 body[data-cy-vault] .cy-manage .create-card h2{margin:0 0 12px}
@@ -74,8 +74,8 @@ body[data-cy-vault] .cy-manage .lm-results{border:1px solid #e0e3e5;border-radiu
 body[data-cy-vault] .cy-manage .lm-item{border-radius:0;margin:0;padding:10px 12px}
 body[data-cy-vault] .cy-stage-controls [data-next]{width:100%;min-height:42px}
 body[data-cy-vault] .cy-create .create-card{box-shadow:none}
-body[data-cy-market-create] .create-shell{width:min(100%,920px);margin:0 auto;padding:16px clamp(14px,3vw,48px) 60px;box-sizing:border-box}
-body[data-cy-market-create] .create-head{padding:20px 0 26px}
+body[data-cy-market-create] .create-shell{width:min(100%,920px,78%);margin:0 auto;padding:12px clamp(14px,2vw,32px) 60px;box-sizing:border-box}
+body[data-cy-market-create] .create-head{padding:12px 0 20px}
 body[data-cy-market-create] .create-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:15px}
 body[data-cy-market-create] .create-form{gap:15px;min-width:0}
 body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:18px 22px;border:1px solid #dadddf;border-radius:9px;box-shadow:none}
@@ -90,3 +90,13 @@ body[data-cy-market-create] .create-cta{border-radius:9px}
 body[data-cy-market-create] .create-cta button{width:100%}
 @media(max-width:1000px){body[data-cy-vault] .cy-manage>.topcrumb,body[data-cy-vault] .cy-manage>.cy-dashboard-tabs,body[data-cy-vault] .cy-manage>.v-heading,body[data-cy-vault] .cy-manage>.create-grid{grid-column:1/-1;grid-row:auto}body[data-cy-vault] .cy-manage{grid-template-columns:minmax(0,1fr)}body[data-cy-vault] .cy-dashboard-tabs{justify-content:flex-start}}
 @media(max-width:760px){body[data-cy-market-create] .create-card,body[data-cy-market-create] .create-summary-card{padding:16px 13px}body[data-cy-vault] .cy-manage .create-card{padding:15px 12px}}
+
+body[data-cy-vault] .cy-manage .v-heading h1,body[data-cy-vault] .cy-create .v-heading h1,body[data-cy-market-create] .create-head h1{font-size:clamp(25px,2.5vw,32px);font-weight:600}
+body[data-cy-vault] .cy-manage .v-heading p{margin:5px auto 0;font-size:12px}
+body[data-cy-vault] .cy-vault-explorer{font-size:11px;color:#967022;white-space:nowrap}
+body[data-cy-vault] .cy-manage .v-line{font-size:12px}
+body[data-cy-vault] .cy-manage .lm-panel{margin-top:0}
+body[data-cy-vault] .cy-manage .lm-detail .v-line{margin:0}
+body[data-cy-vault] .cy-manage .lm-controls input{max-width:100%;box-sizing:border-box}
+body[data-cy-vault] .cy-manage .lm-item{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto}
+@media(max-width:1000px){body[data-cy-vault] .cy-create,body[data-cy-market-create] .create-shell{width:100%}}
