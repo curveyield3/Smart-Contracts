@@ -1,8 +1,18 @@
-# CurveYield Marketplace Web UI — Production v200 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v201 / Visual Reference v9
+
+## Production v201 — shared reference layout for vault setup (2026-11-29)
+
+Worker v201 UUID `af5dbbb6-3485-4bd0-b2d9-3955ef58a26b`, deployment `0f1b8981-728b-4bd2-8c81-203433d88263` (100%). Source: [site/markets-worker-v201.mjs](site/markets-worker-v201.mjs). UI assets pinned to `52f753bbcbe3ebe8d1891594e00934649ac38344`.
+
+- Align both setup pages with the reference screenshots: shared narrower column, left-aligned branded title, compact step indicators and form rows, differentiated widths for short inputs and role addresses, informational panels, and compact adapter accordion/progress card.
+- Preserve the authorized changes: CurveYield branding, independent delegated roles and fee inputs, no registry abdication, batched gate abdication/dead deposit, single Omni Adapter deploy/connect flow. Worker transaction code is byte-for-byte unchanged from v200, aside from the UI commit pin.
+- Live first-page accessibility tree confirms the role fields, combined confirmation and absence of registry abdication. Browser screenshot requests and second-page navigation timed out; pixel-perfect parity and final second-page rendering are not verified. No wallet transaction or test performed.
+
+## Historical production v200 notes
 
 ## Production v200 — Omni Adapter Factory connected (2026-11-29)
 
-Worker v200 UUID `6cd8052c-f755-44d2-a125-d2bfb42992c9`, deployment `2abb8d2c-96a6-4fe0-9b75-e738a3632565` (100%). Source: [site/markets-worker-v200.mjs](site/markets-worker-v200.mjs). Existing UI assets unchanged.
+Worker v200 UUID `6cd8052c-f755-44d2-a125-d2bfb42992c9`, deployment `2abb8d2c-96a6-4fe0-9b75-e738a3632565` (100%). Source: [historical v200 source](https://github.com/curveyield3/Smart-Contracts/blob/19ac295a80bab9ef41b8d0eb13ceec35fdc90d5d/CurveYield%20Markets/Marketplace%20Web%20UI/site/markets-worker-v200.mjs). Existing UI assets unchanged.
 
 - Configured verified Fraxtal [CurveYieldOmniAdapterDeployerV8](https://fraxscan.com/address/0x6a1ba08a8ba3e470e9827511bfcfc58d8df912b1#code). Independently confirmed factory ABI, native Morpho factory address and current zero creation fee. Existing adapter creation and controller connection handlers are now enabled when the relevant live vault state and wallet permissions are available.
 - No other frontend or contract changes. Live Worker source and rollout verified; no wallet signing or live adapter creation/connection performed.
