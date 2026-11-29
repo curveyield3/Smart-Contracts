@@ -49,6 +49,7 @@ interface IVaultV2CY {
     function totalSupply() external view returns (uint256);
     function balanceOf(address account) external view returns (uint256);
     function timelock(bytes4 selector) external view returns (uint256);
+    function executableAt(bytes calldata data) external view returns (uint256);
     function abdicated(bytes4 selector) external view returns (bool);
 
     function setOwner(address newOwner) external;
@@ -614,11 +615,6 @@ contract CurveYieldProtectedVaultController {
         emit CuratorChanged(nextCurator);
     }
 
-    function setIsAllocator(address account, bool allowed) external onlyCurator ready {
-        isAllocator[account] = allowed;
-        emit AllocatorChanged(account, allowed);
-    }
-
     function setSentinel(address account, bool allowed) external onlyOperator ready {
         isSentinel[account] = allowed;
         emit SentinelChanged(account, allowed);
@@ -649,6 +645,8 @@ contract CurveYieldProtectedVaultController {
     /// @notice Stage an explicitly allowlisted Morpho curator operation.
     /// @dev Morpho's own timelock remains authoritative. After it expires, any caller
     ///      can execute the action either on the vault or via executeCuratorAction().
+    ///      Controller allocator grants use the controller-only setControllerAllocator(address,bool)
+    ///      action selector in the same native queue, without granting a native vault role.
     ///      Fee changes, native role assignments and ownership transfers cannot be submitted.
     function submitCuratorAction(bytes calldata action) external onlyCurator ready {
         _validateCuratorAction(action);
@@ -658,7 +656,16 @@ contract CurveYieldProtectedVaultController {
 
     function executeCuratorAction(bytes calldata action) external ready {
         _validateCuratorAction(action);
-        _callVault(action);
+        if (bytes4(action) == bytes4(keccak256("setControllerAllocator(address,bool)"))) {
+            uint256 at = vault.executableAt(action);
+            if (at == 0 || block.timestamp < at || vault.abdicated(bytes4(action))) revert InvalidOperation();
+            vault.revoke(action);
+            (address account, bool allowed) = abi.decode(action[4:], (address, bool));
+            isAllocator[account] = allowed;
+            emit AllocatorChanged(account, allowed);
+        } else {
+            _callVault(action);
+        }
         emit CuratorActionExecuted(action);
     }
 
@@ -679,7 +686,8 @@ contract CurveYieldProtectedVaultController {
     function _validateCuratorAction(bytes calldata action) internal pure {
         if (action.length < 4) revert InvalidOperation();
         bytes4 selector = bytes4(action);
-        if (selector == bytes4(keccak256("setAdapterRegistry(address)")) ||
+        if (selector == bytes4(keccak256("setControllerAllocator(address,bool)")) ||
+            selector == bytes4(keccak256("setAdapterRegistry(address)")) ||
             selector == bytes4(keccak256("setReceiveSharesGate(address)")) ||
             selector == bytes4(keccak256("setSendSharesGate(address)")) ||
             selector == bytes4(keccak256("setReceiveAssetsGate(address)")) ||
