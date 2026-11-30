@@ -1,3 +1,15 @@
+## Live Worker v225 — shared Ethereum/Fraxtal interface (2026-11-29)
+
+Active version `8834d500-bc6c-4c86-a41b-a88cd8b92802`, deployment `0660928f-da34-48da-84ee-8d9a49f1a1c0` (100%). Exact source: [markets-worker-v225.mjs](site/markets-worker-v225.mjs). Both shared JS assets are pinned to commit `21524052ca183b747aedbe09de7a394f10ba53da`.
+
+Ethereum now uses the same vault creation, vault management, allocation discovery, market creation, IRM configuration, portfolio and marketplace navigation layouts as Fraxtal. Network context persists in internal links. The mainnet discovery feed is filtered by exact token address; Morpho Blue market identity is preserved. Other catalog entries require supported adapter modes and verified protocol interfaces before execution. The official Ethereum Morpho discovery core is distinct from the future CurveYield market core.
+
+### Ethereum activation after deployment
+
+Update only the chain-1 values of `CY_VAULT_CHAINS` in the deployed Worker source using actual deployed addresses and verified ABI/chain state. Fill `protectedFactory`, `omniFactory`, `creationBlock`, applicable creation fee, `marketCore`, `marketCollateral`, `marketDefaultIrm`, `marketSplitter`, `irmFactory`, `irmGovernance`, and `standardIrm`; configure `legacyAdapterFactory` only if used. Native factory and official Morpho discovery core are already specified. Never substitute Fraxtal addresses. Complete Ethereum CurveYield market indexing, trading, position and activity read integration; the current chain-1 API returns explicit pending/unavailable states instead of Fraxtal data. The Ethereum public vault directory uses protected factory creations only. Activate protocol-specific allocation paths as supported by deployed adapters. Verify real deployed-vault setup stage 2, wallet-connected controls, populated positions and allocation, and actual on-chain read/write integration after deployment; no redesign is intended.
+
+Live inspection: Ethereum creation wizard and vault app, market creation with real USDC metadata, market directory pending state, public vault directory, and preserved Ethereum navigation. Fraxtal creation and existing vault allocation discovery (15 listings) were inspected during this update. No transactions, Solidity changes or automated tests were performed.
+
 # CurveYield Marketplace Web UI — Production v222 / Visual Reference v9
 
 ## Production v222 — same-asset vault market discovery (2026-11-29)
