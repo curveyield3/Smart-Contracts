@@ -1,4 +1,15 @@
-# CurveYield Marketplace Web UI — Production v201 / Visual Reference v9
+# CurveYield Marketplace Web UI — Production v222 / Visual Reference v9
+
+## Production v222 — same-asset vault market discovery (2026-11-29)
+
+Worker v222 UUID `6fd4f5d8-4a59-4796-9deb-5d61fa26e6bb`, deployment `9ea9c0a4-9a1e-458d-b0bb-6ea0db24ba51` (100%). Exact source: [site/markets-worker-v222.mjs](site/markets-worker-v222.mjs). UI assets pinned to `f9b37c1438a9cf4d64fca63fb1ab69dbf9267025`.
+
+- Allocation now automatically loads Fraxtal lending registry and Morpho discovery listings, filters by exact vault asset address and chain, distinguishes exact market addresses/IDs, and displays reported supply rates separately from allocated positions. Connect market opens existing curator cap configuration after live asset/interface checks. Apply absolute and relative caps through existing native controller submission/execution, then allocate through the connected Omni Adapter. No new adapter per market and no automatic transfer.
+- The existing Morpho factory index now consolidates identical-topic factory log queries, batches up to 20 ranges per RPC request, and reuses the existing cache/R2 binding for its index checkpoint; incomplete coverage remains explicit.
+- Production API read: head 44,599,081, scanned through 44,599,078, discoveryError null. Live frxUSD Allocation displayed 14 matching Fraxlend listings and one Morpho Blue listing, each with Connect market and exact market identifiers. All 14 Fraxlend previewDeposit(1) view calls returned successfully (some round to zero). No wallet signing, transactions or automated tests performed; dialog interaction and actual cap application remain unverified.
+- Scope: Fraxtal protected vaults only. The existing Ethereum catalog is separate; the configured Fraxtal Omni deployer has no bytecode at its address on Ethereum, and Ethereum allocation execution is not connected by this change.
+
+## Historical production v201 notes
 
 ## Production v201 — shared reference layout for vault setup (2026-11-29)
 
