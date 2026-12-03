@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (bytecode only)
+name: cyWBTC Ethereum IPOR source compile v2 (v55 manager bytecode only)
 on:
   push:
     paths:
@@ -16,48 +16,33 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Prepare v19-derived Ethereum contracts and compile standard profile
+      - name: Compile exact v55 manager using archived Foundry profile
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$RUNNER_TEMP/cywbtc-ethereum"
-          mkdir -p "$ROOT"
+          DEPS="$RUNNER_TEMP/cywbtc-v19-deps"
+          mkdir -p "$ROOT" "$DEPS"
           git fetch --no-tags --depth=1 origin 65d1023b9576a49e6de32d0b9f245d06e9c55a3b
           git show 65d1023b9576a49e6de32d0b9f245d06e9c55a3b:cywbtc-ipor-source-v19/cyWBTC_IPOR_Source_v19_V7_Compiler_Repair.zip > "$RUNNER_TEMP/cywbtc-source-v19.zip"
           printf '%s  %s\n' 41a55c5f5d33d0135d0b2ebde0ad8fc558b014060c9d99b15f2bf2bc46b79947 "$RUNNER_TEMP/cywbtc-source-v19.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/cywbtc-source-v19.zip" -d "$ROOT"
-          mkdir -p "$ROOT/contracts/fuses/fxsp" "$ROOT/contracts/fuses/convex" "$ROOT/contracts/executors" "$ROOT/test/fork" "$ROOT/simulation-output"
-          cp cyWBTC-Ethereum/test/fork/CyWBTCSafetyFork_v1.t.sol "$ROOT/test/fork/"
-          cp -r cyWBTC-Ethereum/contracts/* "$ROOT/contracts/"
+          unzip -q "$RUNNER_TEMP/cywbtc-source-v19.zip" -d "$DEPS"
+          ln -s "$DEPS/lib" "$ROOT/lib"
+          INPUT="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv55-manager.zip"
+          printf '%s  %s\n' c9934a1387b548c28bbedeca6e7b2d951f07ef17c0cb8008daa8dd1a4de9049d "$INPUT" | sha256sum -c -
+          unzip -q "$INPUT" -d "$ROOT"
           cd "$ROOT"
-          cat > foundry.toml <<'TOML'
-          [profile.default]
-          src = "contracts"
-          out = "out"
-          libs = ["lib"]
-          solc_version = "0.8.30"
-          auto_detect_solc = false
-          evm_version = "cancun"
-          optimizer = true
-          optimizer_runs = 10000
-          fs_permissions = [{ access = "read-write", path = "./simulation-output" }]
-          via_ir = false
-          remappings = [
-            "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
-            "forge-std/=lib/forge-std/src/",
-            "@tokenized-strategy/=lib/tokenized-strategy/",
-            "@yearn-vaults/=lib/yearn-vaults/"
-          ]
-          TOML
-          forge build --sizes contracts/fuses/fxmint/FXMintLTVManager.sol
-          forge inspect contracts/fuses/fxmint/FXMintLTVManager.sol:FXMintLTVManager deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("STANDARD_RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
-
-      - name: Compact viaIR 200-run runtime size
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/cywbtc-ethereum"
-          export FOUNDRY_VIA_IR=true FOUNDRY_OPTIMIZER_RUNS=200 FOUNDRY_OUT=out-ir200 FOUNDRY_CACHE_PATH=cache-ir200
-          forge build --sizes contracts/fuses/fxmint/FXMintLTVManager.sol
-          forge inspect contracts/fuses/fxmint/FXMintLTVManager.sol:FXMintLTVManager deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("COMPACT_RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
+          TARGET=contracts/fuses/fxmint/FXMintLTVManager_v24.sol
+          printf '%s  %s\n' 1efcf10adeafbd7b75bb6b7fd517dc7c7027c162995403579b931cf408a30f6f "$TARGET" | sha256sum -c -
+          forge --version
+          cat foundry.toml
+          forge build --sizes "$TARGET"
+          forge inspect "$TARGET:FXMintLTVManager" deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
+          forge inspect "$TARGET:FXMintLTVManager" bytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("CREATION_BYTES="+str(len(bytes.fromhex(h))))'
+      - name: Retain exact compiler artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyBTCv55-manager-compiler-artifact
+          path: ${{ runner.temp }}/cywbtc-ethereum/out/FXMintLTVManager_v24.sol/FXMintLTVManager.json
+          if-no-files-found: error
+          retention-days: 90
