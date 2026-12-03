@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v66 router-only slippage)
+name: cyWBTC Ethereum IPOR source compile v2 (v67 dust-share migration)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct v64 and compile v66 router-only slippage
+      - name: Reconstruct v64 and compile v67 dust-share migration
         shell: bash
         run: |
           set -euo pipefail
@@ -198,6 +198,25 @@ jobs:
           p.write_text(s)
           PY
           printf '%s  %s\n' f5094f5348f764ae7f19b08880dff63993010c34becd1f947cac7db4710ceb20 contracts/fuses/fxmint/cyWBTCMigrateFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          changes = json.loads(r'''{"cyWBTCMigrateFuse.sol":[["empty-vault wind-down","dust-share vault wind-down",1],["IERC20(VAULT).totalSupply() != 0","IERC20(VAULT).totalSupply() >= 2_000_000",3]],"FXMintLTVManager.sol":[["Zero-share migration","Dust-share migration",1],["if (IERC20(VAULT).totalSupply() != 0) revert InvalidAmount();","if (IERC20(VAULT).totalSupply() >= 2_000_000) revert InvalidAmount();",1]],"FXMintActionFuse.sol":[["only after ALL shares are gone.","only while fewer than 0.0002 shares remain.",1],["IERC20(VAULT).totalSupply() == 0","IERC20(VAULT).totalSupply() < 2_000_000",1]],"cyWBTCHarvestFuse.sol":[["For empty-vault migration","For dust-share migration",1],["IERC20(VAULT).totalSupply() != 0","IERC20(VAULT).totalSupply() >= 2_000_000",1]],"cyWBTCPublicActionFuse.sol":[["when the vault has no outstanding shares.","when the vault is eligible for dust-share migration.",1],["IERC20(address(VAULT)).totalSupply() == 0","IERC20(address(VAULT)).totalSupply() < 2_000_000",1]]}''')
+          for name, edits in changes.items():
+              p = Path('contracts/fuses/fxmint') / name
+              s = p.read_text()
+              for a,b,n in edits:
+                  assert s.count(a)==n,(name,a,s.count(a))
+                  s=s.replace(a,b)
+              p.write_text(s)
+          PY
+          sha256sum -c <<'HASHES_V67'
+          0547e11722f505c998703cde76a21866f034e38eefb15f3819d7653ee961374a  contracts/fuses/fxmint/FXMintActionFuse.sol
+          910ac4e7832ff6d4f171533e68eda6be9b87598a5f008e8ce0a84e382e9a6b10  contracts/fuses/fxmint/FXMintLTVManager.sol
+          dad0a63309e485853b07acdb6499c8b4b233db1fa5462842fe99696642d8e1c9  contracts/fuses/fxmint/cyWBTCHarvestFuse.sol
+          dfe535d983008b83105abab508283b9089a1bd16dfec7adf4ed8ec75eac6a770  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          26b1fac12d6489804bbd119d18697f9e3bad2f2e9a77ab7d0aa6e33d5a8ff772  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
+          HASHES_V67
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -212,7 +231,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv66-compiler-artifacts
+          name: cyBTCv67-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
