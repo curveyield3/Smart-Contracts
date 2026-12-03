@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v64 public maintenance guard)
+name: cyWBTC Ethereum IPOR source compile v2 (v64 live fork qualification)
 on:
   push:
     paths:
@@ -176,7 +176,7 @@ jobs:
           printf '%s  %s\n' 8603881e526c9a65a95f8cfd87d969dd2339a3c50bfd5829f05aef41a78b31d9 contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol | sha256sum -c -
           forge --version
           cat foundry.toml
-          forge build --sizes
+          forge build --sizes --skip test
           python3 - <<'PY'
           import pathlib,json
           for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum","cyWBTCHarvestFuse","cyWBTCMigrateFuse","cyWBTCPublicActionFuse"):
@@ -185,10 +185,31 @@ jobs:
               a=json.loads(matches[0].read_text())
               print(name, "RUNTIME_BYTES="+str(len(bytes.fromhex(a["deployedBytecode"]["object"].removeprefix("0x")))), "CREATION_BYTES="+str(len(bytes.fromhex(a["bytecode"]["object"].removeprefix("0x")))))
           PY
+      - name: Execute v64 Ethereum mainnet fork scenarios
+        shell: bash
+        env:
+          MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cywbtc-ethereum"
+          unzip -oq "$RUNNER_TEMP/v19.zip" 'lib/forge-std/src/*' 'lib/openzeppelin-contracts/contracts/interfaces/IERC4626.sol'
+          mkdir -p test/fork simulation-output
+          cp "$GITHUB_WORKSPACE/cyWBTC-Ethereum/test/fork/CyWBTCSafetyFork_v1.t.sol" test/fork/
+          printf '\nfs_permissions = [{ access = "read-write", path = "./simulation-output" }]\n' >> foundry.toml
+          RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
+          set +e
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26502615 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/fork-test.log 2>&1
+          EXIT_CODE=$?
+          set -e
+          cat simulation-output/fork-test.log
+          exit "$EXIT_CODE"
       - name: Retain exact compiler artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv64-compiler-artifacts
-          path: ${{ runner.temp }}/cywbtc-ethereum/out/
+          name: cyBTCv64-fork-evidence
+          path: |
+            ${{ runner.temp }}/cywbtc-ethereum/out/
+            ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
           if-no-files-found: error
           retention-days: 90

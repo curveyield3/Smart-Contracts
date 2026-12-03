@@ -11,8 +11,10 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {FuseAction} from "../../contracts/interfaces/IPlasmaVault.sol";
-import {FXMintBorrowFuse} from "../../contracts/fuses/fxmint/FXMintBorrowFuse.sol";
-import {FXMintCollateralFuse} from "../../contracts/fuses/fxmint/FXMintCollateralFuse.sol";
+import {FXMintActionFuse} from "../../contracts/fuses/fxmint/FXMintActionFuse.sol";
+import {cyWBTCHarvestFuse} from "../../contracts/fuses/fxmint/cyWBTCHarvestFuse.sol";
+import {cyWBTCMigrateFuse} from "../../contracts/fuses/fxmint/cyWBTCMigrateFuse.sol";
+import {cyWBTCPublicActionFuse} from "../../contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol";
 import {FXMintBalanceFuse} from "../../contracts/fuses/fxmint/FXMintBalanceFuse.sol";
 import {FXMintLTVManager} from "../../contracts/fuses/fxmint/FXMintLTVManager.sol";
 import {FxSPSupplyFuse} from "../../contracts/fuses/fxsp/FxSPSupplyFuse.sol";
@@ -92,8 +94,10 @@ contract CyWBTCSafetyForkV1 {
     uint256 private simulatedPriceShiftBeforeFinalizeBps;
 
     FXMintBalanceFuse private balanceFuse;
-    FXMintBorrowFuse private borrowFuse;
-    FXMintCollateralFuse private collateralFuse;
+    FXMintActionFuse private collateralFuse;
+    cyWBTCHarvestFuse private harvestFuse;
+    cyWBTCMigrateFuse private migrateFuse;
+    cyWBTCPublicActionFuse private publicFuse;
     FXMintLTVManager private ltvManager;
     FxSPSupplyFuse private fxspFuse;
     FxSPCurveBalanceFuse private fxspBalance;
@@ -133,6 +137,10 @@ contract CyWBTCSafetyForkV1 {
             && WITHDRAW_MANAGER.code.length > 0 && WBTC.code.length > 0, "Real protocol code missing");
     }
 
+    function _positionId() private view returns (uint256) {
+        return uint256(vm.load(VAULT, keccak256("curveyield.cywbtc.fxmint.positionId.v1")));
+    }
+
     function _state() private view returns (State memory s) {
         s.totalAssets = IERC4626(VAULT).totalAssets();
         s.totalSupply = IERC20(VAULT).totalSupply();
@@ -155,7 +163,7 @@ contract CyWBTCSafetyForkV1 {
         s.user2WBTC = IERC20(WBTC).balanceOf(USER2);
         s.sharesReserved = IWithdrawalRequestFork(WITHDRAW_MANAGER).getSharesToRelease();
         if (address(balanceFuse) != address(0)) {
-            s.positionId = balanceFuse.positionId();
+            s.positionId = _positionId();
             if (s.positionId != 0) {
                 (s.rawCollateral, s.rawDebt) = IFxMintPositionFork(FXMINT_POOL).getPosition(s.positionId);
                 uint256 price = IFxMintPriceFork(IFxMintPositionFork(FXMINT_POOL).priceOracle()).getExchangePrice();
@@ -262,25 +270,25 @@ contract CyWBTCSafetyForkV1 {
 
     function _deploy() private {
         _snapshot("deploy_before");
-        balanceFuse = new FXMintBalanceFuse(VAULT, OWNER, FXMINT_POOL, WBTC, FXUSD);
-        borrowFuse = new FXMintBorrowFuse(FXMINT_POOL, POOL_MANAGER, FXUSD);
-        collateralFuse = new FXMintCollateralFuse(FXMINT_POOL, POOL_MANAGER, WBTC, address(balanceFuse));
+        balanceFuse = new FXMintBalanceFuse(VAULT, FXMINT_POOL, WBTC, FXUSD);
+        collateralFuse = new FXMintActionFuse(FXMINT_POOL, POOL_MANAGER, WBTC, VAULT);
         fxspFuse = new FxSPSupplyFuse(16, FXSP, FXUSD);
         fxspBalance = new FxSPCurveBalanceFuse(16);
         convexFuse = new ConvexFXGaugeSupplyFuse(17, BOOSTER, REGISTRY);
         convexBalance = new ConvexFXGaugeBalanceFuse(17, REGISTRY);
         fxnFeed = new FXNPriceFeedEthereum();
         FXMintLTVManager.Addresses memory a = FXMintLTVManager.Addresses({
-            vault: VAULT, owner: OWNER, balanceFuse: address(balanceFuse), fxMintPool: FXMINT_POOL,
-            poolManager: POOL_MANAGER, wbtc: WBTC, fxusd: FXUSD, fxn: FXN, fxsp: FXSP,
-            fxMintBorrowFuse: address(borrowFuse), fxMintCollateralFuse: address(collateralFuse),
+            vault: VAULT, owner: OWNER, positionRegistry: address(balanceFuse), fxMintPool: FXMINT_POOL,
+            poolManager: POOL_MANAGER, wbtc: WBTC, fxusd: FXUSD, fxsp: FXSP,
+            fxMintActionFuse: address(collateralFuse),
             convexStakeFuse: address(convexFuse), fxspSupplyFuse: address(fxspFuse),
             convexGauge: GAUGE, omniSwapFuse: OMNI_FUSE, omniRouter: OMNI,
             usdc: USDC, withdrawManager: WITHDRAW_MANAGER
         });
         ltvManager = new FXMintLTVManager(a, TARGET);
-        _tx("safe_registers_live_risk_manager", OWNER, address(balanceFuse),
-            abi.encodeWithSignature("setRiskManager(address)", address(ltvManager)), true);
+        harvestFuse = new cyWBTCHarvestFuse(address(ltvManager), address(convexFuse), OMNI_FUSE, FXN);
+        migrateFuse = new cyWBTCMigrateFuse(address(ltvManager), address(harvestFuse), address(convexFuse), USDC, OWNER);
+        publicFuse = new cyWBTCPublicActionFuse(address(ltvManager), address(harvestFuse));
         require(ltvManager.targetLtvWad() == TARGET, "60% LTV constructor failed");
         _snapshot("deploy_after");
     }
@@ -297,6 +305,7 @@ contract CyWBTCSafetyForkV1 {
         _grant(800, USER, "grant_depositor_role_to_test_user");
         _grant(200, OWNER, "grant_alpha_safe");
         _grant(200, address(ltvManager), "grant_alpha_ltv_manager");
+        _grant(200, address(publicFuse), "grant_alpha_public_dispatcher");
         // Only the already-validating scheduled-withdraw manager may refresh
         // balances before pricing a real user's authorized withdrawal request.
         _grant(1000, address(ltvManager), "grant_nav_refresh_ltv_manager");
@@ -313,14 +322,15 @@ contract CyWBTCSafetyForkV1 {
         _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
             abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
 
-        address[] memory fuses = new address[](7);
-        fuses[0] = address(balanceFuse);
-        fuses[1] = address(borrowFuse);
+        address[] memory fuses = new address[](8);
+        fuses[0] = address(harvestFuse);
+        fuses[1] = address(migrateFuse);
         fuses[2] = address(collateralFuse);
         fuses[3] = address(fxspFuse);
         fuses[4] = address(convexFuse);
         fuses[5] = address(ltvManager);
         fuses[6] = OMNI_FUSE;
+        fuses[7] = address(balanceFuse);
         _tx("register_action_fuses", OWNER, VAULT,
             abi.encodeWithSignature("addFuses(address[])", fuses), true);
 
@@ -480,12 +490,14 @@ contract CyWBTCSafetyForkV1 {
         require(!canWithdraw, "Unreleased user request unexpectedly withdrawable");
         _tx("user_authorizes_manager_share_burn", USER, VAULT,
             abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), requested), true);
-        _tx("public_caller_starts_native_scheduled_exit", PUBLIC_CALLER, address(ltvManager),
-            abi.encodeWithSignature("initializeFulfillWithdrawRequest(address)", USER), true);
+        _tx("public_caller_starts_native_scheduled_exit", PUBLIC_CALLER, address(publicFuse),
+            abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal, (USER)), true);
         uint256 unlockAt = _pendingUnlock();
         require(unlockAt >= block.timestamp + 3600, "No cooldown initiated");
         _tx("public_caller_cannot_finalize_before_unlock", PUBLIC_CALLER, address(ltvManager),
             abi.encodeWithSignature("finalizeFulfillWithdrawRequest()"), false);
+        _tx("public_up_during_pending_cooldown", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp, ()), true);
+        _tx("public_down_during_pending_cooldown", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown, ()), true);
         _snapshot("user_scheduled_cooldown_pending");
         vm.warp(unlockAt + 2);
         vm.roll(block.number + 20);
@@ -507,8 +519,8 @@ contract CyWBTCSafetyForkV1 {
             uint8 stage = _pendingStage();
             require(stage <= 3, "Invalid pending stage during final exit");
             _tx(string.concat("public_advances_full_exit_stage_", vm.toString(i)),
-                i % 2 == 0 ? UNAUTHORIZED : PUBLIC_CALLER, address(ltvManager),
-                abi.encodeWithSignature("finalizeFulfillWithdrawRequest()"), true);
+                i % 2 == 0 ? UNAUTHORIZED : PUBLIC_CALLER, address(publicFuse),
+                abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal, (USER)), true);
             _snapshot(string.concat("full_exit_after_stage_", vm.toString(stage)));
         }
         require(_pendingUnlock() == 0, "Final user request not fully settled");
@@ -534,26 +546,17 @@ contract CyWBTCSafetyForkV1 {
     }
 
     function _openNft() private {
-        uint256 amount = IERC20(WBTC).balanceOf(VAULT);
-        require(amount > 0, "No WBTC collateral");
-        FuseAction[] memory actions = new FuseAction[](2);
-        actions[0] = FuseAction(address(collateralFuse),
-            abi.encodeWithSignature("enterNewPosition(uint256)", amount));
-        actions[1] = FuseAction(address(balanceFuse),
-            abi.encodeWithSignature("enterRegisterLatestPosition()"));
-        _tx("owner_open_nft_and_register_atomically", OWNER, VAULT,
-            abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
-        require(balanceFuse.positionId() > 0, "NFT ID not registered");
-        (uint256 collateral, uint256 debt) = IFxMintPositionFork(FXMINT_POOL).getPosition(balanceFuse.positionId());
+        require(IERC20(WBTC).balanceOf(VAULT) > 0, "No WBTC collateral");
+        _tx("public_open_dust_nft", PUBLIC_CALLER, address(publicFuse),
+            abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp, ()), true);
+        require(_positionId() > 0, "NFT ID not registered");
+        (uint256 collateral, uint256 debt) = IFxMintPositionFork(FXMINT_POOL).getPosition(_positionId());
         require(collateral > 0 && debt > 0, "fxMINT missing position");
     }
 
     function _up() private {
-        FuseAction[] memory actions = new FuseAction[](1);
-        actions[0] = FuseAction(address(ltvManager),
-            abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
-        _tx("owner_borrow_to_60_percent_and_stake", OWNER, VAULT,
-            abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+        _tx("public_allocate_and_stake", PUBLIC_CALLER, address(publicFuse),
+            abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp, ()), true);
         State memory s = _state();
         require(s.managerLtv <= TARGET, "Vault operation exceeded target 60% LTV");
         require(s.rawDebt != 0, "No borrowed debt recorded");
@@ -612,8 +615,8 @@ contract CyWBTCSafetyForkV1 {
         uint256 beforeLtv = _state().managerLtv;
         require(beforeLtv <= TARGET, "Initial over-target position");
         FuseAction[] memory actions = new FuseAction[](1);
-        actions[0] = FuseAction(address(borrowFuse),
-            abi.encodeWithSignature("enter(uint256,uint256,uint256)", balanceFuse.positionId(), uint256(100e18), uint256(0)));
+        actions[0] = FuseAction(address(collateralFuse),
+            abi.encodeWithSignature("borrowDebt(uint256,uint256,uint256)", _positionId(), uint256(100e18), uint256(0)));
         _tx("reject_alpha_direct_borrow_above_target", OWNER, VAULT,
             abi.encodeWithSignature("execute((address,bytes)[])", actions), false);
         require(_state().managerLtv == beforeLtv, "Direct borrow bypassed target");
@@ -631,7 +634,7 @@ contract CyWBTCSafetyForkV1 {
         FuseAction[] memory actions = new FuseAction[](1);
         actions[0] = FuseAction(address(collateralFuse),
             abi.encodeWithSignature("exit(uint256,uint256,uint256)",
-                balanceFuse.positionId(), uint256(100_000), uint256(0)));
+                _positionId(), uint256(2_000_000), uint256(0)));
         _tx("reject_alpha_direct_collateral_exit_above_target", OWNER, VAULT,
             abi.encodeWithSignature("execute((address,bytes)[])", actions), false);
         require(_state().managerLtv == beforeLtv, "Direct collateral exit bypassed target");
@@ -752,8 +755,7 @@ contract CyWBTCSafetyForkV1 {
             abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
         _tx("owner_rebalance_up_after_previous_complete_cycle", OWNER, VAULT,
             abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
-        actions[0] = FuseAction(address(ltvManager),
-            abi.encodeWithSignature("compound(uint256)", uint256(0)));
+        actions[0] = FuseAction(address(harvestFuse), abi.encodeCall(cyWBTCHarvestFuse.harvest, ()));
         _tx("owner_compound_no_idle_fxn", OWNER, VAULT,
             abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
         _snapshot("before_full_exit_after_operating_cycles");
@@ -873,8 +875,7 @@ contract CyWBTCSafetyForkV1 {
             abi.encodeWithSignature("setWithdrawSlippageBps(uint256)", uint256(25)), true);
         _vaultManagerAction("owner_rebalance_up_already_at_target",
             abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
-        _vaultManagerAction("owner_compound_without_claimed_fxn",
-            abi.encodeWithSignature("compound(uint256)", uint256(0)));
+        _tx("public_harvest", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.harvest, ()), true);
         require(_state().managerLtv <= TARGET, "Routine manager action created excess debt");
         _fullScheduledExit();
         // Fee accrual during the cooldown can mint a few shares to the
@@ -1311,5 +1312,26 @@ contract CyWBTCSafetyForkV1 {
         _fullScheduledExit();
         _assertUserFullyExitedWithOnlyFeeAccountDust();
         _snapshot("owner_fees_full_user_exit_final");
+    }
+
+    function test_20_public_empty_and_migration_guards() public {
+        _deploy();
+        _configure();
+        require(IERC20(VAULT).totalSupply() == 0, "Fork not empty");
+        _tx("empty_public_up", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp, ()), false);
+        _tx("empty_public_down", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown, ()), false);
+        _tx("empty_public_harvest", PUBLIC_CALLER, address(publicFuse), abi.encodeCall(cyWBTCPublicActionFuse.harvest, ()), false);
+        _tx("reject_direct_migrate", PUBLIC_CALLER, address(migrateFuse), abi.encodeCall(cyWBTCMigrateFuse.migrate, ()), false);
+        _tx("donate_real_wbtc_to_empty_vault", WBTC_FUNDING_HOLDER, WBTC, abi.encodeWithSignature("transfer(address,uint256)", VAULT, uint256(100_000)), true);
+        FuseAction[] memory actions = new FuseAction[](1);
+        actions[0] = FuseAction(address(migrateFuse), abi.encodeCall(cyWBTCMigrateFuse.migrate, ()));
+        bytes memory payload = abi.encodeWithSignature("execute((address,bytes)[])", actions);
+        _tx("reject_public_migration", PUBLIC_CALLER, VAULT, payload, false);
+        uint256 idle = IERC20(WBTC).balanceOf(VAULT);
+        uint256 before = IERC20(WBTC).balanceOf(OWNER);
+        _tx("safe_empty_vault_migration", OWNER, VAULT, payload, true);
+        require(IERC20(WBTC).balanceOf(VAULT) == 0 && IERC20(WBTC).balanceOf(OWNER) - before == idle, "Migration payout mismatch");
+        _fundAndDeposit(10_000_000);
+        _tx("reject_migration_with_shares", OWNER, VAULT, payload, false);
     }
 }
