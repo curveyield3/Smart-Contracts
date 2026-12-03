@@ -1,0 +1,95 @@
+--- a/contracts/fuses/fxmint/FXMintLTVManager.sol
++++ b/contracts/fuses/fxmint/FXMintLTVManager.sol
+@@ -274,9 +274,8 @@
+         if (debt <= permittedDebt) return;
+         uint256 requiredReduction = debt - permittedDebt;
+         _precheckIntermediateDebtRatio(collateralUsd, debt, requiredReduction);
+-        _repayFromIdle(id, requiredReduction, _repayBudget(requiredReduction));
+-        (uint256 finalCollateral, uint256 finalDebt) = _position(id);
+-        if (finalCollateral != collateral || finalDebt > debt) revert UnexpectedPositionChange();
++        (uint256 finalCollateral, uint256 finalDebt) = _repayFromIdle(id, requiredReduction, _repayBudget(requiredReduction), debt);
++        if (finalCollateral != collateral) revert UnexpectedPositionChange();
+         _checkLtv(finalCollateral, finalDebt, target);
+         emit DebtRebalanced(id, debt - finalDebt);
+     }
+@@ -581,11 +580,9 @@
+             uint256 residual = IERC20(FXUSD).balanceOf(VAULT);
+             if (residual != 0) _executeOne(OMNI_SWAP_FUSE, _swapData(FXUSD, WBTC, residual));
+         } else if (s.collateralReleaseWBTC != 0) {
+-            if (s.debtReduction != 0) _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature(
++            _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature(
+                 "exitAndRepay(uint256,uint256,uint256,uint256,uint256)",
+                 s.id, s.collateralReleaseWBTC, s.debtReduction, budget, s.netWBTCNeeded));
+-            else _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature(
+-                "exit(uint256,uint256,uint256)", s.id, s.collateralReleaseWBTC, s.netWBTCNeeded));
+             (uint256 finalCollateral, uint256 finalDebt) = _position(s.id);
+             _checkLtv(finalCollateral, finalDebt, s.desiredFinalLtv);
+         }
+@@ -617,13 +614,14 @@
+         return debtReduction + Math.mulDiv(debtReduction, _repayCostBps(), BPS, Math.Rounding.Up) + RAW_DEBT_BUFFER;
+     }
+ 
+-    function _repayFromIdle(uint256 id, uint256 debtReduction, uint256 budget) private {
++    function _repayFromIdle(uint256 id, uint256 debtReduction, uint256 budget, uint256 beforeDebt)
++        private returns (uint256 afterCollateral, uint256 afterDebt)
++    {
+         uint256 available = IERC20(FXUSD).balanceOf(VAULT);
+         if (available < budget) revert InsufficientFxUSDForRepayment(budget, available);
+-        (, uint256 beforeDebt) = _position(id);
+         _executeOne(FXMINT_BORROW_FUSE, abi.encodeWithSignature(
+             "exit(uint256,uint256,bool,uint256)", id, debtReduction, debtReduction >= beforeDebt, budget));
+-        (, uint256 afterDebt) = _position(id);
++        (afterCollateral, afterDebt) = _position(id);
+         if (afterDebt > beforeDebt || beforeDebt - afterDebt < debtReduction) revert UnexpectedPositionChange();
+     }
+ 
+@@ -634,7 +632,7 @@
+         uint256 minimum = Math.mulDiv(Math.mulDiv(collateral, _exchangePrice(), WAD), minRatio, WAD, Math.Rounding.Up) + RAW_DEBT_BUFFER;
+         uint256 repayable = Math.min(Math.min(requestedReduction, Math.mulDiv(available, BPS, BPS + _repayCostBps() + 100)),
+             debt > minimum ? debt - minimum : 0);
+-        if (repayable != 0) _repayFromIdle(id, repayable, available);
++        if (repayable != 0) _repayFromIdle(id, repayable, available, debt);
+     }
+ 
+     function _sellCollateralForRemainingDebt(uint256 id, uint256 shortfall) private {
+@@ -773,12 +771,23 @@
+     }
+ 
+     function _executeOne(address fuse, bytes memory callData) private {
+-        FuseAction[] memory actions = new FuseAction[](1);
+-        actions[0] = FuseAction({fuse: fuse, data: callData});
+-        // The LTV manager NEVER calls protocol-mutating methods directly.
+-        // Only IPOR-registered fuses execute in the vault's delegatecall context.
+-        (bool ok, bytes memory reason) = VAULT.call(abi.encodeWithSelector(
+-            address(this) == VAULT ? IFXMintManagerVault.executeInternal.selector : IFXMintManagerVault.execute.selector, actions));
++        // Original direct-IPOR compact single-action ABI encoder.
++        bytes4 selector = address(this) == VAULT ? IFXMintManagerVault.executeInternal.selector : IFXMintManagerVault.execute.selector;
++        if (VAULT.code.length == 0) revert InvalidProtocolValue();
++        uint256 length = callData.length;
++        bytes memory payload = new bytes(196 + ((length + 31) & ~uint256(31)));
++        assembly ("memory-safe") {
++            let p := add(payload, 32)
++            mstore(p, selector)
++            mstore(add(p, 4), 32)
++            mstore(add(p, 36), 1)
++            mstore(add(p, 68), 32)
++            mstore(add(p, 100), and(fuse, 0xffffffffffffffffffffffffffffffffffffffff))
++            mstore(add(p, 132), 64)
++            mstore(add(p, 164), length)
++            mcopy(add(p, 196), add(callData, 32), length)
++        }
++        (bool ok, bytes memory reason) = VAULT.call(payload);
+         if (!ok) revert FuseExecutionFailed(reason);
+     }
+ }
+--- a/contracts/fuses/fxmint/FXMintCollateralFuse.sol
++++ b/contracts/fuses/fxmint/FXMintCollateralFuse.sol
+@@ -151,7 +151,7 @@
+         uint256 positionId, uint256 amountWBTC, uint256 amountFxUSD, uint256 maxSpentFXUSD, uint256 minReceivedWBTC
+     ) external returns (uint256 received, uint256 spent) {
+         if (amountWBTC == 0 || amountWBTC > uint256(type(int256).max) ||
+-            amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
++            amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
+         (received, spent) = _exitAndRepay(positionId, -int256(amountWBTC), -int256(amountFxUSD), maxSpentFXUSD, minReceivedWBTC);
+         emit FXMintCollateralRemoved(VERSION, positionId, received);
+     }

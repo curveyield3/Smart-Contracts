@@ -71,9 +71,10 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv61.patch.gz"
           printf '%s  %s\n' e827c1c6ff72cb77f71b34e261732f4209a49a077154a91c8236e18a16a00901 "$PATCH" | sha256sum -c -
           gzip -dc "$PATCH" | patch --batch --forward -p1
+          patch --batch --forward -p1 < "$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv61-opt.patch"
           sha256sum -c <<'HASHES'
-          bf4c1d6e875d0fda10086d2aa2d29940301fd049c1918f56ae1b7f2a9bb1c9fb  contracts/fuses/fxmint/FXMintLTVManager.sol
-          69ab881293a71ec179f4d5ebfadafcb10be5f5f268a51f6786b0cd1eadd06d4e  contracts/fuses/fxmint/FXMintCollateralFuse.sol
+          81ba11ffe210451d158334e66656ee7ab574df72622a31ebdea44d39f4226bd2  contracts/fuses/fxmint/FXMintLTVManager.sol
+          09be2ba896bf771ee42b27effdab305495790b1bdf812eb087cd3534ca211207  contracts/fuses/fxmint/FXMintCollateralFuse.sol
           20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292  contracts/fuses/fxmint/FXMintBalanceFuse.sol
           26e0213c90e7f6ef985ed61529717b38c51efebc1ab3682099373e52853e3cd6  contracts/fuses/fxmint/FXMintBorrowFuse.sol
           84dd98e05bd542becfaa0e7af491ca6a9d37f0a58102a484908ccc6c6443abe5  contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol
