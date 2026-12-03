@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v55 manager bytecode only)
+name: cyWBTC Ethereum IPOR source compile v2 (v56 fxMINT bytecode only)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Compile exact v55 manager using archived Foundry profile
+      - name: Compile exact v56 fxMINT contracts
         shell: bash
         run: |
           set -euo pipefail
@@ -24,21 +24,40 @@ jobs:
           mkdir -p "$ROOT/lib"
           git clone --depth 1 --branch v5.0.2 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$ROOT/lib/openzeppelin-contracts"
           test "$(git -C "$ROOT/lib/openzeppelin-contracts" rev-parse HEAD)" = "dbb6104ce834628e473d2173bbc9d47f81a9eec3"
+          UPSTREAM="$RUNNER_TEMP/ipor-fusion"
+          git init -q "$UPSTREAM"
+          git -C "$UPSTREAM" fetch --depth=1 https://github.com/IPOR-Labs/ipor-fusion.git 636bb4c2b78826586a0c0c8c9083c5c285692657
+          git -C "$UPSTREAM" checkout -q --detach FETCH_HEAD
+          cp -r "$UPSTREAM/contracts" "$ROOT/"
           INPUT="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv55-manager.zip"
           printf '%s  %s\n' c9934a1387b548c28bbedeca6e7b2d951f07ef17c0cb8008daa8dd1a4de9049d "$INPUT" | sha256sum -c -
-          unzip -q "$INPUT" -d "$ROOT"
+          unzip -oq "$INPUT" -d "$ROOT"
+          git fetch --no-tags --depth=1 origin 042f63c69d3ca78064d74277680bf047c1755e41
+          DIR=contracts/fuses/fxmint
+          mkdir -p "$ROOT/$DIR"
+          for NAME in FXMintBalanceFuse FXMintCollateralFuse; do
+            git show "042f63c69d3ca78064d74277680bf047c1755e41:cyWBTC-Ethereum/$DIR/$NAME.sol" > "$ROOT/$DIR/$NAME.sol"
+          done
           cd "$ROOT"
-          TARGET=contracts/fuses/fxmint/FXMintLTVManager_v24.sol
+          TARGET="$DIR/FXMintLTVManager_v24.sol"
           printf '%s  %s\n' 1efcf10adeafbd7b75bb6b7fd517dc7c7027c162995403579b931cf408a30f6f "$TARGET" | sha256sum -c -
+          patch --batch --forward -p1 < "$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv56.patch"
+          printf '%s  %s\n' 9bc762df6a20b28b3ddc6f5c46204b94fb1d84a3b0747321ec19f6ed6b7fa55f "$TARGET" 1c173d2c60983e76b3d62c8a68f9409272b560d2943b71858797f09d78bbdd8a "$DIR/FXMintCollateralFuse.sol" 20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292 "$DIR/FXMintBalanceFuse.sol" | sha256sum -c -
           forge --version
           cat foundry.toml
-          forge build --sizes "$TARGET"
-          forge inspect "$TARGET:FXMintLTVManager" deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
-          forge inspect "$TARGET:FXMintLTVManager" bytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("CREATION_BYTES="+str(len(bytes.fromhex(h))))'
-      - name: Retain exact compiler artifact
+          forge build --sizes "$TARGET" "$DIR/FXMintCollateralFuse.sol" "$DIR/FXMintBalanceFuse.sol"
+          for TARGET_NAME in "$TARGET:FXMintLTVManager" "$DIR/FXMintCollateralFuse.sol:FXMintCollateralFuse" "$DIR/FXMintBalanceFuse.sol:FXMintBalanceFuse"; do
+            echo "$TARGET_NAME"
+            forge inspect "$TARGET_NAME" deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
+            forge inspect "$TARGET_NAME" bytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("CREATION_BYTES="+str(len(bytes.fromhex(h))))'
+          done
+      - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv55-manager-compiler-artifact
-          path: ${{ runner.temp }}/cywbtc-ethereum/out/FXMintLTVManager_v24.sol/FXMintLTVManager.json
+          name: cyBTCv56-fxmint-compiler-artifacts
+          path: |
+            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintLTVManager_v24.sol/FXMintLTVManager.json
+            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintCollateralFuse.sol/FXMintCollateralFuse.json
+            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintBalanceFuse.sol/FXMintBalanceFuse.json
           if-no-files-found: error
           retention-days: 90

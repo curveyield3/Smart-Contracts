@@ -1,0 +1,243 @@
+--- a/contracts/fuses/fxmint/FXMintCollateralFuse.sol
++++ b/contracts/fuses/fxmint/FXMintCollateralFuse.sol
+@@ -124,5 +124,6 @@
+         uint256 beforeBalance = IERC20(WBTC).balanceOf(address(this));
+         IFXMintCollateralManager(MANAGER).operate(POOL, positionId, -int256(amountWBTC), 0, false);
+-        IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
++        // The v24 manager enforces its own withdrawal-specific LTV on internal exits.
++        if (msg.sender != VAULT) IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
+         received = IERC20(WBTC).balanceOf(address(this)) - beforeBalance;
+         if (received < minReceived) revert InsufficientReceived(received, minReceived);
+--- a/contracts/fuses/fxmint/FXMintLTVManager_v24.sol
++++ b/contracts/fuses/fxmint/FXMintLTVManager_v24.sol
+@@ -7,4 +7,5 @@
+ import {IFuseInstantWithdraw} from "../IFuseInstantWithdraw.sol";
+ import {FuseAction} from "../../interfaces/IPlasmaVault.sol";
++import {FXMintPositionStorage} from "./FXMintBalanceFuse.sol";
+ 
+ interface IFXMintManagerPosition {
+@@ -33,4 +34,6 @@
+ }
+ interface IFXMintManagerVault {
++    struct ReadResult { bytes data; }
++    function read(address target, bytes memory data) external view returns (ReadResult memory result);
+     function executeInternal(FuseAction[] calldata actions) external;
+ }
+@@ -194,5 +197,7 @@
+         uint256 received = IERC20(WBTC).balanceOf(address(this)) - beforeWBTC;
+         if (received < s.netWBTCNeeded) revert UnexpectedVaultBalance(s.netWBTCNeeded, received);
+-        (, uint256 finalDebt) = _position(s.id);
++        (uint256 finalCollateral, uint256 finalDebt) = _position(s.id);
++        uint256 actual = _ltv(finalCollateral, finalDebt, _exchangePrice());
++        if (actual > s.desiredFinalLtv) revert UnsafeLtv(actual, s.desiredFinalLtv);
+         emit CollateralWithdrawal(s.id, s.collateralReleaseWBTC, received,
+             finalDebt < s.initialDebt ? s.initialDebt - finalDebt : 0);
+@@ -203,5 +208,10 @@
+         _onlyVaultDelegatecall();
+         uint256 id = _positionId();
+-        _supplyAllIdleWBTC(id);
++        uint256 idle = IERC20(WBTC).balanceOf(address(this));
++        // The native PoolManager permits only one operation per transaction.
++        if (idle != 0) {
++            _allocatePosition(id, idle, false);
++            return;
++        }
+         (uint256 collateral, uint256 debt) = _position(id);
+         if (collateral == 0 || debt == 0) return;
+@@ -223,6 +233,7 @@
+     ///         by a narrowly restricted WBTC deposit router granted ALPHA_ROLE.
+     /// @param minStrategyOut Minimum Yearn ERC4626 shares minted when investing fxUSD.
+-    /// @dev ALWAYS collateralizes WBTC. ONLY refills debt if actual LTV is
+-    ///      at least 5 percentage points below target; stops ~3pp below target.
++    /// @dev Allocates WBTC to an existing NFT. A missing NFT is opened first,
++    ///      and remaining assets are allocated on the next call (native transaction lock).
++    ///      Refills to ~3pp below target when projected LTV is at least 5pp below target.
+     function allocateAfterDeposit(uint256 minStrategyOut) external {
+         _onlyVaultDelegatecall();
+@@ -238,80 +249,83 @@
+     function _allocateAndMaybeRefill(uint256 minStrategyOut) private {
+         uint256 idleWBTC = IERC20(WBTC).balanceOf(address(this));
+-        uint256 id = IFXMintManagerPositionRegistry(POSITION_REGISTRY).positionId();
++        uint256 id = _registeredPositionId();
+         if (id == 0) {
+             if (idleWBTC == 0) revert InvalidAmount();
+-            // Mint and register in ONE internal batch; the NAV refresh happens
+-            // only after the position is visible to the direct balance fuse.
+-            FuseAction[] memory actions = new FuseAction[](2);
+-            actions[0] = FuseAction(FXMINT_COLLATERAL_FUSE,
+-                abi.encodeWithSignature("enterNewPosition(uint256)", idleWBTC));
+-            actions[1] = FuseAction(POSITION_REGISTRY,
+-                abi.encodeWithSignature("enterRegisterLatestPosition()"));
+-            _executeBatch(actions);
+-            id = _positionId();
+-            emit IdleWBTCAllocated(id, idleWBTC);
++            // Open the one-satoshi NFT in its own native PoolManager operation.
++            // The remaining WBTC is allocated on the next authorized call.
++            _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature("openNewPosition()"));
++            emit IdleWBTCAllocated(_positionId(), 1);
++            return;
+         } else {
+             if (IFXMintManagerPosition(POOL).ownerOf(id) != VAULT) revert InvalidPosition(id);
+-            if (idleWBTC != 0) {
+-                // Supply the collateral first. If fxMINT enforces a minimum
+-                // debt ratio, increase debt in the SAME protocol operate call.
+-                // A collateral-only call at a too-low ratio would revert.
+-                (uint256 collateral, uint256 debt) = _position(id);
+-                uint256 scale = IFXMintManagerPoolManager(POOL_MANAGER).getTokenScalingFactor(WBTC);
+-                if (scale == 0) revert InvalidProtocolValue();
+-                uint256 rawDelta = Math.mulDiv(idleWBTC, scale, WAD);
+-                uint256 newCollateralUsd = Math.mulDiv(collateral + rawDelta, _exchangePrice(), WAD);
+-                (uint256 minRatio, ) = IFXMintManagerPosition(POOL).getDebtRatioRange();
+-                uint256 minDebt = Math.mulDiv(newCollateralUsd, minRatio, WAD, Math.Rounding.Ceil);
+-                uint256 minDebtWithRounding = minDebt + RAW_DEBT_BUFFER;
+-                uint256 debtTopUp = minDebtWithRounding > debt ? minDebtWithRounding - debt : 0;
+-                if (debtTopUp != 0) {
+-                    _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature(
+-                        "enterWithBorrow(uint256,uint256,uint256,uint256)", id, idleWBTC, debtTopUp, uint256(0)
+-                    ));
+-                } else {
+-                    _executeOne(FXMINT_COLLATERAL_FUSE,
+-                        abi.encodeWithSignature("enter(uint256,uint256)", id, idleWBTC));
+-                }
+-                emit IdleWBTCAllocated(id, idleWBTC);
+-            }
+-        }
+-        (uint256 collateralAfter, uint256 debtAfter) = _position(id);
+-        if (collateralAfter == 0) revert InvalidPosition(id);
+-        uint256 target = _liveTarget();
+-        uint256 exchange = _exchangePrice();
+-        uint256 currentLtv = _ltv(collateralAfter, debtAfter, exchange);
+-        uint256 trigger = target - REFILL_TRIGGER_GAP;
+-        if (currentLtv <= trigger) {
+-            uint256 desiredDebt = Math.mulDiv(
+-                Math.mulDiv(collateralAfter, exchange, WAD), target - REFILL_FINISH_GAP, WAD
+-            );
+-            if (desiredDebt > debtAfter) {
+-                uint256 headroom = desiredDebt - debtAfter;
+-                // The protocol may add a borrowing fee to outstanding debt;
+-                // budget pessimistically and leave rounding headroom.
+-                (, , uint256 borrowFee, ) = _feeRatios();
+-                if (borrowFee >= FEE_PRECISION) revert InvalidProtocolValue();
+-                uint256 borrow = Math.mulDiv(headroom, FEE_PRECISION, FEE_PRECISION + borrowFee);
+-                if (borrow > RAW_DEBT_BUFFER) borrow -= RAW_DEBT_BUFFER;
+-                else borrow = 0;
+-                if (borrow != 0) {
+-                    _executeOne(FXMINT_BORROW_FUSE, abi.encodeWithSignature(
+-                        "enter(uint256,uint256,uint256)", id, borrow, uint256(0)));
+-                    (,uint256 liveDebt) = _position(id);
+-                    if (_ltv(collateralAfter, liveDebt, _exchangePrice()) > target)
+-                        revert UnsafeLtv(_ltv(collateralAfter, liveDebt, _exchangePrice()), target);
+-                    emit TargetWindUp(id, liveDebt - debtAfter, IERC20(FXUSD).balanceOf(address(this)));
+-                }
+-            }
+-        } else {
+-            emit AutoRefillSkipped(id,currentLtv,trigger);
+-        }
+-        // Always deploy minted fxUSD, including the minimum initial borrow or
+-        // an fxMINT-mandated minimum debt top-up, even if no refill fires.
++            _allocatePosition(id, idleWBTC, true);
++        }
++        // Invest all received fxUSD, including the protocol minimum top-up.
+         uint256 idleFxUSD = IERC20(FXUSD).balanceOf(address(this));
+         if (idleFxUSD != 0) _executeOne(ERC4626_SUPPLY_FUSE, abi.encodeWithSignature(
+             "enter((address,uint256,uint256))",
+             Erc4626SupplyFuseEnterData(YEARN_VAULT, idleFxUSD, minStrategyOut)));
++    }
++
++    /// @dev Project the post-deposit ratio once, then use ONE native operation.
++    function _allocatePosition(uint256 id, uint256 idleWBTC, bool refill) private {
++        (uint256 collateral, uint256 debt) = _position(id);
++        uint256 exchange = _exchangePrice();
++        uint256 target = IFXMintManagerConfig(VERSION).targetLtvWad();
++        uint256 minRatio = _validateTarget(target);
++        (uint256 supplyFee, , uint256 borrowFee, ) = _feeRatios();
++        if (idleWBTC != 0) {
++            uint256 scale = IFXMintManagerPoolManager(POOL_MANAGER).getTokenScalingFactor(WBTC);
++            if (scale == 0) revert InvalidProtocolValue();
++            uint256 net = idleWBTC - Math.mulDiv(idleWBTC, supplyFee, FEE_PRECISION);
++            collateral += Math.mulDiv(net, scale, WAD);
++        }
++        if (collateral == 0) revert InvalidPosition(id);
++        uint256 collateralUsd = Math.mulDiv(collateral, exchange, WAD);
++        uint256 borrow;
++        if (idleWBTC != 0) {
++            uint256 minimum = Math.mulDiv(collateralUsd, minRatio, WAD, Math.Rounding.Ceil);
++            if (debt < minimum) borrow = minimum - debt + RAW_DEBT_BUFFER;
++        }
++        uint256 refillBorrow;
++        if (refill) {
++            uint256 currentLtv = _ltv(collateral, debt + borrow, exchange);
++            uint256 trigger = target - REFILL_TRIGGER_GAP;
++            if (currentLtv <= trigger) {
++                uint256 desiredDebt = Math.mulDiv(collateralUsd, target - REFILL_FINISH_GAP, WAD);
++                if (desiredDebt > debt) {
++                    if (borrowFee >= FEE_PRECISION) revert InvalidProtocolValue();
++                    refillBorrow = Math.mulDiv(desiredDebt - debt, FEE_PRECISION, FEE_PRECISION + borrowFee);
++                    refillBorrow = refillBorrow > RAW_DEBT_BUFFER ? refillBorrow - RAW_DEBT_BUFFER : 0;
++                    borrow = Math.max(borrow, refillBorrow);
++                }
++            } else {
++                emit AutoRefillSkipped(id, currentLtv, trigger);
++            }
++        }
++        if (idleWBTC != 0) {
++            _executeOne(FXMINT_COLLATERAL_FUSE, borrow == 0
++                ? abi.encodeWithSignature("enter(uint256,uint256)", id, idleWBTC)
++                : abi.encodeWithSignature("enterAndBorrow(uint256,uint256,uint256)", id, idleWBTC, borrow));
++            emit IdleWBTCAllocated(id, idleWBTC);
++        } else if (borrow != 0) {
++            _executeOne(FXMINT_BORROW_FUSE, abi.encodeWithSignature(
++                "enter(uint256,uint256,uint256)", id, borrow, uint256(0)));
++        }
++        if (refillBorrow != 0) {
++            (uint256 liveCollateral, uint256 liveDebt) = _position(id);
++            if (idleWBTC == 0) {
++                uint256 actual = _ltv(liveCollateral, liveDebt, _exchangePrice());
++                if (actual > target) revert UnsafeLtv(actual, target);
++            }
++            emit TargetWindUp(id, liveDebt - debt, IERC20(FXUSD).balanceOf(address(this)));
++        }
++    }
++
++    /// @notice Risk callback already used by the v55 collateral fuse.
++    function validateCollateralExit(uint256 id) external view {
++        (uint256 collateral, uint256 debt) = _position(id);
++        uint256 actual = _ltv(collateral, debt, _exchangePrice());
++        if (actual > targetLtvWad) revert UnsafeLtv(actual, targetLtvWad);
+     }
+ 
+@@ -437,10 +451,4 @@
+     }
+ 
+-    function _supplyAllIdleWBTC(uint256 id) private {
+-        uint256 idle = IERC20(WBTC).balanceOf(address(this));
+-        if (idle != 0) _executeOne(FXMINT_COLLATERAL_FUSE,
+-            abi.encodeWithSignature("enter(uint256,uint256)", id, idle));
+-    }
+-
+     function _precheckIntermediateDebtRatio(uint256 collateralUsd, uint256 debt, uint256 reduction) private view {
+         (uint256 minRatio, ) = IFXMintManagerPosition(POOL).getDebtRatioRange();
+@@ -483,6 +491,12 @@
+     }
+ 
++    function _registeredPositionId() private view returns (uint256) {
++        if (address(this) == VAULT) return FXMintPositionStorage.get();
++        return abi.decode(IFXMintManagerVault(VAULT).read(POSITION_REGISTRY,
++            abi.encodeWithSelector(IFXMintManagerPositionRegistry.positionId.selector)).data, (uint256));
++    }
++
+     function _positionId() private view returns (uint256 id) {
+-        id = IFXMintManagerPositionRegistry(POSITION_REGISTRY).positionId();
++        id = _registeredPositionId();
+         if (id == 0 || IFXMintManagerPosition(POOL).ownerOf(id) != VAULT) revert InvalidPosition(id);
+     }
+@@ -497,6 +511,7 @@
+     }
+ 
+-    function _validateTarget(uint256 target) private view {
+-        (uint256 minRatio, uint256 maxRatio) = IFXMintManagerPosition(POOL).getDebtRatioRange();
++    function _validateTarget(uint256 target) private view returns (uint256 minRatio) {
++        uint256 maxRatio;
++        (minRatio, maxRatio) = IFXMintManagerPosition(POOL).getDebtRatioRange();
+         if (target <= REFILL_TRIGGER_GAP || target - REFILL_FINISH_GAP <= minRatio ||
+             target > maxRatio || target >= WAD) {
