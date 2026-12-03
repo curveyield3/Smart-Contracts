@@ -28,7 +28,7 @@ interface IFXMintManagerPoolFees {
 interface IFXMintManagerPoolManager {
     function getTokenScalingFactor(address token) external view returns (uint256);
 }
-interface IFXMintManagerPositionRegistry {
+interface IFXMintManagerPositionReader {
     function positionId() external view returns (uint256);
 }
 interface IFXMintManagerConfig {
@@ -37,6 +37,8 @@ interface IFXMintManagerConfig {
     function isFinalizingScheduledWithdrawal() external view returns (bool);
 }
 interface IFXMintManagerVault {
+    struct ReadResult { bytes data; }
+    function read(address target, bytes memory data) external view returns (ReadResult memory result);
     function executeInternal(FuseAction[] calldata actions) external;
     function execute(FuseAction[] calldata actions) external;
     function updateMarketsBalances(uint256[] calldata marketIds) external returns (uint256);
@@ -137,7 +139,7 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
     uint256 public constant MARKET_ID = 49;
     address public immutable VAULT;
     address public immutable OWNER;
-    address public immutable POSITION_REGISTRY;
+    address public immutable BALANCE_FUSE;
     address private immutable POOL;
     address private immutable WBTC;
     address private immutable FXUSD;
@@ -213,7 +215,7 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
         VERSION = address(this);
         VAULT = a.vault;
         OWNER = a.owner;
-        POSITION_REGISTRY = a.balanceFuse;
+        BALANCE_FUSE = a.balanceFuse;
         POOL = a.fxMintPool;
         if (IFXMintManagerPoolManager(a.poolManager).getTokenScalingFactor(a.wbtc) != WBTC_SCALING) revert InvalidConfiguration();
         WBTC = a.wbtc;
@@ -253,6 +255,17 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
     ///         scheduled withdrawal. No additional storage or executor authority.
     function isFinalizingScheduledWithdrawal() external view returns (bool) {
         return address(this) == VERSION && _status == 2 && _pendingRequest.user != address(0);
+    }
+
+    /// @notice Validate the actual post-operation LTV for every collateral exit.
+    /// @dev Called on the manager implementation by the collateral fuse, including direct ALPHA exits.
+    function validateCollateralExit(uint256 id) external view {
+        _requireContext(VERSION);
+        (uint256 collateral, uint256 debt) = IFXMintManagerPosition(POOL).getPosition(id);
+        if (debt == 0) return;
+        uint256 actualLtv = _riskRatio(Math.mulDiv(collateral, _exchangePrice(), WAD), debt);
+        uint256 target = targetLtvWad;
+        if (target == 0 || actualLtv > target) revert UnsafeLtv(actualLtv, target);
     }
 
     function setWithdrawSlippageBps(uint256 bps) external {
@@ -497,7 +510,7 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
     }
 
     /// @dev Full and partial exits converge on native-IPOR settlement; the
-    ///      collateral fuse owns actual withdrawal, full-close and live LTV enforcement.
+    ///      collateral fuse owns actual withdrawal and full-close; manager owns live LTV enforcement.
     function _finishRequest(PendingRequest storage p, bool full) private {
         (uint256 collateral, uint256 debt) = IFXMintManagerPosition(POOL).getPosition(p.nftId);
         if (full) {
@@ -731,7 +744,10 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
     }
 
     function _positionId() private view returns (uint256 id) {
-        id = IFXMintManagerPositionRegistry(POSITION_REGISTRY).positionId();
+        IFXMintManagerVault.ReadResult memory result = IFXMintManagerVault(VAULT).read(
+            BALANCE_FUSE, abi.encodeWithSelector(IFXMintManagerPositionReader.positionId.selector)
+        );
+        id = abi.decode(result.data, (uint256));
         if (id == 0 || IFXMintManagerPosition(POOL).ownerOf(id) != VAULT) revert InvalidPosition(id);
     }
 
