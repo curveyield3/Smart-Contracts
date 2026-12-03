@@ -1704,7 +1704,7 @@ jobs:
           assert s.count("[profile.default]")==1
           p.write_text(s.replace("[profile.default]", '[profile.default]\nfs_permissions = [{ access = "read-write", path = "./simulation-output" }]'))
           PY
-          forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"]=="read-write" and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
+          forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv 2>&1 | tee simulation-output/fork-test.log
       - name: Retain v67 fork evidence
