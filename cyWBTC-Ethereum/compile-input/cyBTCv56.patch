@@ -241,3 +241,120 @@
 +        (minRatio, maxRatio) = IFXMintManagerPosition(POOL).getDebtRatioRange();
          if (target <= REFILL_TRIGGER_GAP || target - REFILL_FINISH_GAP <= minRatio ||
              target > maxRatio || target >= WAD) {
+--- a/contracts/fuses/fxmint/FXMintCollateralFuse.sol
++++ b/contracts/fuses/fxmint/FXMintCollateralFuse.sol
+@@ -101,9 +101,9 @@
+     /// collateral-only increase below the native minimum debt ratio.
+     function enterAndBorrow(uint256 positionId, uint256 amountWBTC, uint256 amountFxUSD) external {
+         if (msg.sender != VAULT) revert OnlyRegisteredRiskManager();
+-        if (amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
++        if (amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
+         _supply(positionId, amountWBTC, int256(amountFxUSD));
+-        IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
++        if (amountFxUSD != 0) IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
+     }
+ 
+     function _supply(uint256 positionId, uint256 amountWBTC, int256 debtDelta) private {
+--- a/contracts/fuses/fxmint/FXMintLTVManager_v24.sol
++++ b/contracts/fuses/fxmint/FXMintLTVManager_v24.sol
+@@ -197,8 +197,7 @@
+         uint256 received = IERC20(WBTC).balanceOf(address(this)) - beforeWBTC;
+         if (received < s.netWBTCNeeded) revert UnexpectedVaultBalance(s.netWBTCNeeded, received);
+         (uint256 finalCollateral, uint256 finalDebt) = _position(s.id);
+-        uint256 actual = _ltv(finalCollateral, finalDebt, _exchangePrice());
+-        if (actual > s.desiredFinalLtv) revert UnsafeLtv(actual, s.desiredFinalLtv);
++        _checkLtv(finalCollateral, finalDebt, s.desiredFinalLtv);
+         emit CollateralWithdrawal(s.id, s.collateralReleaseWBTC, received,
+             finalDebt < s.initialDebt ? s.initialDebt - finalDebt : 0);
+     }
+@@ -224,8 +223,7 @@
+         _repayFromYearn(id, requiredReduction);
+         (uint256 finalCollateral, uint256 finalDebt) = _position(id);
+         if (finalCollateral != collateral || finalDebt > debt) revert UnexpectedPositionChange();
+-        uint256 actual = _ltv(finalCollateral, finalDebt, _exchangePrice());
+-        if (actual > target) revert UnsafeLtv(actual, target);
++        _checkLtv(finalCollateral, finalDebt, target);
+         emit DebtRebalanced(id, debt - finalDebt);
+     }
+ 
+@@ -254,7 +252,7 @@
+             // Open the one-satoshi NFT in its own native PoolManager operation.
+             // The remaining WBTC is allocated on the next authorized call.
+             _executeOne(FXMINT_COLLATERAL_FUSE, abi.encodeWithSignature("openNewPosition()"));
+-            emit IdleWBTCAllocated(_positionId(), 1);
++            emit IdleWBTCAllocated(FXMintPositionStorage.get(), 1);
+             return;
+         } else {
+             if (IFXMintManagerPosition(POOL).ownerOf(id) != VAULT) revert InvalidPosition(id);
+@@ -289,7 +287,7 @@
+         }
+         uint256 refillBorrow;
+         if (refill) {
+-            uint256 currentLtv = _ltv(collateral, debt + borrow, exchange);
++            uint256 currentLtv = _ltvUsd(collateralUsd, debt + borrow);
+             uint256 trigger = target - REFILL_TRIGGER_GAP;
+             if (currentLtv <= trigger) {
+                 uint256 desiredDebt = Math.mulDiv(collateralUsd, target - REFILL_FINISH_GAP, WAD);
+@@ -304,9 +302,8 @@
+             }
+         }
+         if (idleWBTC != 0) {
+-            _executeOne(FXMINT_COLLATERAL_FUSE, borrow == 0
+-                ? abi.encodeWithSignature("enter(uint256,uint256)", id, idleWBTC)
+-                : abi.encodeWithSignature("enterAndBorrow(uint256,uint256,uint256)", id, idleWBTC, borrow));
++            _executeOne(FXMINT_COLLATERAL_FUSE,
++                abi.encodeWithSignature("enterAndBorrow(uint256,uint256,uint256)", id, idleWBTC, borrow));
+             emit IdleWBTCAllocated(id, idleWBTC);
+         } else if (borrow != 0) {
+             _executeOne(FXMINT_BORROW_FUSE, abi.encodeWithSignature(
+@@ -314,10 +311,7 @@
+         }
+         if (refillBorrow != 0) {
+             (uint256 liveCollateral, uint256 liveDebt) = _position(id);
+-            if (idleWBTC == 0) {
+-                uint256 actual = _ltv(liveCollateral, liveDebt, _exchangePrice());
+-                if (actual > target) revert UnsafeLtv(actual, target);
+-            }
++            if (idleWBTC == 0) _checkLtv(liveCollateral, liveDebt, target);
+             emit TargetWindUp(id, liveDebt - debt, IERC20(FXUSD).balanceOf(address(this)));
+         }
+     }
+@@ -325,8 +319,12 @@
+     /// @notice Risk callback already used by the v55 collateral fuse.
+     function validateCollateralExit(uint256 id) external view {
+         (uint256 collateral, uint256 debt) = _position(id);
++        _checkLtv(collateral, debt, targetLtvWad);
++    }
++
++    function _checkLtv(uint256 collateral, uint256 debt, uint256 target) private view {
+         uint256 actual = _ltv(collateral, debt, _exchangePrice());
+-        if (actual > targetLtvWad) revert UnsafeLtv(actual, targetLtvWad);
++        if (actual > target) revert UnsafeLtv(actual, target);
+     }
+ 
+     function previewWithdrawal(uint256 netWBTCNeeded)
+@@ -475,8 +473,11 @@
+ 
+     function _ltv(uint256 rawCollateral, uint256 debt, uint256 price) private pure returns (uint256) {
+         if (debt == 0) return 0;
+-        if (rawCollateral == 0) return type(uint256).max;
+-        uint256 collateralUsd = Math.mulDiv(rawCollateral, price, WAD);
++        return _ltvUsd(Math.mulDiv(rawCollateral, price, WAD), debt);
++    }
++
++    function _ltvUsd(uint256 collateralUsd, uint256 debt) private pure returns (uint256) {
++        if (debt == 0) return 0;
+         if (collateralUsd == 0) return type(uint256).max;
+         return Math.mulDiv(debt, WAD, collateralUsd, Math.Rounding.Ceil);
+     }
+@@ -531,10 +532,6 @@
+     function _executeOne(address fuse, bytes memory callData) private {
+         FuseAction[] memory actions = new FuseAction[](1);
+         actions[0] = FuseAction({fuse: fuse, data: callData});
+-        _executeBatch(actions);
+-    }
+-
+-    function _executeBatch(FuseAction[] memory actions) private {
+         // The LTV manager NEVER calls protocol-mutating methods directly.
+         // Only IPOR-registered fuses execute in the vault's delegatecall context.
+         try IFXMintManagerVault(address(this)).executeInternal(actions) {
