@@ -516,6 +516,7 @@ contract CyWBTCSafetyForkV1 {
         // on-chain pending stage until it clears; never mistake a successful
         // intermediate call for a completed user redemption.
         for (uint256 i; i < 8 && _pendingUnlock() != 0; ++i) {
+            if (_pendingUnlock() > block.timestamp) { vm.warp(_pendingUnlock() + 2); vm.roll(block.number + 20); }
             uint8 stage = _pendingStage();
             require(stage <= 3, "Invalid pending stage during final exit");
             _tx(string.concat("public_advances_full_exit_stage_", vm.toString(i)),
@@ -709,7 +710,7 @@ contract CyWBTCSafetyForkV1 {
         require(originalDebt > 0, "No debt to challenge against price crashes");
         address oracle = IFxMintPositionFork(FXMINT_POOL).priceOracle();
         uint256 initialPrice = IFxMintPriceFork(oracle).getExchangePrice();
-        uint256[4] memory shockBps = [uint256(9_500), 9_000, 8_000, 7_000];
+        uint256[4] memory shockBps = [uint256(9_400), 9_000, 8_000, 7_000];
         for (uint256 i; i < shockBps.length; i++) {
             vm.mockCall(oracle, abi.encodeWithSignature("getExchangePrice()"),
                 abi.encode(Math.mulDiv(initialPrice, shockBps[i], 10_000)));
@@ -788,8 +789,10 @@ contract CyWBTCSafetyForkV1 {
         _openNft();
         _up();
         State memory beforeState = _state();
-        uint256 requested = beforeState.userShares / 100;
+        uint256 requested = beforeState.userShares / 10;
         require(requested > 0, "Need positive instant request");
+        (uint256 gross, uint256 debtToReduce,) = ltvManager.previewWithdrawal(IERC4626(VAULT).convertToAssets(requested));
+        require(gross > 0 && debtToReduce > 0, "Instant test must actually require repayment");
         _tx("user_instant_redeem_rejected_when_debt_repay_needed", USER, VAULT,
             abi.encodeWithSignature("redeem(uint256,address,address)", requested, USER, USER), false);
         State memory afterState = _state();
@@ -943,6 +946,7 @@ contract CyWBTCSafetyForkV1 {
     function _driveShockedRequestWithSafeRecovery() private {
         bool slippageProtected;
         for (uint256 i; i < 8 && _pendingUnlock() != 0; i++) {
+            if (_pendingUnlock() > block.timestamp) { vm.warp(_pendingUnlock() + 2); vm.roll(block.number + 20); }
             string memory label = string.concat("shock_finalize_step_", vm.toString(i));
             _snapshot(string.concat(label, "_before"));
             State memory beforeState = _state();

@@ -184,6 +184,30 @@ jobs:
           p.write_text(s)
           PY
           printf '%s  %s\n' 28a7ba33731422f5ef05752aea17cbf6076165e993e62b7bfb32747790dda112 contracts/fuses/fxmint/FXMintBalanceFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('contracts/fuses/fxmint/FXMintLTVManager.sol')
+          s=p.read_text()
+          old="""        bool full = p.collateralReleaseWBTC == type(uint256).max && _isEntireUserCapitalExit(p.user, p.shares);
+                  _refreshMarkets();"""
+          new="""        bool full = p.collateralReleaseWBTC == type(uint256).max && _isEntireUserCapitalExit(p.user, p.shares);
+                  if (full) {
+                      // Maintenance may have invested additional fxUSD during the cooldown.
+                      (uint256 shares, uint256 unlockAt) = _requestExistingFxsp(0, true);
+                      if (shares != 0) {
+                          if (unlockAt >= IFXMintWithdrawManager(WITHDRAW_MANAGER).requestInfo(p.user).endWithdrawWindowTimestamp)
+                              revert InvalidWithdrawRequest(p.user);
+                          p.fxspShares = shares;
+                          p.unlockAt = unlockAt;
+                          p.stage = 0;
+                          return;
+                      }
+                  }
+                  _refreshMarkets();"""
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          printf '%s  %s\n' b3517039c5e6b73527c5eed98867507de0eb26fd54e599e304cc8848bbcbcf24 contracts/fuses/fxmint/FXMintLTVManager.sol | sha256sum -c -
           forge --version
           cat foundry.toml
           forge build --sizes --skip test
