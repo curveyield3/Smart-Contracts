@@ -20,9 +20,6 @@ interface IFXMintCollateralPool {
     function getPosition(uint256 positionId) external view returns (uint256 collateral, uint256 debt);
     function getNextPositionId() external view returns (uint32);
 }
-interface IFXMintVaultRiskConfig {
-    function getInstantWithdrawalFuses() external view returns (address[] memory);
-}
 interface IFXMintRiskManager {
     function validateCollateralExit(uint256 positionId) external view;
 }
@@ -173,7 +170,7 @@ contract FXMintCollateralFuse is IFuseCommon {
     /// @dev Reuse the native IPOR instant-withdraw configuration. The cyWBTC
     ///      configuration registers the LTV manager as its first liquidity fuse.
     function _riskManager() private view returns (address) {
-        address[] memory fuses = IFXMintVaultRiskConfig(VAULT).getInstantWithdrawalFuses();
+        address[] memory fuses = PlasmaVaultLib.getInstantWithdrawalFuses();
         if (fuses.length == 0) revert RiskManagerNotConfigured();
         return fuses[0];
     }
