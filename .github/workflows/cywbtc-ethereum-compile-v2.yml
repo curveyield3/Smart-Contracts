@@ -289,6 +289,7 @@ jobs:
           import {ConvexFXGaugeSupplyFuse} from "../../contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol";
           import {ConvexFXGaugeBalanceFuse} from "../../contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol";
           import {FXNPriceFeedEthereum} from "../../contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol";
+          import {TransientStorageLib} from "../../contracts/transient_storage/TransientStorageLib.sol";
           
           interface IFxMintPositionFork {
               function getPosition(uint256) external view returns (uint256, uint256);
@@ -324,6 +325,21 @@ jobs:
               function routeLength(address tokenIn, address tokenOut) external view returns (uint256);
           }
           
+          // Test-only transient-storage harness; no production source or configuration change.
+          contract QualificationTransientHarness {
+              uint256 public immutable MARKET_ID;
+              constructor(uint256 market) { MARKET_ID=market; }
+              function exercise(address fuse,bytes4 selector,bytes32[] calldata inputs,bytes32[] calldata expected) external {
+                  TransientStorageLib.setInputs(fuse,inputs);
+                  (bool ok,bytes memory result)=fuse.delegatecall(abi.encodeWithSelector(selector));
+                  if(!ok) assembly ("memory-safe") { revert(add(result,32),mload(result)) }
+                  bytes32[] memory actual=TransientStorageLib.getOutputs(fuse);
+                  require(actual.length==expected.length,"Transient output length");
+                  for(uint256 i;i<actual.length;i++) require(actual[i]==expected[i],"Transient output value");
+                  TransientStorageLib.clearInputs(fuse);
+                  TransientStorageLib.clearOutputs(fuse);
+              }
+          }
           contract CyWBTCSafetyForkV1 {
               using Math for uint256;
               Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
@@ -1626,8 +1642,8 @@ jobs:
                   _fundAndDeposit(10_000_000); _openNft(); _up();
                   State memory beforeState = _state();
                   require(beforeState.gaugeStakedShares>0,"Missing real Convex stake");
-                  vm.warp(block.timestamp+2 hours);
-                  vm.roll(block.number+600);
+                  vm.warp(block.timestamp+1 hours);
+                  vm.roll(block.number+300);
                   _tx("public_harvest_default_guard_rejects_real_route",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
                   // Separate fork-only scenario with a configured 3% IPOR tolerance; production unchanged.
                   _configureSwapSubstrates(3e16);
@@ -1720,6 +1736,94 @@ jobs:
                   require(!ltvManager.isFinalizingScheduledWithdrawal(),"Unexpected finalizing state");
               }
           
+              function _readBalance(address fuse) private view returns(uint256) {
+                  return abi.decode(IFXMintManagerVault(VAULT).read(fuse,abi.encodeWithSignature("balanceOf()")).data,(uint256));
+              }
+              function test_26_collateral_supply_refill_borrow_and_balance_views() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  require(_positionId()==0 && _readBalance(address(balanceFuse))==0 && _readBalance(address(fxspBalance))==0 && _readBalance(address(convexBalance))==0,"Initial balance views");
+                  require(convexFuse.stakedBalanceOf(VAULT)==0 && convexFuse.stakedBalanceOf(UNAUTHORIZED)==0,"Initial stake views");
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  State memory pre=_state();
+                  require(_readBalance(address(balanceFuse))>0 && _readBalance(address(convexBalance))>0 && _readBalance(address(fxspBalance))==0,"Leveraged balance views");
+                  require(convexFuse.stakedBalanceOf(VAULT)==pre.gaugeStakedShares,"Stake read mismatch");
+                  _tx("fund_collateral_only",WBTC_FUNDING_HOLDER,WBTC,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(100_000)),true);
+                  _tx("direct_collateral_only_enter",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),100_000))),true);
+                  require(_state().rawCollateral>pre.rawCollateral && _state().rawDebt==pre.rawDebt,"Collateral-only supply mismatch");
+                  _tx("direct_collateral_zero_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),0))),false);
+                  _tx("direct_wrong_position_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId()+1,1))),false);
+                  _tx("raise_target_for_positive_borrow",OWNER,address(ltvManager),abi.encodeWithSignature("setTargetLtvWad(uint256)",uint256(65e16)),true);
+                  uint256 debt=_state().rawDebt;
+                  _tx("public_debt_only_refill",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  require(_state().rawDebt>debt && _state().managerLtv<=65e16,"Debt-only refill missing");
+                  _tx("direct_action_context_rejected",OWNER,address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),1)),false);
+                  _tx("direct_registry_context_rejected",OWNER,address(balanceFuse),abi.encodeCall(FXMintBalanceFuse.positionId,()),false);
+                  _tx("direct_balance_context_rejected",OWNER,address(balanceFuse),abi.encodeCall(FXMintBalanceFuse.balanceOf,()),false);
+              }
+
+              function test_27_transient_fuses_and_native_cooldown() public {
+                  _deploy(); _configure();
+                  _fundAndDeposit(10_000_000);
+                  QualificationTransientHarness fxspHarness=new QualificationTransientHarness(16);
+                  QualificationTransientHarness convexHarness=new QualificationTransientHarness(17);
+                  address[] memory helpers=new address[](2); helpers[0]=address(fxspHarness);helpers[1]=address(convexHarness);
+                  _tx("register_test_only_transient_harnesses",OWNER,VAULT,abi.encodeWithSignature("addFuses(address[])",helpers),true);
+                  _tx("fund_fxusd_for_transient",CURVE_USDC_FXUSD,FXUSD,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(10e18)),true);
+                  bytes32[] memory a=new bytes32[](3);a[0]=bytes32(uint256(uint160(FXSP)));a[1]=bytes32(uint256(10e18));
+                  bytes32[] memory out1=new bytes32[](1);out1[0]=bytes32(uint256(10e18));
+                  _tx("fxsp_enter_transient_positive",OWNER,VAULT,_fuseAction(address(fxspHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(fxspFuse),FxSPSupplyFuse.enterTransient.selector,a,out1))),true);
+                  uint256 shares=IERC20(FXSP).balanceOf(VAULT);require(shares>0 && _readBalance(address(fxspBalance))>0,"Transient enter minted no fxSP");
+                  bytes32[] memory b=new bytes32[](2);b[0]=bytes32(uint256(uint160(GAUGE)));b[1]=bytes32(shares);
+                  bytes32[] memory out2=new bytes32[](2);out2[0]=b[0];out2[1]=b[1];
+                  _tx("convex_enter_transient_positive",OWNER,VAULT,_fuseAction(address(convexHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(convexFuse),ConvexFXGaugeSupplyFuse.enterTransient.selector,b,out2))),true);
+                  require(convexFuse.stakedBalanceOf(VAULT)==shares && IERC20(FXSP).balanceOf(VAULT)==0,"Transient staking mismatch");
+                  _tx("convex_exit_transient_positive",OWNER,VAULT,_fuseAction(address(convexHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(convexFuse),ConvexFXGaugeSupplyFuse.exitTransient.selector,b,out2))),true);
+                  require(convexFuse.stakedBalanceOf(VAULT)==0 && IERC20(FXSP).balanceOf(VAULT)==shares,"Transient unstake mismatch");
+                  b[0]=bytes32(uint256(uint160(FXSP)));out1[0]=bytes32(shares);
+                  _tx("fxsp_exit_transient_positive",OWNER,VAULT,_fuseAction(address(fxspHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(fxspFuse),FxSPSupplyFuse.exitTransient.selector,b,out1))),true);
+                  (uint128 requested,uint128 unlockAt)=IFxSPNavForManager(FXSP).redeemRequests(VAULT);
+                  require(requested==shares && unlockAt>block.timestamp,"Transient request missing");
+                  _tx("fxsp_finalize_before_cooldown_rejected",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),false);
+                  vm.warp(uint256(unlockAt)+2);vm.roll(block.number+20);
+                  _tx("fxsp_finalize_after_transient_request",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),true);
+                  require(IERC20(FXSP).balanceOf(VAULT)==0 && (IERC20(FXUSD).balanceOf(VAULT)>0 || IERC20(USDC).balanceOf(VAULT)>0),"Native redemption missing");
+                  _tx("fxsp_enter_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("enterTransient()")),false);
+                  _tx("fxsp_exit_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("exitTransient()")),false);
+                  _tx("convex_enter_transient_missing_input",OWNER,VAULT,_fuseAction(address(convexFuse),abi.encodeWithSignature("enterTransient()")),false);
+                  _tx("convex_exit_transient_missing_input",OWNER,VAULT,_fuseAction(address(convexFuse),abi.encodeWithSignature("exitTransient()")),false);
+              }
+
+              function test_28_oracle_live_valid_and_invalid_rounds() public {
+                  _deploy();_configure();
+                  (,int256 price,,,)=fxnFeed.latestRoundData();
+                  require(price>0 && fxnFeed.decimals()==8,"Live FXN oracle invalid");
+                  address ethFeed=fxnFeed.ETH_USD_CHAINLINK();
+                  vm.mockCall(ethFeed,abi.encodeWithSignature("latestRoundData()"),abi.encode(uint80(1),int256(0),block.timestamp,block.timestamp,uint80(1)));
+                  (bool ok,bytes memory ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.InvalidETHFeed.selector,"Zero ETH oracle accepted");
+                  vm.mockCall(ethFeed,abi.encodeWithSignature("latestRoundData()"),abi.encode(uint80(1),int256(1e11),block.timestamp-2 days,block.timestamp-2 days,uint80(1)));
+                  (ok,ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.StaleETHFeed.selector,"Stale oracle accepted");
+                  vm.clearMockedCalls();
+                  vm.mockCall(fxnFeed.FXN_WETH_POOL(),abi.encodeWithSignature("price_oracle()"),abi.encode(uint256(0)));
+                  (ok,ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.InvalidFXNPrice.selector,"Zero FXN oracle accepted");
+                  vm.clearMockedCalls();
+                  (,int256 restored,,,)=fxnFeed.latestRoundData();require(restored==price,"Oracle restoration mismatch");
+              }
+              function test_29_migration_threshold_exact_and_positive_dust() public {
+                  _deploy();_configure();_configureScheduledRedeemSwap();
+                  _fundAndDeposit(20_000);
+                  require(IERC20(VAULT).totalSupply()==2_000_000,"Exact share threshold precondition");
+                  _tx("migration_at_exact_threshold_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),false);
+                  _tx("one_satoshi_dust_redeem",USER,VAULT,abi.encodeWithSignature("withdraw(uint256,address,address)",uint256(1),USER,USER),true);
+                  require(IERC20(VAULT).totalSupply()>0 && IERC20(VAULT).totalSupply()<2_000_000,"Positive dust precondition");
+                  _tx("public_maintenance_positive_dust_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),false);
+                  uint256 beforeWBTC=IERC20(WBTC).balanceOf(OWNER);
+                  _tx("positive_dust_migration",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),true);
+                  require(IERC20(WBTC).balanceOf(VAULT)==0 && IERC20(WBTC).balanceOf(OWNER)>beforeWBTC,"Positive dust sweep missing");
+              }
+
               function test_25_live_dust_migration_leveraged_unwind() public {
                   _deploy(); _configure(); _configureScheduledRedeemSwap();
                   require(IERC20(VAULT).totalSupply()<2_000_000,"Not migration eligible");
