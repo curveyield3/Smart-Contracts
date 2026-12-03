@@ -169,8 +169,6 @@ jobs:
                   // Public maintenance must not consume assets reserved for a scheduled
                   // exit, nor re-open positions when the vault has no outstanding shares.
                   if (pending != address(0) || IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"""
-          # The source indentation is eight spaces, including the continuation lines.
-          old="\n".join([old.splitlines()[0]]+[line[10:] for line in old.splitlines()[1:]])
           new="        // Do not re-open positions when the vault has no outstanding shares.\n        if (IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"
           assert s.count(old)==1
           p.write_text(s.replace(old,new))
