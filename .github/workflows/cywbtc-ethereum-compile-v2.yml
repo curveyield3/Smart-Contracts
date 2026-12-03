@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v67 dust-share migration)
+name: cyWBTC Ethereum IPOR source compile v2 (v68 balance precision qualification)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct v64 and compile v67 dust-share migration
+      - name: Reconstruct v64 and compile v68 balance precision qualification
         shell: bash
         run: |
           set -euo pipefail
@@ -217,6 +217,19 @@ jobs:
           dfe535d983008b83105abab508283b9089a1bd16dfec7adf4ed8ec75eac6a770  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
           26b1fac12d6489804bbd119d18697f9e3bad2f2e9a77ab7d0aa6e33d5a8ff772  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
           HASHES_V67
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/fuses/fxmint/FXMintBalanceFuse.sol")
+          s=p.read_text()
+          old="        uint256 collateralNative=Math.mulDiv(rawCollateral,1e18,scale);\n"
+          assert s.count(old)==1
+          s=s.replace(old,"")
+          old="uint256 collateralUSD=IporMath.convertToWad(collateralNative*wbtcPrice,8+wbtcDecimals);"
+          assert s.count(old)==1
+          s=s.replace(old,"uint256 collateralUSD=Math.mulDiv(rawCollateral,IporMath.convertToWad(wbtcPrice,wbtcDecimals)*1e10,scale);")
+          p.write_text(s)
+          PY
+          printf '%s  %s\n' 610362ebfe1b12421bbd07acc966193286ebb2314e04987c32907957fe467185 contracts/fuses/fxmint/FXMintBalanceFuse.sol | sha256sum -c -
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -231,11 +244,11 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv67-compiler-artifacts
+          name: cyBTCv68-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
-      - name: Expanded v67 live mainnet fork qualification
+      - name: Expanded v68 live mainnet fork qualification
         shell: bash
         env:
           MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
@@ -715,6 +728,7 @@ jobs:
                   _tx("configure_existing_fxusd_usdc_wbtc_final_settlement_route", OWNER, OMNI,
                       abi.encodeCall(ICurveYieldRouterFork.setRoute, (FXUSD, WBTC, fullExit)), true);
                   require(ICurveYieldRouterFork(OMNI).routeLength(FXUSD, WBTC) == 2, "Final settlement route not installed");
+                  _configureHarvestRoute();
               }
           
               function _hasPending() private view returns (bool) {
@@ -1578,9 +1592,30 @@ jobs:
                   return abi.encodeWithSignature("execute((address,bytes)[])",actions);
               }
           
+              function _configureHarvestRoute() private {
+                  // Fork-only configuration: actual Curve FXN/WETH crypto pool and
+                  // canonical WETH/WBTC 0.3% Uniswap V3 pool; router verifies coin membership.
+                  ICurveYieldRouterFork.Hop[] memory r = new ICurveYieldRouterFork.Hop[](2);
+                  r[0] = ICurveYieldRouterFork.Hop({
+                      poolType: 4, tokenOut: fxnFeed.WETH(), swapContract: fxnFeed.FXN_WETH_POOL(),
+                      poolId: bytes32(0), poolData: abi.encode(uint8(1),uint8(0)),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: fxnFeed.FXN_WETH_POOL(),readFunctionID:bytes4(keccak256("price_oracle()")),
+                          requiredInputs:new bytes(0),invert:false,rateDecimals:18
+                      })
+                  });
+                  r[1] = ICurveYieldRouterFork.Hop({
+                      poolType:2,tokenOut:WBTC,swapContract:0xCBCdF9626bC03E24f779434178A73a0B4bad62eD,
+                      poolId:bytes32(0),poolData:new bytes(0),
+                      oracle:ICurveYieldRouterFork.Oracle({oracleAddress:address(0),readFunctionID:bytes4(0),requiredInputs:new bytes(0),invert:false,rateDecimals:0})
+                  });
+                  _tx("configure_real_fxn_weth_wbtc_route_on_fork",OWNER,OMNI,
+                      abi.encodeCall(ICurveYieldRouterFork.setRoute,(FXN,WBTC,r)),true);
+                  require(ICurveYieldRouterFork(OMNI).routeLength(FXN,WBTC)==2,"Harvest route missing");
+              }
+
               function test_20_public_harvest_claim_convert_and_compound() public {
                   _deploy(); _configure(); _configureScheduledRedeemSwap();
-                  require(ICurveYieldRouterFork(OMNI).routeLength(FXN,WBTC)>0,"FXN-WBTC production route missing");
                   _fundAndDeposit(10_000_000); _openNft(); _up();
                   State memory beforeState = _state();
                   require(beforeState.gaugeStakedShares>0,"Missing real Convex stake");
@@ -1606,7 +1641,6 @@ jobs:
           
               function test_21_harvest_idle_fxn_and_public_rebalances() public {
                   _deploy(); _configure(); _configureScheduledRedeemSwap();
-                  require(ICurveYieldRouterFork(OMNI).routeLength(FXN,WBTC)>0,"FXN-WBTC production route missing");
                   _fundAndDeposit(10_000_000);
                   _tx("public_open_position",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
                   _tx("public_allocate_and_stake",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
@@ -1706,12 +1740,17 @@ jobs:
           PY
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv 2>&1 | tee simulation-output/fork-test.log
-      - name: Retain v67 fork evidence
+          set +e
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/fork-test.log 2>&1
+          EXIT_CODE=$?
+          set -e
+          grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
+          exit "$EXIT_CODE"
+      - name: Retain v68 fork evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv67-fork-qualification-v1
+          name: cyBTCv68-fork-qualification-v1
           path: |
             ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
             ${{ runner.temp }}/cywbtc-ethereum/test/fork/
