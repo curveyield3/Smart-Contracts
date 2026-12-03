@@ -1824,6 +1824,56 @@ jobs:
                   require(IERC20(WBTC).balanceOf(VAULT)==0 && IERC20(WBTC).balanceOf(OWNER)>beforeWBTC,"Positive dust sweep missing");
               }
 
+              function test_30_all_public_configuration_getters() public {
+                  _deploy(); _configure();
+                  require(actionFuse.MARKET_ID()==49 && actionFuse.VERSION()==address(actionFuse) &&
+                      actionFuse.MANAGER()==POOL_MANAGER && actionFuse.POOL()==FXMINT_POOL &&
+                      actionFuse.WBTC()==WBTC && actionFuse.FXUSD()==FXUSD && actionFuse.VAULT()==VAULT,"Action fuse getters");
+                  require(balanceFuse.MARKET_ID()==49 && balanceFuse.VERSION()==address(balanceFuse) &&
+                      balanceFuse.VAULT()==VAULT && balanceFuse.FXMINT_WBTC_POOL()==FXMINT_POOL &&
+                      balanceFuse.FXMINT_POOL_MANAGER()==POOL_MANAGER && balanceFuse.WBTC()==WBTC &&
+                      balanceFuse.FXUSD()==FXUSD,"Balance fuse getters");
+                  require(ltvManager.MARKET_ID()==49 && ltvManager.VERSION()==address(ltvManager) &&
+                      ltvManager.VAULT()==VAULT && ltvManager.OWNER()==OWNER && ltvManager.POSITION_REGISTRY()==address(balanceFuse) &&
+                      ltvManager.POOL()==FXMINT_POOL && ltvManager.POOL_MANAGER()==POOL_MANAGER &&
+                      ltvManager.WBTC()==WBTC && ltvManager.FXUSD()==FXUSD &&
+                      ltvManager.FXMINT_ACTION_FUSE()==address(actionFuse) && ltvManager.targetLtvWad()==TARGET &&
+                      ltvManager.withdrawSlippageBps()==20,"LTV manager getters");
+                  require(harvestFuse.MARKET_ID()==17 && harvestFuse.VERSION()==address(harvestFuse) && harvestFuse.FXN()==FXN,"Harvest getters");
+                  require(migrateFuse.MARKET_ID()==49 && migrateFuse.VERSION()==address(migrateFuse) && migrateFuse.FEE_RECEIVER()==OWNER,"Migration getters");
+                  require(fxspBalance.MARKET_ID()==16 && fxspFuse.MARKET_ID()==16 && fxspFuse.VERSION()==address(fxspFuse) &&
+                      fxspFuse.FXSP()==FXSP && fxspFuse.FXUSD()==FXUSD,"fxSP getters");
+                  require(convexBalance.MARKET_ID()==17 && convexBalance.REGISTRY()==REGISTRY && convexBalance.PID()==37 &&
+                      convexFuse.MARKET_ID()==17 && convexFuse.VERSION()==address(convexFuse) && convexFuse.BOOSTER()==BOOSTER &&
+                      convexFuse.REGISTRY()==REGISTRY && convexFuse.GAUGE()==GAUGE && convexFuse.FXSP()==FXSP && convexFuse.PID()==37,"Convex getters");
+                  require(fxnFeed.decimals()==8 && fxnFeed.FXN()==FXN &&
+                      fxnFeed.WETH()==0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 &&
+                      fxnFeed.FXN_WETH_POOL()==0xC15F285679a1Ef2d25F53D4CbD0265E1D02F2A92 &&
+                      fxnFeed.ETH_USD_CHAINLINK()==0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419,"Oracle getters");
+                  _tx("owner_updates_getter_target",OWNER,address(ltvManager),abi.encodeWithSignature("setTargetLtvWad(uint256)",uint256(65e16)),true);
+                  _tx("owner_updates_getter_slippage",OWNER,address(ltvManager),abi.encodeWithSignature("setWithdrawSlippageBps(uint256)",uint256(30)),true);
+                  require(ltvManager.targetLtvWad()==65e16 && ltvManager.withdrawSlippageBps()==30,"Changed getters mismatch");
+              }
+
+              function test_31_harvest_during_pending_scheduled_exit() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap(); _configureSwapSubstrates(3e16);
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  vm.warp(block.timestamp+1 hours); vm.roll(block.number+300);
+                  uint256 shares=IERC20(VAULT).balanceOf(USER);
+                  _tx("pending_harvest_request",USER,WITHDRAW_MANAGER,abi.encodeWithSignature("requestShares(uint256)",shares),true);
+                  _tx("pending_harvest_approve",USER,VAULT,abi.encodeWithSignature("approve(address,uint256)",address(ltvManager),shares),true);
+                  _tx("pending_harvest_initialize",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  require(_hasPending(),"No pending request for harvest");
+                  uint256 initialWBTC=IERC20(WBTC).balanceOf(USER);
+                  _tx("public_harvest_during_pending_exit",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
+                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==shares,"Harvest changed pending ownership");
+                  vm.warp(_pendingUnlock()+2); vm.roll(block.number+20);
+                  for(uint256 i;i<8 && _hasPending();++i){
+                      _tx(string.concat("collect_after_pending_harvest_",vm.toString(i)),PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  }
+                  require(!_hasPending() && IERC20(VAULT).balanceOf(USER)==0 && IERC20(WBTC).balanceOf(USER)>initialWBTC && _state().rawDebt==0,"Harvest prevented scheduled collection");
+              }
+
               function test_25_live_dust_migration_leveraged_unwind() public {
                   _deploy(); _configure(); _configureScheduledRedeemSwap();
                   require(IERC20(VAULT).totalSupply()<2_000_000,"Not migration eligible");
@@ -1857,7 +1907,7 @@ jobs:
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
