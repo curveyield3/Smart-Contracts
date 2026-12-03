@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v57 candidate fxMINT bytecode only)
+name: cyWBTC Ethereum IPOR source compile v2 (v61 direct fxSP)
 on:
   push:
     paths:
@@ -16,48 +16,87 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Compile exact v57 candidate fxMINT contracts
+      - name: Reconstruct exact v60 inputs and apply v61 integration
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$RUNNER_TEMP/cywbtc-ethereum"
-          mkdir -p "$ROOT/lib"
-          git clone --depth 1 --branch v5.0.2 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$ROOT/lib/openzeppelin-contracts"
-          test "$(git -C "$ROOT/lib/openzeppelin-contracts" rev-parse HEAD)" = "dbb6104ce834628e473d2173bbc9d47f81a9eec3"
-          UPSTREAM="$RUNNER_TEMP/ipor-fusion"
-          git init -q "$UPSTREAM"
-          git -C "$UPSTREAM" fetch --depth=1 https://github.com/IPOR-Labs/ipor-fusion.git 636bb4c2b78826586a0c0c8c9083c5c285692657
-          git -C "$UPSTREAM" checkout -q --detach FETCH_HEAD
-          cp -r "$UPSTREAM/contracts" "$ROOT/"
+          mkdir -p "$ROOT"
+          git fetch --no-tags --depth=1 origin 65d1023b9576a49e6de32d0b9f245d06e9c55a3b
+          git show 65d1023b9576a49e6de32d0b9f245d06e9c55a3b:cywbtc-ipor-source-v19/cyWBTC_IPOR_Source_v19_V7_Compiler_Repair.zip > "$RUNNER_TEMP/v19.zip"
+          printf '%s  %s\n' 41a55c5f5d33d0135d0b2ebde0ad8fc558b014060c9d99b15f2bf2bc46b79947 "$RUNNER_TEMP/v19.zip" | sha256sum -c -
+          python3 - "$ROOT" "$RUNNER_TEMP/v19.zip" <<'PY'
+          import sys,zipfile,pathlib
+          root=pathlib.Path(sys.argv[1])
+          names="""contracts/fuses/IFuseCommon.sol
+          contracts/fuses/IFuseInstantWithdraw.sol
+          contracts/fuses/IMarketBalanceFuse.sol
+          contracts/interfaces/IPlasmaVault.sol
+          contracts/libraries/FuseStorageLib.sol
+          contracts/libraries/FusesLib.sol
+          contracts/libraries/PlasmaVaultConfigLib.sol
+          contracts/libraries/PlasmaVaultLib.sol
+          contracts/libraries/PlasmaVaultStorageLib.sol
+          contracts/libraries/TypeConversionLib.sol
+          contracts/libraries/errors/Errors.sol
+          contracts/libraries/math/IporMath.sol
+          contracts/price_oracle/IPriceOracleMiddleware.sol
+          contracts/transient_storage/TransientStorageLib.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Permit.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol
+          lib/openzeppelin-contracts/contracts/utils/Address.sol
+          lib/openzeppelin-contracts/contracts/utils/math/Math.sol
+          lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol
+          foundry.toml""".splitlines()
+          with zipfile.ZipFile(sys.argv[2]) as z:
+              for name in names: z.extract(name.strip(),root)
+          PY
           INPUT="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv55-manager.zip"
           printf '%s  %s\n' c9934a1387b548c28bbedeca6e7b2d951f07ef17c0cb8008daa8dd1a4de9049d "$INPUT" | sha256sum -c -
-          unzip -oq "$INPUT" -d "$ROOT"
+          unzip -oq "$INPUT" contracts/fuses/fxmint/FXMintLTVManager_v24.sol -d "$ROOT"
           git fetch --no-tags --depth=1 origin 042f63c69d3ca78064d74277680bf047c1755e41
-          DIR=contracts/fuses/fxmint
-          mkdir -p "$ROOT/$DIR"
+          git fetch --no-tags --depth=1 origin d691bb3542eb478f8fd10815f1178312ffa9d72d
           for NAME in FXMintBalanceFuse FXMintCollateralFuse; do
-            git show "042f63c69d3ca78064d74277680bf047c1755e41:cyWBTC-Ethereum/$DIR/$NAME.sol" > "$ROOT/$DIR/$NAME.sol"
+            git show "042f63c69d3ca78064d74277680bf047c1755e41:cyWBTC-Ethereum/contracts/fuses/fxmint/$NAME.sol" > "$ROOT/contracts/fuses/fxmint/$NAME.sol"
+          done
+          for FILE in fuses/convex/ConvexFXGaugeBalanceFuse.sol fuses/convex/ConvexFXGaugeSupplyFuse.sol fuses/fxmint/FXMintBorrowFuse.sol fuses/fxsp/FxSPCurveBalanceFuse.sol fuses/fxsp/FxSPSupplyFuse.sol price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol; do
+            mkdir -p "$(dirname "$ROOT/contracts/$FILE")"
+            git show "d691bb3542eb478f8fd10815f1178312ffa9d72d:cyWBTC-Ethereum/contracts/$FILE" > "$ROOT/contracts/$FILE"
           done
           cd "$ROOT"
-          TARGET="$DIR/FXMintLTVManager_v24.sol"
-          printf '%s  %s\n' 1efcf10adeafbd7b75bb6b7fd517dc7c7027c162995403579b931cf408a30f6f "$TARGET" | sha256sum -c -
           patch --batch --forward -p1 < "$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv56.patch"
-          printf '%s  %s\n' 84cc2b0ba6eed178d8c2d4e8e57cabf1f37406b90cf0d2d2dea89a3c87261680 "$TARGET" c04f835cbc5a4cef280e70b21bc3821ee529e3462a770571e9cdb4ebe9ac9870 "$DIR/FXMintCollateralFuse.sol" 20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292 "$DIR/FXMintBalanceFuse.sol" | sha256sum -c -
+          mv contracts/fuses/fxmint/FXMintLTVManager_v24.sol contracts/fuses/fxmint/FXMintLTVManager.sol
+          printf '%s  %s\n' 84cc2b0ba6eed178d8c2d4e8e57cabf1f37406b90cf0d2d2dea89a3c87261680 contracts/fuses/fxmint/FXMintLTVManager.sol c04f835cbc5a4cef280e70b21bc3821ee529e3462a770571e9cdb4ebe9ac9870 contracts/fuses/fxmint/FXMintCollateralFuse.sol 20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292 contracts/fuses/fxmint/FXMintBalanceFuse.sol b277eaf1692ef1354d46ea1de6bcf35b125b6b7a74832664a4659df654c0ef63 foundry.toml | sha256sum -c -
+          PATCH="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv61.patch.gz"
+          printf '%s  %s\n' e827c1c6ff72cb77f71b34e261732f4209a49a077154a91c8236e18a16a00901 "$PATCH" | sha256sum -c -
+          gzip -dc "$PATCH" | patch --batch --forward -p1
+          sha256sum -c <<'HASHES'
+          bf4c1d6e875d0fda10086d2aa2d29940301fd049c1918f56ae1b7f2a9bb1c9fb  contracts/fuses/fxmint/FXMintLTVManager.sol
+          69ab881293a71ec179f4d5ebfadafcb10be5f5f268a51f6786b0cd1eadd06d4e  contracts/fuses/fxmint/FXMintCollateralFuse.sol
+          20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292  contracts/fuses/fxmint/FXMintBalanceFuse.sol
+          26e0213c90e7f6ef985ed61529717b38c51efebc1ab3682099373e52853e3cd6  contracts/fuses/fxmint/FXMintBorrowFuse.sol
+          84dd98e05bd542becfaa0e7af491ca6a9d37f0a58102a484908ccc6c6443abe5  contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol
+          3400f37ed74d1ca29dacc32b7073f71af1de64ceddb70aa4784c2f7e5034b745  contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol
+          0f2c96364084d594a84f5f1b6386ec1af16b7948a26e1c277650e0b421895f16  contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol
+          f2fc8cb8f277c425170031c4257260f92a4364f3f62802a080476544fed64e6c  contracts/fuses/fxsp/FxSPSupplyFuse.sol
+          ee54c89fb6c98f9dd170367a781ff16e216aff1f2a91f87dd906b63763a20e1f  contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol
+          HASHES
           forge --version
           cat foundry.toml
-          forge build --sizes "$TARGET" "$DIR/FXMintCollateralFuse.sol" "$DIR/FXMintBalanceFuse.sol"
-          for TARGET_NAME in "$TARGET:FXMintLTVManager" "$DIR/FXMintCollateralFuse.sol:FXMintCollateralFuse" "$DIR/FXMintBalanceFuse.sol:FXMintBalanceFuse"; do
-            echo "$TARGET_NAME"
-            forge inspect "$TARGET_NAME" deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
-            forge inspect "$TARGET_NAME" bytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("CREATION_BYTES="+str(len(bytes.fromhex(h))))'
-          done
+          forge build --sizes
+          python3 - <<'PY'
+          import pathlib,json
+          for name in ("FXMintLTVManager","FXMintCollateralFuse","FXMintBalanceFuse","FXMintBorrowFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum"):
+              matches=list(pathlib.Path("out").rglob(name+".json"))
+              assert len(matches)==1,(name,matches)
+              a=json.loads(matches[0].read_text())
+              print(name, "RUNTIME_BYTES="+str(len(bytes.fromhex(a["deployedBytecode"]["object"].removeprefix("0x")))), "CREATION_BYTES="+str(len(bytes.fromhex(a["bytecode"]["object"].removeprefix("0x")))))
+          PY
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv57-candidate-fxmint-compiler-artifacts
-          path: |
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintLTVManager_v24.sol/FXMintLTVManager.json
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintCollateralFuse.sol/FXMintCollateralFuse.json
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintBalanceFuse.sol/FXMintBalanceFuse.json
+          name: cyBTCv61-compiler-artifacts
+          path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
