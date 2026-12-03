@@ -540,18 +540,26 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
     function _rebalanceUp(uint256 minFxspSharesOut) private {
         uint256 id = _positionId();
         uint256 idle = IERC20(WBTC).balanceOf(VAULT);
-        if (idle != 0) _executeOne(FXMINT_COLLATERAL_FUSE,
-            abi.encodeWithSignature("enter(uint256,uint256)", id, idle));
         (uint256 collateral, uint256 debt) = IFXMintManagerPosition(POOL).getPosition(id);
         if (collateral == 0) revert InvalidPosition(id);
+        if (idle != 0) {
+            (uint256 supplyFee,,,) = _feeRatios();
+            collateral += (idle - Math.mulDiv(idle, supplyFee, FEE_PRECISION)) * (WBTC_SCALING / WAD);
+        }
         uint256 allowed = Math.mulDiv(Math.mulDiv(collateral, _exchangePrice(), WAD),
             _checkedTarget(IFXMintManagerConfig(VERSION).targetLtvWad()), WAD);
-        if (debt >= allowed) return;
+        if (debt >= allowed) {
+            if (idle != 0) _executeOne(FXMINT_COLLATERAL_FUSE,
+                abi.encodeWithSignature("enter(uint256,uint256)", id, idle));
+            return;
+        }
         uint256 borrow = allowed - debt;
         if (borrow > RAW_DEBT_BUFFER) borrow -= RAW_DEBT_BUFFER;
-        if (borrow == 0) return;
-        uint256 received = _executeOne(FXMINT_BORROW_FUSE,
-            abi.encodeWithSignature("enter(uint256,uint256,uint256)", id, borrow, uint256(0)), FXUSD);
+        uint256 received = idle == 0
+            ? _executeOne(FXMINT_BORROW_FUSE,
+                abi.encodeWithSignature("enter(uint256,uint256,uint256)", id, borrow, uint256(0)), FXUSD)
+            : _executeOne(FXMINT_COLLATERAL_FUSE,
+                abi.encodeWithSignature("enterAndBorrow(uint256,uint256,uint256)", id, idle, borrow), FXUSD);
         if (received == 0) revert InsufficientLiquidity(borrow, 0);
         uint256 mintedShares = _executeOne(FXSP_SUPPLY_FUSE,
             abi.encodeWithSignature("enter((address,uint256,uint256))", FxSPEnterData(FXSP, received, minFxspSharesOut)), FXSP);

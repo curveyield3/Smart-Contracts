@@ -561,12 +561,13 @@ contract CyWBTCSafetyForkV1 {
         require(amount > 0, "No WBTC collateral");
         FuseAction[] memory actions = new FuseAction[](1);
         actions[0] = FuseAction(address(collateralFuse),
-            abi.encodeWithSignature("enterNewPosition(uint256)", amount));
+            abi.encodeWithSignature("openNewPosition()"));
         _tx("owner_open_nft_and_register_atomically", OWNER, VAULT,
             abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
         require(_positionId() > 0, "NFT ID not registered");
         (uint256 collateral, uint256 debt) = IFxMintPositionFork(FXMINT_POOL).getPosition(_positionId());
-        require(collateral > 0 && debt > 0, "fxMINT missing position");
+        require(collateral == 1e10 && debt >= 1e11 && debt <= 1e11 + 1, "Incorrect fixed NFT opening");
+        require(IERC20(WBTC).balanceOf(VAULT) == amount - 1, "Opening must use one satoshi");
         _assertFxMintNetBalance();
     }
 
