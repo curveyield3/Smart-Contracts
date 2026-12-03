@@ -198,7 +198,7 @@ jobs:
           printf '\nfs_permissions = [{ access = "read-write", path = "./simulation-output" }]\n' >> foundry.toml
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26502615 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26548154 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           cat simulation-output/fork-test.log
