@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v64 public maintenance guard)
+name: cyWBTC Ethereum IPOR source compile v2 (v65 migration debt swap)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct v63 and compile v64 public dispatcher
+      - name: Reconstruct v64 and compile v65 migration debt swap
         shell: bash
         run: |
           set -euo pipefail
@@ -174,6 +174,35 @@ jobs:
           p.write_text(s.replace(old,new))
           PY
           printf '%s  %s\n' 8603881e526c9a65a95f8cfd87d969dd2339a3c50bfd5829f05aef41a78b31d9 contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('contracts/fuses/fxmint/cyWBTCMigrateFuse.sol')
+          s=p.read_text()
+          def rep(s,a,b):
+              assert s.count(a)==1,(a,s.count(a))
+              return s.replace(a,b)
+          s=rep(s,'    address private immutable USDC;','    address private immutable USDC;\n    address private immutable SWAP_FUSE;')
+          s=rep(s,'    error InvalidFeeReceiver();','    error InvalidFeeReceiver();\n    error InsufficientFxUSDReceived(uint256 received, uint256 minimum);')
+          s=rep(s,'address usdc_, address feeReceiver_) {','address usdc_, address feeReceiver_, address swapFuse_) {')
+          s=rep(s,'        USDC = usdc_;','        USDC = usdc_;\n        SWAP_FUSE = swapFuse_;')
+          s=rep(s,'    function migrate() external {','''    /// @notice Convert idle vault WBTC to fxUSD for subsequent migration debt settlement.
+              /// @dev Use the same registered swap fuse and router encoding as the LTV manager.
+              function swapWBTCForFxUSD(uint256 amountWBTC, uint256 minFxUSD) external {
+                  if (address(this) != VAULT) revert IncorrectExecutionContext();
+                  if (IERC20(VAULT).totalSupply() != 0) revert OutstandingVaultShares();
+                  IERC20 fxusd = IERC20(LTV_MANAGER.FXUSD());
+                  uint256 beforeBalance = fxusd.balanceOf(VAULT);
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(SWAP_FUSE, LTV_MANAGER.swapData(LTV_MANAGER.WBTC(), address(fxusd), amountWBTC));
+                  IFXMintManagerVault(VAULT).executeInternal(actions);
+                  uint256 received = fxusd.balanceOf(VAULT) - beforeBalance;
+                  if (received < minFxUSD) revert InsufficientFxUSDReceived(received, minFxUSD);
+              }
+          
+              function migrate() external {''')
+          p.write_text(s)
+          PY
+          printf '%s  %s\n' 3ab6292f9f1b2070608cda387eadf4056c7fe38da6a7b7df97943775a81fa2a6 contracts/fuses/fxmint/cyWBTCMigrateFuse.sol | sha256sum -c -
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -188,7 +217,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv64-compiler-artifacts
+          name: cyBTCv65-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
