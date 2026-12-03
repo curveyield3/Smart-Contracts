@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v57 candidate fxMINT bytecode only)
+name: cyWBTC Ethereum IPOR source compile v2 (v68 balance precision qualification)
 on:
   push:
     paths:
@@ -16,49 +16,1952 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Compile exact v57 candidate fxMINT contracts
+      - name: Reconstruct v64 and compile v68 balance precision qualification
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$RUNNER_TEMP/cywbtc-ethereum"
-          mkdir -p "$ROOT/lib"
-          git clone --depth 1 --branch v5.0.2 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$ROOT/lib/openzeppelin-contracts"
-          test "$(git -C "$ROOT/lib/openzeppelin-contracts" rev-parse HEAD)" = "dbb6104ce834628e473d2173bbc9d47f81a9eec3"
-          UPSTREAM="$RUNNER_TEMP/ipor-fusion"
-          git init -q "$UPSTREAM"
-          git -C "$UPSTREAM" fetch --depth=1 https://github.com/IPOR-Labs/ipor-fusion.git 636bb4c2b78826586a0c0c8c9083c5c285692657
-          git -C "$UPSTREAM" checkout -q --detach FETCH_HEAD
-          cp -r "$UPSTREAM/contracts" "$ROOT/"
+          mkdir -p "$ROOT"
+          git fetch --no-tags --depth=1 origin 65d1023b9576a49e6de32d0b9f245d06e9c55a3b
+          git show 65d1023b9576a49e6de32d0b9f245d06e9c55a3b:cywbtc-ipor-source-v19/cyWBTC_IPOR_Source_v19_V7_Compiler_Repair.zip > "$RUNNER_TEMP/v19.zip"
+          printf '%s  %s\n' 41a55c5f5d33d0135d0b2ebde0ad8fc558b014060c9d99b15f2bf2bc46b79947 "$RUNNER_TEMP/v19.zip" | sha256sum -c -
+          python3 - "$ROOT" "$RUNNER_TEMP/v19.zip" <<'PY'
+          import sys,zipfile,pathlib
+          root=pathlib.Path(sys.argv[1])
+          names="""contracts/fuses/IFuseCommon.sol
+          contracts/fuses/IFuseInstantWithdraw.sol
+          contracts/fuses/IMarketBalanceFuse.sol
+          contracts/interfaces/IPlasmaVault.sol
+          contracts/libraries/FuseStorageLib.sol
+          contracts/libraries/FusesLib.sol
+          contracts/libraries/PlasmaVaultConfigLib.sol
+          contracts/libraries/PlasmaVaultLib.sol
+          contracts/libraries/PlasmaVaultStorageLib.sol
+          contracts/libraries/TypeConversionLib.sol
+          contracts/libraries/errors/Errors.sol
+          contracts/libraries/math/IporMath.sol
+          contracts/price_oracle/IPriceOracleMiddleware.sol
+          contracts/transient_storage/TransientStorageLib.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Permit.sol
+          lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol
+          lib/openzeppelin-contracts/contracts/utils/Address.sol
+          lib/openzeppelin-contracts/contracts/utils/math/Math.sol
+          lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol
+          foundry.toml""".splitlines()
+          with zipfile.ZipFile(sys.argv[2]) as z:
+              for name in names: z.extract(name.strip(),root)
+          PY
           INPUT="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv55-manager.zip"
           printf '%s  %s\n' c9934a1387b548c28bbedeca6e7b2d951f07ef17c0cb8008daa8dd1a4de9049d "$INPUT" | sha256sum -c -
-          unzip -oq "$INPUT" -d "$ROOT"
+          unzip -oq "$INPUT" contracts/fuses/fxmint/FXMintLTVManager_v24.sol -d "$ROOT"
           git fetch --no-tags --depth=1 origin 042f63c69d3ca78064d74277680bf047c1755e41
-          DIR=contracts/fuses/fxmint
-          mkdir -p "$ROOT/$DIR"
+          git fetch --no-tags --depth=1 origin d691bb3542eb478f8fd10815f1178312ffa9d72d
           for NAME in FXMintBalanceFuse FXMintCollateralFuse; do
-            git show "042f63c69d3ca78064d74277680bf047c1755e41:cyWBTC-Ethereum/$DIR/$NAME.sol" > "$ROOT/$DIR/$NAME.sol"
+            git show "042f63c69d3ca78064d74277680bf047c1755e41:cyWBTC-Ethereum/contracts/fuses/fxmint/$NAME.sol" > "$ROOT/contracts/fuses/fxmint/$NAME.sol"
+          done
+          for FILE in fuses/convex/ConvexFXGaugeBalanceFuse.sol fuses/convex/ConvexFXGaugeSupplyFuse.sol fuses/fxmint/FXMintBorrowFuse.sol fuses/fxsp/FxSPCurveBalanceFuse.sol fuses/fxsp/FxSPSupplyFuse.sol price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol; do
+            mkdir -p "$(dirname "$ROOT/contracts/$FILE")"
+            git show "d691bb3542eb478f8fd10815f1178312ffa9d72d:cyWBTC-Ethereum/contracts/$FILE" > "$ROOT/contracts/$FILE"
           done
           cd "$ROOT"
-          TARGET="$DIR/FXMintLTVManager_v24.sol"
-          printf '%s  %s\n' 1efcf10adeafbd7b75bb6b7fd517dc7c7027c162995403579b931cf408a30f6f "$TARGET" | sha256sum -c -
           patch --batch --forward -p1 < "$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv56.patch"
-          printf '%s  %s\n' 84cc2b0ba6eed178d8c2d4e8e57cabf1f37406b90cf0d2d2dea89a3c87261680 "$TARGET" c04f835cbc5a4cef280e70b21bc3821ee529e3462a770571e9cdb4ebe9ac9870 "$DIR/FXMintCollateralFuse.sol" 20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292 "$DIR/FXMintBalanceFuse.sol" | sha256sum -c -
+          mv contracts/fuses/fxmint/FXMintLTVManager_v24.sol contracts/fuses/fxmint/FXMintLTVManager.sol
+          printf '%s  %s\n' 84cc2b0ba6eed178d8c2d4e8e57cabf1f37406b90cf0d2d2dea89a3c87261680 contracts/fuses/fxmint/FXMintLTVManager.sol c04f835cbc5a4cef280e70b21bc3821ee529e3462a770571e9cdb4ebe9ac9870 contracts/fuses/fxmint/FXMintCollateralFuse.sol 20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292 contracts/fuses/fxmint/FXMintBalanceFuse.sol b277eaf1692ef1354d46ea1de6bcf35b125b6b7a74832664a4659df654c0ef63 foundry.toml | sha256sum -c -
+          PATCH="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv61.patch.gz"
+          printf '%s  %s\n' e827c1c6ff72cb77f71b34e261732f4209a49a077154a91c8236e18a16a00901 "$PATCH" | sha256sum -c -
+          gzip -dc "$PATCH" | patch --batch --forward -p1
+          patch --batch --forward -p1 < "$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv61-opt.patch"
+          sha256sum -c <<'HASHES'
+          81ba11ffe210451d158334e66656ee7ab574df72622a31ebdea44d39f4226bd2  contracts/fuses/fxmint/FXMintLTVManager.sol
+          09be2ba896bf771ee42b27effdab305495790b1bdf812eb087cd3534ca211207  contracts/fuses/fxmint/FXMintCollateralFuse.sol
+          20fd8dd8ead582445b7cba63c39a2a2b1edaaa19bf4b2caa51780d3097b06292  contracts/fuses/fxmint/FXMintBalanceFuse.sol
+          26e0213c90e7f6ef985ed61529717b38c51efebc1ab3682099373e52853e3cd6  contracts/fuses/fxmint/FXMintBorrowFuse.sol
+          84dd98e05bd542becfaa0e7af491ca6a9d37f0a58102a484908ccc6c6443abe5  contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol
+          3400f37ed74d1ca29dacc32b7073f71af1de64ceddb70aa4784c2f7e5034b745  contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol
+          0f2c96364084d594a84f5f1b6386ec1af16b7948a26e1c277650e0b421895f16  contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol
+          f2fc8cb8f277c425170031c4257260f92a4364f3f62802a080476544fed64e6c  contracts/fuses/fxsp/FxSPSupplyFuse.sol
+          ee54c89fb6c98f9dd170367a781ff16e216aff1f2a91f87dd906b63763a20e1f  contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol
+          HASHES
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('contracts/fuses/fxmint')
+          cp=p/'FXMintCollateralFuse.sol'
+          mp=p/'FXMintLTVManager.sol'
+          a=cp.read_text()
+          m=mp.read_text()
+          def rep(s,x,y):
+              assert s.count(x)==1,(x,s.count(x))
+              return s.replace(x,y)
+          a=rep(a,'    function collateralToken() external view returns (address);','    function collateralToken() external view returns (address);\n    function fxUSD() external view returns (address);')
+          a=rep(a,'interface IFXMintFullCloseFxUSD {\n    function fxUSD() external view returns (address);\n}\n','')
+          a=rep(a,'contract FXMintCollateralFuse is IFuseCommon {','contract FXMintActionFuse is IFuseCommon {')
+          a=rep(a,'    address public immutable WBTC;','    address public immutable WBTC;\n    address public immutable FXUSD;')
+          a=rep(a,'        WBTC = wbtc_;','        WBTC = wbtc_;\n        FXUSD = IFXMintCollateralPool(pool_).fxUSD();')
+          a=rep(a,'    event FXMintPositionClosed(address indexed fuse, uint256 indexed positionId, uint256 returnedWBTC, uint256 spentFXUSD);','    event FXMintPositionClosed(address indexed fuse, uint256 indexed positionId, uint256 returnedWBTC, uint256 spentFXUSD);\n    event FXMintBorrow(address indexed fuse, uint256 indexed positionId, uint256 receivedFxUSD);\n    event FXMintRepay(address indexed fuse, uint256 indexed positionId, uint256 spentFxUSD);')
+          a=rep(a,'    function _supply(uint256 positionId, uint256 amountWBTC, int256 debtDelta) private {','''    /// @notice Borrow only through the vault-self LTV manager path.
+              function borrowDebt(uint256 positionId, uint256 amountFxUSD, uint256 minReceived)
+                  external returns (uint256 received)
+              {
+                  if (msg.sender != VAULT) revert OnlyRegisteredRiskManager();
+                  if (amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
+                  (uint256 beforeBalance, uint256 afterBalance) = _operateDebt(positionId, int256(amountFxUSD));
+                  received = afterBalance - beforeBalance;
+                  if (received < minReceived) revert InsufficientReceived(received, minReceived);
+                  emit FXMintBorrow(VERSION, positionId, received);
+              }
+          
+              /// @notice Repay debt; useMaxDebt selects the native full-repayment sentinel.
+              function repayDebt(uint256 positionId, uint256 amountFxUSD, bool useMaxDebt, uint256 maxSpent)
+                  external returns (uint256 spent)
+              {
+                  if (!useMaxDebt && (amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max))) revert InvalidAmount();
+                  (uint256 beforeBalance, uint256 afterBalance) = _operateDebt(
+                      positionId, useMaxDebt ? type(int256).min : -int256(amountFxUSD));
+                  spent = beforeBalance - afterBalance;
+                  if (spent > maxSpent) revert ExcessiveRepayment(spent, maxSpent);
+                  emit FXMintRepay(VERSION, positionId, spent);
+              }
+          
+              function _operateDebt(uint256 positionId, int256 debtDelta)
+                  private returns (uint256 beforeBalance, uint256 afterBalance)
+              {
+                  if (address(this) != VAULT) revert IncorrectExecutionContext();
+                  _onlyOwned(positionId);
+                  beforeBalance = IERC20(FXUSD).balanceOf(address(this));
+                  IFXMintCollateralManager(MANAGER).operate(POOL, positionId, 0, debtDelta, false);
+                  afterBalance = IERC20(FXUSD).balanceOf(address(this));
+              }
+          
+              function _supply(uint256 positionId, uint256 amountWBTC, int256 debtDelta) private {''')
+          a=rep(a,'        address stable = IFXMintFullCloseFxUSD(POOL).fxUSD();\n','')
+          a=a.replace('IERC20(stable)','IERC20(FXUSD)')
+          m=rep(m,'        address fxMintBorrowFuse;\n        address fxMintCollateralFuse;','        address fxMintActionFuse;')
+          m=rep(m,'    address public immutable FXMINT_BORROW_FUSE;\n    address public immutable FXMINT_COLLATERAL_FUSE;','    address public immutable FXMINT_ACTION_FUSE;')
+          m=rep(m,'        FXMINT_BORROW_FUSE = a.fxMintBorrowFuse;\n        FXMINT_COLLATERAL_FUSE = a.fxMintCollateralFuse;','        FXMINT_ACTION_FUSE = a.fxMintActionFuse;')
+          m=m.replace('FXMINT_BORROW_FUSE','FXMINT_ACTION_FUSE').replace('FXMINT_COLLATERAL_FUSE','FXMINT_ACTION_FUSE')
+          m=rep(m,'"enter(uint256,uint256,uint256)", id, borrow, uint256(0)','"borrowDebt(uint256,uint256,uint256)", id, borrow, uint256(0)')
+          m=rep(m,'"exit(uint256,uint256,bool,uint256)", id, debtReduction, debtReduction >= beforeDebt, budget','"repayDebt(uint256,uint256,bool,uint256)", id, debtReduction, debtReduction >= beforeDebt, budget')
+          (p/'FXMintActionFuse.sol').write_text(a)
+          mp.write_text(m)
+          cp.unlink()
+          (p/'FXMintBorrowFuse.sol').unlink()
+          PY
+          sha256sum -c <<'HASHES_V62'
+          99080050226f8817f453b0346c6cdf35d4e98ebb7b24aba404d60b5f2c6f127b  contracts/fuses/fxmint/FXMintActionFuse.sol
+          95023dea781eee15308aa89dff97ddf8aa93e77ce0bfa0f7edccda744593d197  contracts/fuses/fxmint/FXMintLTVManager.sol
+          HASHES_V62
+          PATCH63="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv63.patch.gz"
+          printf '%s  %s\n' 3a429f31f1998b176cee4c3d7be536adc92faf90a4dff285304c3f6221fa1687 "$PATCH63" | sha256sum -c -
+          gzip -dc "$PATCH63" | patch --batch --forward -p1
+          sha256sum -c <<'HASHES_V63'
+          7141f06619f1641b8157166c908a18271b2c41fd36c6721ace8dc4c91a91a67a  contracts/fuses/fxmint/FXMintActionFuse.sol
+          103913173eebb0ec3f458fb5cc839444a520615a93ebfac0a0f094363b8e569c  contracts/fuses/fxmint/FXMintLTVManager.sol
+          89851222f99bf4c8df249b3494567774bbf338ffc29651c30860bcc00e88bd6a  contracts/fuses/fxmint/cyWBTCHarvestFuse.sol
+          47a4148218d81348bfd3d6622f54938632f97fa64c88eaa464fabe9885ecfc04  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          d7c0138867ce9665840cd05d0c4ea2fc088eb7c1d869b5290ad17ba09c0465b7  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
+          HASHES_V63
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol")
+          s=p.read_text()
+          old="""        (address pending,,,,,,,) = LTV_MANAGER.pendingRequest();
+                  // Public maintenance must not consume assets reserved for a scheduled
+                  // exit, nor re-open positions when the vault has no outstanding shares.
+                  if (pending != address(0) || IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"""
+          new="        // Do not re-open positions when the vault has no outstanding shares.\n        if (IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          printf '%s  %s\n' 8603881e526c9a65a95f8cfd87d969dd2339a3c50bfd5829f05aef41a78b31d9 contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('contracts/fuses/fxmint/cyWBTCMigrateFuse.sol')
+          s=p.read_text()
+          def rep(s,a,b):
+              assert s.count(a)==1,(a,s.count(a))
+              return s.replace(a,b)
+          s=rep(s,'    address private immutable USDC;','    address private immutable USDC;\n    address private immutable SWAP_FUSE;')
+          s=rep(s,'address usdc_, address feeReceiver_) {','address usdc_, address feeReceiver_, address swapFuse_) {')
+          s=rep(s,'        USDC = usdc_;','        USDC = usdc_;\n        SWAP_FUSE = swapFuse_;')
+          s=rep(s,'    function migrate() external {','''    /// @notice Convert idle vault WBTC to fxUSD for subsequent migration debt settlement.
+              /// @dev Use the same registered swap fuse and router encoding as the LTV manager.
+              function swapWBTCForFxUSD(uint256 amountWBTC) external {
+                  if (address(this) != VAULT) revert IncorrectExecutionContext();
+                  if (IERC20(VAULT).totalSupply() != 0) revert OutstandingVaultShares();
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(SWAP_FUSE, LTV_MANAGER.swapData(LTV_MANAGER.WBTC(), LTV_MANAGER.FXUSD(), amountWBTC));
+                  IFXMintManagerVault(VAULT).executeInternal(actions);
+              }
+          
+              function migrate() external {''')
+          p.write_text(s)
+          PY
+          printf '%s  %s\n' f5094f5348f764ae7f19b08880dff63993010c34becd1f947cac7db4710ceb20 contracts/fuses/fxmint/cyWBTCMigrateFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          changes = json.loads(r'''{"cyWBTCMigrateFuse.sol":[["empty-vault wind-down","dust-share vault wind-down",1],["IERC20(VAULT).totalSupply() != 0","IERC20(VAULT).totalSupply() >= 2_000_000",3]],"FXMintLTVManager.sol":[["Zero-share migration","Dust-share migration",1],["if (IERC20(VAULT).totalSupply() != 0) revert InvalidAmount();","if (IERC20(VAULT).totalSupply() >= 2_000_000) revert InvalidAmount();",1]],"FXMintActionFuse.sol":[["only after ALL shares are gone.","only while fewer than 0.0002 shares remain.",1],["IERC20(VAULT).totalSupply() == 0","IERC20(VAULT).totalSupply() < 2_000_000",1]],"cyWBTCHarvestFuse.sol":[["For empty-vault migration","For dust-share migration",1],["IERC20(VAULT).totalSupply() != 0","IERC20(VAULT).totalSupply() >= 2_000_000",1]],"cyWBTCPublicActionFuse.sol":[["when the vault has no outstanding shares.","when the vault is eligible for dust-share migration.",1],["IERC20(address(VAULT)).totalSupply() == 0","IERC20(address(VAULT)).totalSupply() < 2_000_000",1]]}''')
+          for name, edits in changes.items():
+              p = Path('contracts/fuses/fxmint') / name
+              s = p.read_text()
+              for a,b,n in edits:
+                  assert s.count(a)==n,(name,a,s.count(a))
+                  s=s.replace(a,b)
+              p.write_text(s)
+          PY
+          sha256sum -c <<'HASHES_V67'
+          0547e11722f505c998703cde76a21866f034e38eefb15f3819d7653ee961374a  contracts/fuses/fxmint/FXMintActionFuse.sol
+          910ac4e7832ff6d4f171533e68eda6be9b87598a5f008e8ce0a84e382e9a6b10  contracts/fuses/fxmint/FXMintLTVManager.sol
+          dad0a63309e485853b07acdb6499c8b4b233db1fa5462842fe99696642d8e1c9  contracts/fuses/fxmint/cyWBTCHarvestFuse.sol
+          dfe535d983008b83105abab508283b9089a1bd16dfec7adf4ed8ec75eac6a770  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          26b1fac12d6489804bbd119d18697f9e3bad2f2e9a77ab7d0aa6e33d5a8ff772  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
+          HASHES_V67
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/fuses/fxmint/FXMintBalanceFuse.sol")
+          s=p.read_text()
+          old="        uint256 collateralNative=Math.mulDiv(rawCollateral,1e18,scale);\n"
+          assert s.count(old)==1
+          s=s.replace(old,"")
+          old="uint256 collateralUSD=IporMath.convertToWad(collateralNative*wbtcPrice,8+wbtcDecimals);"
+          assert s.count(old)==1
+          s=s.replace(old,"uint256 collateralUSD=Math.mulDiv(rawCollateral,IporMath.convertToWad(wbtcPrice,wbtcDecimals)*1e10,scale);")
+          p.write_text(s)
+          PY
+          printf '%s  %s\n' 610362ebfe1b12421bbd07acc966193286ebb2314e04987c32907957fe467185 contracts/fuses/fxmint/FXMintBalanceFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          header = "/*\n * @title CurveYield System Component\n * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.\n *\n * @dev CurveYield integrates specialized AMM infrastructure, tokenized yield strategies, credit\n * markets, and protocol-owned liquidity into a unified, capital-efficient liquidity stack governed\n * by an open, international DAO community.\n *\n * Protocol operations are enhanced by cross-chain bridging and messaging, MEV capture systems,\n * off-chain to on-chain automation, and peer-to-peer data networks.\n *\n * This contract is one component of the CurveYield system.\n *\n * CurveYield uses proven DeFi primitives where possible and adds targeted coordination and\n * capital-efficiency-enhancing contracts where needed. Users and integrators must review\n * CurveYield documentation before use.\n *\n * Learn more:\n * dApp: https://curveyield.com & https://curveyield.org\n *\n * Decentralized links may have limited or delayed availability during periods of high network activity:\n * https://curveyield.eth.limo\n * https://curveyield.dao -  may require a Brave Browser or an Unstoppable Domains browser plugin to use\n *\n */\n\n"
+          expected = json.loads(r'''{"contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol":"ee54c89fb6c98f9dd170367a781ff16e216aff1f2a91f87dd906b63763a20e1f","contracts/fuses/fxmint/FXMintLTVManager.sol":"910ac4e7832ff6d4f171533e68eda6be9b87598a5f008e8ce0a84e382e9a6b10","contracts/fuses/fxmint/FXMintActionFuse.sol":"0547e11722f505c998703cde76a21866f034e38eefb15f3819d7653ee961374a","contracts/fuses/fxmint/cyWBTCHarvestFuse.sol":"dad0a63309e485853b07acdb6499c8b4b233db1fa5462842fe99696642d8e1c9","contracts/fuses/fxmint/FXMintBalanceFuse.sol":"610362ebfe1b12421bbd07acc966193286ebb2314e04987c32907957fe467185","contracts/fuses/fxmint/cyWBTCMigrateFuse.sol":"dfe535d983008b83105abab508283b9089a1bd16dfec7adf4ed8ec75eac6a770","contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol":"26b1fac12d6489804bbd119d18697f9e3bad2f2e9a77ab7d0aa6e33d5a8ff772","contracts/fuses/fxsp/FxSPSupplyFuse.sol":"f2fc8cb8f277c425170031c4257260f92a4364f3f62802a080476544fed64e6c","contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol":"0f2c96364084d594a84f5f1b6386ec1af16b7948a26e1c277650e0b421895f16","contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol":"3400f37ed74d1ca29dacc32b7073f71af1de64ceddb70aa4784c2f7e5034b745","contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol":"84dd98e05bd542becfaa0e7af491ca6a9d37f0a58102a484908ccc6c6443abe5"}''')
+          for name, digest in expected.items():
+              p=Path(name)
+              raw=p.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==digest, (name, 'source mismatch')
+              first, rest=raw.split(b'\n', 1)
+              assert first.startswith(b'// SPDX-License-Identifier:')
+              p.write_bytes(first+b'\n'+header.encode()+rest)
+              print(hashlib.sha256(p.read_bytes()).hexdigest(), name)
+          PY
+          printf '%s' 'H4sIAAAAAAACA81b63PaSBL/fPkrJv6wKw4h8zDYTpatEBsS6mKgADvZSqUoGQ2gspA4PfzYJP/7dc9DGgkJbCfZOtfd4oienp5+/rpHtuzFglQin/xeqdD7uRNZtP1vY239TszDueeGvjkPg8NFFNAA/31L7w/P2Efv0zszWtK3pmO6c9oDAiPwHPKMNS8qlcrzdvtXvVpvVWr1SrVBavVX1darxpHRPKo2qo1m85SUq/Dzolwuk+ufwL3eelVtGLVmrXHaPKpXBfc3b0jl6ESv1UiZf7x584LgzyJy56HtueSacx0utBKh9yH1XdMhtza9I94t9X3bosSnYeS7gRbZblhvtkpfOQv8uX4IadCof/5C1nTt+Q8kiK4DOAk8bY8cM1ibV2bkhHCOhb38YF8bSxpemP4NDScxoXbRGf+nO531z0uvE86mZfk0CMiG+oEHMrX7Uhkjz3PGdGnD8gdt3H3Xn0zHf5WMW9zowtxoo/65LlZr4coOSsC2ItnaCy3m2JZU1VKJn5FUX78o7yEl374ppzQc6i7DVbtdzWOhSUFAtRs6D6nFLBk/XdwHG11HvZ4QsL59S0t7z7mBx3134eE5VYUJ60iDKt8sPF/ajtiv7T+2pH9dLtuqVVX9L1HgfFsK40+9jlBOwviz/UXV+j+tC/zx6X8j26caP0A7tSn57TexR7td0w8+joeDd7N3nct33YMsG6m4IDRvqJVIpIYk36NkJLEkHSfLDXyKM3oJDiNNVW5fmOHKWEfOuX0rvtf7vfvJaGDeaqiXkuHCbyW9RmsnwNL6waw4iTYb5+FJSTG95Ak5Mb2wKCXWayen9dqTU+JO5nFGPDpqnJ42lIxYq1b1Y1LGj1acEfFnvrId64MNjmPZ4QPbos3cQjEjmNAyQ3NmOJupd0PdztqL3BATgEiURGNL9OrOdDaTv2kL0wnoY3LULv5pYXIEVGiTqBK7sLhOfNa4s8OV5Zt3WoqDuh1d2yEpMEX33g61q+540h8OdC5qls9THHhxv4YQPOx9uoCPDitahZ67g7bAZXesyPfVxmmtftyqtXb66uO5JmW70ag1W4qTNmroo+y/6KL2euP5Ifk6MRe0Oz6rV7+The+tycEbb0Pdv+lmQx3bVSQJUeOHjPQwCm0nOIyXohwHrxOefRTuzFuvPVdyNYxD5Wl2AT/YyAtsPNok9HxzSeOl4twZvALrK3K9Uk6gkCh7wv8c+9o3fRu0mKYSPMo5PIQAj2OVEMtTwblcAD4Lc05Jn8t+5jkO1DHfdC5MF6h98jWDm0DrWOm0OLChFOlxtdgI1fQtnYhH85jlOXVCM35u0etQPLkGHgTUNQnNa4eWmBvUG6foB/xD5qrDw0PyxqK3ZEyBnIQrSlwTyxnpj4Zj4AxFxA0rMo4xTqBmRyAwyGSQKdDPHz6+nZ4l7Hj+U+kg3WDBhazANvgwvSJroQwzIHYIJdv2g5A4Ml8SdH4jo6eZbwc3QokAMTe+fQta4AhTAEsilVgCLVcyGTOBliy0SJtk3AIQZZ+f96M4rumgzwVaSUFiCbeA2z+PneIahVw7vm8+aAg3nYimygLRGEuBqUi7TVhJABQdknGihIEnIFTkU0tTk6pI74zL5+oX8c3352dLMJnYdH+2TNM+JlumVxRky5OT02b95AnZcidXmS2rx61W9aSmNjn1OoYJfpykSjraJTBsF8LRdJKwTpsHTB0tFvbcpmroay4NMUgGlFqAyEiq4AYGmGJluks68m1IHG0ySz3Q0sSh6YNLIZUDYTpl/9LUoh/L+CG8ZWThbZ7cekJ4DolDz8qh+rxMRp5vL21X5XIZWLBHCnXmb5XirZOPnXN1gxyZgbOWu19GcFU7WpI3ZcbqUdhNJyXkuqB0jAkpSKkU7apQkz/bpNftzkbj7lkfkYdiWwhV2xr5XuhBDr7CuE1xguSHEgH9xnxYgwcQ2DEgpo85wgXLY7qD1tg3oUe5nJzrZNAFeAPhBGAGvg29O9O3uBceNZkXHrUywFKeD5PhmDrUDNBjsEWhkGGtMeToMvjpHCR1l+SQKRqe1DIHVpf/SXJsVsrskEOCBa/yq11k6+BQEMMnMicV9TD7t0IFFZwjHevCH2SQMss1j5v6KSnjx3b+2BiQp3xkk0bjjN/AG1HXArONuTW3vPTa8eY3Rmiv4UtzvSF/EODn4sNOGHMRPKA4gFagMmgKzeusNMAHChg/1dd0lw1JiM6jkCp4W+t9moxmk8vR6MNfs97lpKvzsc2RdkPnc/MGzKMdLFBr9t8cvMt6rMuJT+mgVNIJ8tFBeOxIJyuIjyDb40trR4E1BwP3GdrUIGbO1Ob4qnP5YZpdiidjy16yY8lzDF2qDS8G/dnkY2ckpA/uzM05dDiMMYrFghIXl9TsxNSBqAv6/h6IrGUkTxMi077lUJVptnuPNU/qyjfflXEYArhF5EB5AeIE8QkfxmKCZgsfNjSephlr8x7nETM76Lqh7dNL8LUzc2OHpsOswb0PFR9I0ZnHnrImtnmiAsP0kaijBELP88d0bUKYuUvMdxhykJWvIwsLE1T7W9N2EHfq2/JlFVGsDKYQQqGjzXomE4nl2I7caTJfUStyqNXDvCoECgxExGP4ggFIPREsa7Mcjo9mtOM4texxsk6QYsuSbOqJNM+JXquCfU6PMxklgXr5TsSRpOMUxjbGBICl/mA665xNodaJuDCvbYO6c8+iiFkn9tLlqWTbDgcUHKvjWmNUXg/2ktbWM5+lA1a3Yz+JKzVmwKLoBx+1rQgxlswAPJoekwLitU9IAyIBYHTp8eY5qcDxAip71pT3FycDhbXqNMLDObbMD/OXIjuTn2JBstOCRdbLsSbzzVatqeO0rVWr6/V6yjktOAK0Z7NNqqbFrYiADqz/dL0Qge95FIQVlpnI2l7y1vEVmAEbU9GUziEtWt6dS0zXIoEMetb5AuEcLxoeDIUzdrZD13lgfafsQmEBG/ETrkMMvQ0ACDI3sVM15yuCw/648TRIF54lTHl/a0JqXps3CO9CsgZMQjwXYN49mkK09GztwIMm2qKoBQSEAqgRkBobE841bnEj9w6Iu+tN+MAnacpNylfuWarCJDpDWfi4fPmgNNHhyvei5Upt6sX2h6KYyaMbnHcsh88ZTwTPeI6ZlidxRg9UzAQ+h4VLWIPq0dKTSKKJEOYRa4QelCU+6wO2ALrrM2jB8P9ZgCXARwroox/W6icJ8OX5BB8liAiyhph9Q8mSkwPEHiUDnIDStXDKIM4imQwieOeHYD4i24/HFDT2DwOu+EA7wY1KpVSVSkr37CKDgQidtVZiEcgQhHBaxqgK9d+PaNYN+DKhU1m+Kj8I/H4+6NtzpDLXSnk7Kic0DB0aD+54csJ8xcqGMr3Tc1MGDvZZejEU1pjHBjyETR6iOPAg1F14/pzyGZqaZrDqV/h+ZhSuoJn5m+ejrUBHzONaZ6mKtp11dkd5+dHYN748tLjTyIQ8iqecW02PXRB+sRuqCo2UUSjzS2kFYCPQbuvoCNFu66hegHbZkE8CvEcgj63F37cf4UESnn9ItJCHbCX5y90QFzGHxeY2CRgtqebax283G1L0A974FlKTFZdbRf8k9FixwcEU4XMqnQ1iiI9LcCCxoqble97aKN5B2rBo0LV3oS+bk+3hAD8qtPu6ZF8hH/vT9+fjzsfZeHg5OO8P3s3edzvn4+HwYsYI2fqxOIBxuZF+1ORvQ7QAFWWgz058XuAl3/8vEHoxPt+FgFP4N+9EP4Lnfw2WjzN3cr2QPlOSqZKsIqNWXj2oyfG59ir/KlvlnVCp8ukivvNMvw6QBKkJSo7EcT2Rl2PsLrKPLbj6YBjlW0Ue0mTCJ14nuOT5XTmVsvm6J3hdLJ+USxebl0pK65O92KILOMuKv84UaOpRWKY5PYHGv3xcPc6ZKJoLSL1s6vwnuaYAByj7x7dv6r8qJCH7g6RmDDFOvXTliy0yBs7YiFQrbfdsym2hnJMSy4aKEFbYtWHcmVUQMySlAgReACAng84VWQB4CLIN0O6alxeTyeQ7Gc/EZo9LWqzR+KKQDdhwNwAGSW9F2EzPgqbIxxGybCzlOP9uRV0FGyStlo3wK7n5ycKs3NL7C0/zQyBpe/Hadtm9ic5bKna7JtqpOF+OhsMPJbzsRCdj1OOU96jhCPzsdbTO1Gb1d1Xc7G0YH9friVQkv0yTMsGqft59O529vez1uuNnvS7Cr7cv2ECC7ntfJJd49xVo7pKiN0aa1dNmrf6YO9DHsI1fGak3j4/r9fSbni32omeScDjD96Z/Cw6KDGMvtNfriL1nQN53xlfdyZQlRWH3gld7chafDQdX3U/q2viNiC1aLB8iVxcTobx7iRhM2LsftjN7ieJ6kKWMrh17ru7Z7c7G3bNu/wp9kjclqO9WK5PgVX1CtGyZQFvx32dqlCl6hDUF+tf4S3D4a2oxKhZXJTwMfJTq8vjlA77GMbvoDDrvumMDH6VomFozROxZKiGgWoEIe++Z8jhWJI7EobIyKbNvSFA6pnMKnYE/S9+nYe3Lfsure2au1EuINAHq+d3dsXoREidxlATP2fP8dALnBZ5NdnPHY6xMq68RI6DISjT3fKyfXTmSBLuFwGyrHX7yEA0wCL59glmRv5rCMFdqOIf65e+WJe/I8DEDvtbi0rsUhVZT1wq6z9UvQJqQaQo4Un0gBkrb3qPnOYuualfdN12G+LRUKEXgtL7LTaEJEVODCgXL7ZOUdxCinUhLUwDo+PSapuco6F4nTb0G/nVyrDeqW0juJ1qWPNOy9dSLpgWWla6sJqeS2uGc4VhoK1cZIlfpREtf+Mh9agX7KEbZ3mbrVZ/sCF1uV/412xVNyuW25If8taJMXYYcSfOJP0vBHnQuDINTdttLAvAWz8d5te2iphlkZTcbAE8pasTYOUF/zsC8vGtgLmcfuWH3XH3nDCy3bIzC5L5ZarAZUpF4zxhTlB85ptiXZPbfPP40F0j+puTHTE+eom0symn3wCexdnGbrHIlVXqkpSIT/gcObwvWSe45VWXHZuUf26zAUWL2qdHczsuNLGc13cI5BoWnKG3PHH8VcOA8yd11qNzVbFd21Y1zl2RvxbfmNki+a/S+NazJTLDZ+sBc0KlvusECXVvB4PGMJjOmZX+bIFooa++K7xIOZHr/7ZzHLm/E5ExWZfxDi9wZ1jPAWXlfCef7sy1V0zwbUsHRv7/4H7lWkXNiOQAA' | base64 -d | gzip -d | patch -p1 --fuzz=0
+          sha256sum -c <<'HASHES_V71'
+          fecbcce592bb81b7fdced4b4e7149d09fbeabe00af94e4dd0b3c09147cc24f7f  contracts/fuses/fxmint/FXMintLTVManager.sol
+          9baab3973d6841962b26195fcc34fa4616e701f1e04819184f75db5507b6244e  contracts/fuses/fxmint/FXMintActionFuse.sol
+          a7c8136a3d565f34b7b9e544602d632c487e578b436f539334ae9e35e5cc2a22  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          bdad9fdcb0455f637b0bf5a9d6dc829b4db79823f19b8af3cc13c1bc2096caef  contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol
+          ba248891f91f4511fafa57319aa573e96ac7cda1d9f927b95e54f80e38423a9b  contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol
+          HASHES_V71
+          printf '%s' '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' | base64 -d | gzip -d | patch -p1 --fuzz=0
           forge --version
           cat foundry.toml
-          forge build --sizes "$TARGET" "$DIR/FXMintCollateralFuse.sol" "$DIR/FXMintBalanceFuse.sol"
-          for TARGET_NAME in "$TARGET:FXMintLTVManager" "$DIR/FXMintCollateralFuse.sol:FXMintCollateralFuse" "$DIR/FXMintBalanceFuse.sol:FXMintBalanceFuse"; do
-            echo "$TARGET_NAME"
-            forge inspect "$TARGET_NAME" deployedBytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("RUNTIME_BYTES="+str(len(bytes.fromhex(h))))'
-            forge inspect "$TARGET_NAME" bytecode | python3 -c 'import sys; h=sys.stdin.read().strip().removeprefix("0x"); print("CREATION_BYTES="+str(len(bytes.fromhex(h))))'
-          done
+          forge build --sizes
+          python3 - <<'PY'
+          import pathlib,json
+          for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum","cyWBTCHarvestFuse","cyWBTCMigrateFuse","cyWBTCPublicActionFuse"):
+              matches=list(pathlib.Path("out").rglob(name+".json"))
+              assert len(matches)==1,(name,matches)
+              a=json.loads(matches[0].read_text())
+              print(name, "RUNTIME_BYTES="+str(len(bytes.fromhex(a["deployedBytecode"]["object"].removeprefix("0x")))), "CREATION_BYTES="+str(len(bytes.fromhex(a["bytecode"]["object"].removeprefix("0x")))))
+          PY
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv57-recovered-source-and-compiler-artifacts
-          path: |
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintLTVManager_v24.sol/FXMintLTVManager.json
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintCollateralFuse.sol/FXMintCollateralFuse.json
-            ${{ runner.temp }}/cywbtc-ethereum/out/FXMintBalanceFuse.sol/FXMintBalanceFuse.json
-            ${{ runner.temp }}/cywbtc-ethereum/contracts/fuses/fxmint/FXMintLTVManager_v24.sol
+          name: cyBTCv72-candidate-compiler-artifacts
+          path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
+          retention-days: 90
+      - name: Compare optimizer inlining (measurement only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cywbtc-ethereum"
+          cp foundry.toml foundry-original.toml
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("foundry.toml")
+          p.write_text(p.read_text()+'\n[profile.default.optimizer_details]\ninliner = false\n[profile.default.optimizer_details.yul_details]\noptimizer_steps = "dhfoDgvulfnTUtnIfxa[r]EscLMVcul[j]Trpeulxa[r]cLgvifCTUca[r]LSsTFOtfDnca[r]IulcscCTUtgvifx[scCTUt]TOntnfDIulgvifjmul[jul]VcTOculjmul:fDnTOcmuO"\n')
+          PY
+          forge build --out out-noinline --sizes
+          python3 - <<'PY'
+          import json,pathlib
+          for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum","cyWBTCHarvestFuse","cyWBTCMigrateFuse","cyWBTCPublicActionFuse"):
+              a=json.loads(next(pathlib.Path("out-noinline").rglob(name+".json")).read_text())
+              print("NOINLINE",name,len(bytes.fromhex(a["deployedBytecode"]["object"].removeprefix("0x"))),len(bytes.fromhex(a["bytecode"]["object"].removeprefix("0x"))))
+          PY
+          mv foundry-original.toml foundry.toml
+      - name: Expanded v68 live mainnet fork qualification
+        if: github.ref_name != 'cywbtc-v70-header-build'
+        shell: bash
+        env:
+          MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/cywbtc-ethereum"
+          cd "$ROOT"
+          mkdir -p test/fork simulation-output
+          python3 - "$RUNNER_TEMP/v19.zip" <<'PY'
+          import zipfile,sys,pathlib
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for n in z.namelist():
+                  if n.startswith("lib/forge-std/") or n.startswith("lib/openzeppelin-contracts/contracts/interfaces/") or n.endswith("/IERC20Metadata.sol"):
+                      z.extract(n)
+          PY
+          cat > test/fork/CyWBTCSafetyFork_v1.t.sol <<'SOLIDITY'
+          // SPDX-License-Identifier: MIT
+          pragma solidity 0.8.30;
+          
+          // All writes in this file occur only on a Foundry Ethereum mainnet fork.
+          // Snapshots and failed-call evidence survive in simulation-output/ as GitHub Actions artifacts.
+          // A PASS for an expected revert means the *tested* guard reverted with no accounting-state change.
+          // This focused suite is a starting slice; it is NOT a claim that all vault ABI selectors are tested.
+          
+          import {Vm} from "forge-std/Vm.sol";
+          import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+          import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+          import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
+          import {FuseAction} from "../../contracts/interfaces/IPlasmaVault.sol";
+          import {FXMintActionFuse} from "../../contracts/fuses/fxmint/FXMintActionFuse.sol";
+          import {cyWBTCHarvestFuse} from "../../contracts/fuses/fxmint/cyWBTCHarvestFuse.sol";
+          import {cyWBTCMigrateFuse} from "../../contracts/fuses/fxmint/cyWBTCMigrateFuse.sol";
+          import {cyWBTCPublicActionFuse} from "../../contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol";
+          import {FXMintBalanceFuse} from "../../contracts/fuses/fxmint/FXMintBalanceFuse.sol";
+          import {FXMintLTVManager, IFXMintManagerVault, IFxSPNavForManager} from "../../contracts/fuses/fxmint/FXMintLTVManager.sol";
+          import {FxSPSupplyFuse} from "../../contracts/fuses/fxsp/FxSPSupplyFuse.sol";
+          import {FxSPCurveBalanceFuse} from "../../contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol";
+          import {ConvexFXGaugeSupplyFuse} from "../../contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol";
+          import {ConvexFXGaugeBalanceFuse} from "../../contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol";
+          import {FXNPriceFeedEthereum} from "../../contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol";
+          import {TransientStorageLib} from "../../contracts/transient_storage/TransientStorageLib.sol";
+          
+          interface IFxMintPositionFork {
+              function getPosition(uint256) external view returns (uint256, uint256);
+              function priceOracle() external view returns (address);
+          }
+          interface IFxMintPriceFork {
+              function getExchangePrice() external view returns (uint256);
+          }
+          interface IWithdrawalRequestFork {
+              function requestShares(uint256) external;
+              function requestInfo(address) external view returns (uint256, uint256, bool, uint256);
+              function getSharesToRelease() external view returns (uint256);
+          }
+          
+          
+          interface ICurveYieldRouterFork {
+              struct Oracle {
+                  address oracleAddress;
+                  bytes4 readFunctionID;
+                  bytes requiredInputs;
+                  bool invert;
+                  uint8 rateDecimals;
+              }
+              struct Hop {
+                  uint16 poolType;
+                  address tokenOut;
+                  address swapContract;
+                  bytes32 poolId;
+                  bytes poolData;
+                  Oracle oracle;
+              }
+              function setRoute(address tokenIn, address tokenOut, Hop[] calldata pathway) external;
+              function routeLength(address tokenIn, address tokenOut) external view returns (uint256);
+          }
+          
+          // Test-only transient-storage harness; no production source or configuration change.
+          contract QualificationTransientHarness {
+              uint256 public immutable MARKET_ID;
+              constructor(uint256 market) { MARKET_ID=market; }
+              function exercise(address fuse,bytes4 selector,bytes32[] calldata inputs,bytes32[] calldata expected) external {
+                  TransientStorageLib.setInputs(fuse,inputs);
+                  (bool ok,bytes memory result)=fuse.delegatecall(abi.encodeWithSelector(selector));
+                  if(!ok) assembly ("memory-safe") { revert(add(result,32),mload(result)) }
+                  bytes32[] memory actual=TransientStorageLib.getOutputs(fuse);
+                  require(actual.length==expected.length,"Transient output length");
+                  for(uint256 i;i<actual.length;i++) require(actual[i]==expected[i],"Transient output value");
+                  TransientStorageLib.clearInputs(fuse);
+                  TransientStorageLib.clearOutputs(fuse);
+              }
+          }
+          contract CyWBTCSafetyForkV1 {
+              using Math for uint256;
+              Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+          
+              address private constant VAULT = address(bytes20(hex"45849ce33dd49db664d37af44d0e0aa3d3dd61de"));
+              address private constant OWNER = address(bytes20(hex"47623c62f281807d615eeb4a2ceee9d97f9d3c49"));
+              address private constant ACCESS = address(bytes20(hex"63de0303fddf536c775c1006b8c8395333658b3f"));
+              address private constant PRICE_MANAGER = address(bytes20(hex"f6b4484a3e1d727059a930ed9972e125bf8d6901"));
+              address private constant WITHDRAW_MANAGER = address(bytes20(hex"bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8"));
+              address private constant FEE_MANAGER = address(bytes20(hex"3be66678baac9ec9f2514a2e31b18a186173c15c"));
+          
+              address private constant WBTC = address(bytes20(hex"2260fac5e5542a773aa44fbcfedf7c193bc2c599"));
+              address private constant FXUSD = address(bytes20(hex"085780639cc2cacd35e474e71f4d000e2405d8f6"));
+              address private constant FXN = address(bytes20(hex"365accfca291e7d3914637abf1f7635db165bb09"));
+              address private constant FXSP = address(bytes20(hex"65c9a641afceb9c0e6034e558a319488fa0fa3be"));
+              address private constant USDC = address(bytes20(hex"a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
+              address private constant FXMINT_POOL = address(bytes20(hex"ab709e26fa6b0a30c119d8c55b887ded24952473"));
+              address private constant POOL_MANAGER = address(bytes20(hex"250893ca4ba5d05626c785e8da758026928fcd24"));
+              address private constant BOOSTER = address(bytes20(hex"affe966b27ba3e4ebb8a0ec124c7b7019cc762f8"));
+              address private constant REGISTRY = address(bytes20(hex"db95d646012bb87ac2e6cd63eab2c42323c1f5af"));
+              address private constant GAUGE = address(bytes20(hex"215d87bd3c7482e2348338815e059de07daf798a"));
+              address private constant OMNI = address(bytes20(hex"a4a533025fef8d3446e7cb8a434824e1ee865b00"));
+              address private constant OMNI_FUSE = address(bytes20(hex"a301d6f34f2c8399e8564681cf675999cc1f1584"));
+              address private constant ERC20_BALANCE_FUSE = address(bytes20(hex"6cebf3e3392d0860ed174402884b941dcbb30654"));
+              address private constant ZERO_BALANCE_FUSE = address(bytes20(hex"e9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf"));
+              address private constant USD_FEED = address(bytes20(hex"02b2f2809ce74563cb4b2eca1adafb188e4ed8d7"));
+              address private constant WBTC_FUNDING_HOLDER = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
+              address private constant CURVE_USDC_FXUSD = address(bytes20(hex"5018be882dcce5e3f2f3b0913ae2096b9b3fb61f"));
+              address private constant UNIV3_USDC_WBTC = address(bytes20(hex"9a772018fbd77fcd2d25657e5c547baff3fd7d16"));
+              address private constant USER = address(0xB001);
+              address private constant USER2 = address(0xB004);
+              address private constant PUBLIC_CALLER = address(0xB002);
+              address private constant UNAUTHORIZED = address(0xB003);
+              uint256 private constant TARGET = 6e17;
+              uint256 private simulatedPriceShiftBeforeFinalizeBps;
+          
+              FXMintBalanceFuse private balanceFuse;
+              FXMintActionFuse private actionFuse;
+              cyWBTCHarvestFuse private harvestFuse;
+              cyWBTCMigrateFuse private migrateFuse;
+              cyWBTCPublicActionFuse private dispatcher;
+              FXMintLTVManager private ltvManager;
+              FxSPSupplyFuse private fxspFuse;
+              FxSPCurveBalanceFuse private fxspBalance;
+              ConvexFXGaugeSupplyFuse private convexFuse;
+              ConvexFXGaugeBalanceFuse private convexBalance;
+              FXNPriceFeedEthereum private fxnFeed;
+          
+              struct FeeRecipientFork { address recipient; uint256 feeValue; }
+          
+              struct State {
+                  uint256 totalAssets;
+                  uint256 totalSupply;
+                  uint256 wbtcIdle;
+                  uint256 fxusdIdle;
+                  uint256 usdcIdle;
+                  uint256 fxnIdle;
+                  uint256 fxspIdle;
+                  uint256 gaugeStakedShares;
+                  uint256 fxspNavWad;
+                  uint256 userShares;
+                  uint256 userWBTC;
+                  uint256 user2Shares;
+                  uint256 user2WBTC;
+                  uint256 positionId;
+                  uint256 rawCollateral;
+                  uint256 rawDebt;
+                  uint256 managerLtv;
+                  uint256 sharesReserved;
+              }
+          
+              error CallOutcomeMismatch(string label, bool expected, bool actual);
+          
+              function setUp() public {
+                  require(block.chainid == 1, "Requires Ethereum mainnet fork");
+                  vm.createDir("simulation-output", true);
+                  require(VAULT.code.length > 0 && FXMINT_POOL.code.length > 0
+                      && WITHDRAW_MANAGER.code.length > 0 && WBTC.code.length > 0, "Real protocol code missing");
+              }
+          
+              function _positionId() private view returns (uint256) {
+                  return abi.decode(IFXMintManagerVault(VAULT).read(address(balanceFuse), abi.encodeCall(FXMintBalanceFuse.positionId, ())).data, (uint256));
+              }
+          
+              function _state() private view returns (State memory s) {
+                  s.totalAssets = IERC4626(VAULT).totalAssets();
+                  s.totalSupply = IERC20(VAULT).totalSupply();
+                  s.wbtcIdle = IERC20(WBTC).balanceOf(VAULT);
+                  s.fxusdIdle = IERC20(FXUSD).balanceOf(VAULT);
+                  s.usdcIdle = IERC20(USDC).balanceOf(VAULT);
+                  s.fxnIdle = IERC20(FXN).balanceOf(VAULT);
+                  s.fxspIdle = IERC20(FXSP).balanceOf(VAULT);
+                  (bool regOk, bytes memory childData) = REGISTRY.staticcall(
+                      abi.encodeWithSignature("vaultMap(uint256,address)", uint256(37), VAULT));
+                  if (regOk && childData.length == 32) {
+                      address child = abi.decode(childData, (address));
+                      if (child != address(0)) s.gaugeStakedShares = IERC20(GAUGE).balanceOf(child);
+                  }
+                  (bool navOk, bytes memory navData) = FXSP.staticcall(abi.encodeWithSignature("nav()"));
+                  if (navOk && navData.length >= 32) s.fxspNavWad = abi.decode(navData, (uint256));
+                  s.userShares = IERC20(VAULT).balanceOf(USER);
+                  s.userWBTC = IERC20(WBTC).balanceOf(USER);
+                  s.user2Shares = IERC20(VAULT).balanceOf(USER2);
+                  s.user2WBTC = IERC20(WBTC).balanceOf(USER2);
+                  s.sharesReserved = IWithdrawalRequestFork(WITHDRAW_MANAGER).getSharesToRelease();
+                  if (address(balanceFuse) != address(0)) {
+                      s.positionId = _positionId();
+                      if (s.positionId != 0) {
+                          (s.rawCollateral, s.rawDebt) = IFxMintPositionFork(FXMINT_POOL).getPosition(s.positionId);
+                          uint256 price = IFxMintPriceFork(IFxMintPositionFork(FXMINT_POOL).priceOracle()).getExchangePrice();
+                          uint256 collateralUsd = Math.mulDiv(s.rawCollateral, price, 1e18);
+                          s.managerLtv = collateralUsd == 0 ? (s.rawDebt > 0 ? type(uint256).max : 0)
+                              : Math.mulDiv(s.rawDebt, 1e18, collateralUsd, Math.Rounding.Up);
+                      }
+                  }
+              }
+          
+              function _snapshot(string memory stage) private {
+                  State memory s = _state();
+                  string memory k = string.concat("cywbtc_", stage);
+                  vm.serializeString(k, "stage", stage);
+                  vm.serializeUint(k, "chainId", block.chainid);
+                  vm.serializeUint(k, "blockNumber", block.number);
+                  vm.serializeUint(k, "timestamp", block.timestamp);
+                  vm.serializeUint(k, "totalAssetsWBTC", s.totalAssets);
+                  vm.serializeUint(k, "totalSupplyShares", s.totalSupply);
+                  vm.serializeUint(k, "vaultIdleWBTC", s.wbtcIdle);
+                  vm.serializeUint(k, "vaultIdleFXUSD", s.fxusdIdle);
+                  vm.serializeUint(k, "vaultIdleUSDC", s.usdcIdle);
+                  vm.serializeUint(k, "vaultIdleFXN", s.fxnIdle);
+                  vm.serializeUint(k, "vaultIdleFXSP", s.fxspIdle);
+                  vm.serializeUint(k, "convexPersonalGaugeFxspShares", s.gaugeStakedShares);
+                  vm.serializeUint(k, "fxspNavWad", s.fxspNavWad);
+                  vm.serializeUint(k, "userShares", s.userShares);
+                  vm.serializeUint(k, "userWBTC", s.userWBTC);
+                  vm.serializeUint(k, "user2Shares", s.user2Shares);
+                  vm.serializeUint(k, "user2WBTC", s.user2WBTC);
+                  vm.serializeUint(k, "fxMintPositionId", s.positionId);
+                  vm.serializeUint(k, "fxMintRawCollateral", s.rawCollateral);
+                  vm.serializeUint(k, "fxMintRawDebt", s.rawDebt);
+                  vm.serializeUint(k, "fxMintLtvWad", s.managerLtv);
+                  vm.serializeUint(k, "releasedSharesReserved", s.sharesReserved);
+                  if (address(ltvManager) != address(0)) vm.serializeUint(k, "targetLtvWad", ltvManager.targetLtvWad());
+                  string memory json = vm.serializeString(k, "forkEvidence", "local Foundry Ethereum fork, no mainnet writes");
+                  vm.writeJson(json, string.concat("simulation-output/state_", stage, ".json"));
+              }
+          
+              function _sameAccounting(State memory a, State memory b) private pure returns (bool) {
+                  return a.totalAssets == b.totalAssets && a.totalSupply == b.totalSupply
+                      && a.wbtcIdle == b.wbtcIdle && a.fxusdIdle == b.fxusdIdle
+                      && a.usdcIdle == b.usdcIdle && a.fxnIdle == b.fxnIdle && a.fxspIdle == b.fxspIdle
+                      && a.gaugeStakedShares == b.gaugeStakedShares
+                      && a.userShares == b.userShares && a.userWBTC == b.userWBTC
+                      && a.user2Shares == b.user2Shares && a.user2WBTC == b.user2WBTC
+                      && a.positionId == b.positionId && a.rawCollateral == b.rawCollateral
+                      && a.rawDebt == b.rawDebt && a.sharesReserved == b.sharesReserved;
+              }
+          
+              struct CallEvidence {
+                  string label;
+                  address sender;
+                  address target;
+                  bytes calldataCopy;
+                  bytes result;
+                  bool success;
+                  bool expected;
+                  bool accountingUnchanged;
+                  uint256 gasMeasured;
+              }
+          
+              function _saveCall(CallEvidence memory c) private {
+                  string memory k = string.concat("call_", c.label);
+                  vm.serializeString(k, "label", c.label);
+                  vm.serializeAddress(k, "from", c.sender);
+                  vm.serializeAddress(k, "to", c.target);
+                  vm.serializeBytes(k, "calldata", c.calldataCopy);
+                  vm.serializeBytes(k, "rawReturnOrRevertData", c.result);
+                  vm.serializeBool(k, "success", c.success);
+                  vm.serializeBool(k, "expectedSuccess", c.expected);
+                  vm.serializeUint(k, "gasMeasuredInsideForge", c.gasMeasured);
+                  vm.serializeUint(k, "blockNumber", block.number);
+                  vm.serializeBool(k, "accountingUnchanged", c.accountingUnchanged);
+                  string memory json = vm.serializeString(k, "executionType", "fork EVM call in Foundry test (not standalone tx hash)");
+                  vm.writeJson(json, string.concat("simulation-output/transaction_", c.label, ".json"));
+              }
+          
+              function _tx(
+                  string memory label, address sender, address target, bytes memory callData, bool shouldSucceed
+              ) private returns (bytes memory returnData) {
+                  _snapshot(string.concat(label, "_before"));
+                  State memory beforeState = _state();
+                  uint256 startGas = gasleft();
+                  vm.prank(sender);
+                  (bool success, bytes memory result) = target.call(callData);
+                  CallEvidence memory rec;
+                  rec.label = label;
+                  rec.sender = sender;
+                  rec.target = target;
+                  rec.calldataCopy = callData;
+                  rec.result = result;
+                  rec.success = success;
+                  rec.expected = shouldSucceed;
+                  rec.gasMeasured = startGas - gasleft();
+                  rec.accountingUnchanged = _sameAccounting(beforeState, _state());
+                  _snapshot(string.concat(label, "_after"));
+                  _saveCall(rec);
+                  if (!success && !rec.accountingUnchanged) revert("Reverting call changed accounting");
+                  if (success != shouldSucceed) revert CallOutcomeMismatch(label, shouldSucceed, success);
+                  return result;
+              }
+          
+              function _deploy() private {
+                  _snapshot("deploy_before");
+                  balanceFuse = new FXMintBalanceFuse(VAULT, FXMINT_POOL, WBTC, FXUSD);
+                  actionFuse = new FXMintActionFuse(FXMINT_POOL, POOL_MANAGER, WBTC, VAULT);
+                  fxspFuse = new FxSPSupplyFuse(16, FXSP, FXUSD);
+                  fxspBalance = new FxSPCurveBalanceFuse(16);
+                  convexFuse = new ConvexFXGaugeSupplyFuse(17, BOOSTER, REGISTRY);
+                  convexBalance = new ConvexFXGaugeBalanceFuse(17, REGISTRY);
+                  fxnFeed = new FXNPriceFeedEthereum();
+                  FXMintLTVManager.Addresses memory a = FXMintLTVManager.Addresses({
+                      vault: VAULT, owner: OWNER, positionRegistry: address(balanceFuse), fxMintPool: FXMINT_POOL,
+                      poolManager: POOL_MANAGER, wbtc: WBTC, fxusd: FXUSD, fxsp: FXSP,
+                      fxMintActionFuse: address(actionFuse),
+                      convexStakeFuse: address(convexFuse), fxspSupplyFuse: address(fxspFuse),
+                      convexGauge: GAUGE, omniSwapFuse: OMNI_FUSE, omniRouter: OMNI,
+                      usdc: USDC, withdrawManager: WITHDRAW_MANAGER
+                  });
+                  ltvManager = new FXMintLTVManager(a, TARGET);
+                  harvestFuse = new cyWBTCHarvestFuse(address(ltvManager), address(convexFuse), OMNI_FUSE, FXN);
+                  migrateFuse = new cyWBTCMigrateFuse(address(ltvManager), address(harvestFuse), address(convexFuse), USDC, OWNER, OMNI_FUSE);
+                  dispatcher = new cyWBTCPublicActionFuse(address(ltvManager), address(harvestFuse));
+                  require(ltvManager.targetLtvWad() == TARGET, "60% LTV constructor failed");
+                  _snapshot("deploy_after");
+              }
+          
+              function _grant(uint64 role, address actor, string memory label) private {
+                  _tx(label, OWNER, ACCESS,
+                      abi.encodeWithSignature("grantRole(uint64,address,uint32)", role, actor, uint32(0)), true);
+              }
+          
+              function _configure() private {
+                  _grant(100, OWNER, "grant_atomist_safe");
+                  // Production currently gates deposit/mint with DEPOSITOR_ROLE=800.
+                  // Grant only the fork test depositor; do not silently open the vault globally.
+                  _grant(800, USER, "grant_depositor_role_to_test_user");
+                  _grant(200, OWNER, "grant_alpha_safe");
+                  _grant(200, address(ltvManager), "grant_alpha_ltv_manager");
+                  _grant(200, address(dispatcher), "grant_alpha_public_dispatcher");
+                  // Only the already-validating scheduled-withdraw manager may refresh
+                  // balances before pricing a real user's authorized withdrawal request.
+                  _grant(1000, address(ltvManager), "grant_nav_refresh_ltv_manager");
+                  _grant(300, OWNER, "grant_fuse_manager_safe");
+                  _grant(900, OWNER, "grant_instant_config_safe");
+                  _grant(901, OWNER, "grant_request_fee_safe");
+                  _grant(902, OWNER, "grant_withdraw_fee_safe");
+                  _grant(1200, OWNER, "grant_oracle_config_safe");
+          
+                  address[] memory assets = new address[](2);
+                  address[] memory feeds = new address[](2);
+                  assets[0] = FXUSD; assets[1] = FXN;
+                  feeds[0] = USD_FEED; feeds[1] = address(fxnFeed);
+                  _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
+                      abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
+          
+                  address[] memory fuses = new address[](8);
+                  fuses[0] = address(balanceFuse);
+                  fuses[1] = address(actionFuse);
+                  fuses[2] = address(harvestFuse);
+                  fuses[3] = address(fxspFuse);
+                  fuses[4] = address(convexFuse);
+                  fuses[5] = address(ltvManager);
+                  fuses[6] = OMNI_FUSE;
+                  fuses[7] = address(migrateFuse);
+                  _tx("register_action_fuses", OWNER, VAULT,
+                      abi.encodeWithSignature("addFuses(address[])", fuses), true);
+          
+                  _tx("balance_fxmint", OWNER, VAULT,
+                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 49, address(balanceFuse)), true);
+                  _tx("balance_convex", OWNER, VAULT,
+                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 17, address(convexBalance)), true);
+                  _tx("balance_fxsp", OWNER, VAULT,
+                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 16, address(fxspBalance)), true);
+                  _tx("balance_erc20", OWNER, VAULT,
+                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 7, ERC20_BALANCE_FUSE), true);
+                  _tx("balance_swap", OWNER, VAULT,
+                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 12, ZERO_BALANCE_FUSE), true);
+          
+                  bytes32[] memory g = new bytes32[](1);
+                  g[0] = bytes32(uint256(uint160(GAUGE)));
+                  _tx("substrates_convex", OWNER, VAULT,
+                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 17, g), true);
+                  bytes32[] memory p = new bytes32[](1);
+                  p[0] = bytes32(uint256(uint160(FXSP)));
+                  _tx("substrates_fxsp", OWNER, VAULT,
+                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 16, p), true);
+                  bytes32[] memory ts = new bytes32[](3);
+                  ts[0] = bytes32(uint256(uint160(FXUSD)));
+                  ts[1] = bytes32(uint256(uint160(USDC)));
+                  ts[2] = bytes32(uint256(uint160(FXN)));
+                  _tx("substrates_idle_erc20", OWNER, VAULT,
+                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 7, ts), true);
+          
+                  uint256[] memory ids = new uint256[](5);
+                  ids[0] = 49; ids[1] = 17; ids[2] = 16; ids[3] = 12; ids[4] = 7;
+                  uint256[][] memory deps = new uint256[][](5);
+                  deps[0] = new uint256[](1); deps[0][0] = 7;
+                  deps[1] = new uint256[](2); deps[1][0] = 16; deps[1][1] = 7;
+                  deps[2] = new uint256[](1); deps[2][0] = 7;
+                  deps[3] = new uint256[](1); deps[3][0] = 7;
+                  deps[4] = new uint256[](0);
+                  _tx("configure_dependency_graph", OWNER, VAULT,
+                      abi.encodeWithSignature("updateDependencyBalanceGraphs(uint256[],uint256[][])", ids, deps), true);
+          
+                  structDummy(); // no-op, keep all configuration in this test, not production changes
+                  InstantFuse[] memory q = new InstantFuse[](1);
+                  q[0].fuse = address(ltvManager);
+                  q[0].params = new bytes32[](1);
+                  q[0].params[0] = bytes32(0);
+                  _tx("configure_only_ltv_instant_withdraw", OWNER, VAULT,
+                      abi.encodeWithSignature("configureInstantWithdrawalFuses((address,bytes32[])[])", q), true);
+              }
+          
+              struct InstantFuse { address fuse; bytes32[] params; }
+              function structDummy() private pure {}
+          
+              /// @dev Only the existing required redemption route is installed. No swap benchmarking.
+              function _configureScheduledRedeemSwap() private {
+                  _configureSwapSubstrates(0);
+                  _configureSwapRoutes();
+              }
+              function _configureSwapSubstrates(uint256 toleranceWad) private {
+                  bytes32[] memory x = new bytes32[](toleranceWad == 0 ? 9 : 10);
+                  x[0] = bytes32((uint256(1) << 248) | uint256(uint160(FXUSD)));
+                  x[1] = bytes32((uint256(1) << 248) | uint256(uint160(USDC)));
+                  x[2] = bytes32((uint256(1) << 248) | uint256(uint160(FXN)));
+                  x[3] = bytes32((uint256(1) << 248) | uint256(uint160(WBTC)));
+                  x[4] = bytes32((uint256(2) << 248) | uint256(uint160(USDC)));
+                  x[5] = bytes32((uint256(2) << 248) | uint256(uint160(OMNI)));
+                  x[6] = bytes32((uint256(2) << 248) | uint256(uint160(WBTC)));
+                  x[7] = bytes32((uint256(2) << 248) | uint256(uint160(FXUSD)));
+                  x[8] = bytes32((uint256(2) << 248) | uint256(uint160(FXN)));
+                  if (toleranceWad != 0) x[9] = bytes32((uint256(3) << 248) | toleranceWad);
+                  _tx("substrates_existing_universal_swapper", OWNER, VAULT,
+                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 12, x), true);
+              }
+              function _configureSwapRoutes() private {
+                  ICurveYieldRouterFork.Hop[] memory route = new ICurveYieldRouterFork.Hop[](1);
+                  route[0] = ICurveYieldRouterFork.Hop({
+                      poolType: 7,
+                      tokenOut: FXUSD,
+                      swapContract: CURVE_USDC_FXUSD,
+                      poolId: bytes32(0),
+                      poolData: abi.encode(uint8(0), uint8(1)),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: CURVE_USDC_FXUSD,
+                          readFunctionID: bytes4(keccak256("price_oracle(uint256)")),
+                          requiredInputs: abi.encode(uint256(0)),
+                          invert: true,
+                          rateDecimals: 18
+                      })
+                  });
+                  _tx("configure_existing_usdc_fxusd_curve_route", OWNER, OMNI,
+                      abi.encodeCall(ICurveYieldRouterFork.setRoute, (USDC, FXUSD, route)), true);
+                  require(ICurveYieldRouterFork(OMNI).routeLength(USDC, FXUSD) == 1, "Scheduled route not installed on fork");
+                  // The same exact user-approved WBTC -> USDC 0.05% V3 -> fxUSD Curve
+                  // route is needed only if native scheduled debt repayment is short.
+                  ICurveYieldRouterFork.Hop[] memory collateralRecovery = new ICurveYieldRouterFork.Hop[](2);
+                  collateralRecovery[0] = ICurveYieldRouterFork.Hop({
+                      poolType: 2,
+                      tokenOut: USDC,
+                      swapContract: UNIV3_USDC_WBTC,
+                      poolId: bytes32(0),
+                      poolData: new bytes(0),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: address(0),
+                          readFunctionID: bytes4(0),
+                          requiredInputs: new bytes(0),
+                          invert: false,
+                          rateDecimals: 0
+                      })
+                  });
+                  collateralRecovery[1] = route[0];
+                  _tx("configure_existing_wbtc_usdc_fxusd_repayment_route", OWNER, OMNI,
+                      abi.encodeCall(ICurveYieldRouterFork.setRoute, (WBTC, FXUSD, collateralRecovery)), true);
+                  require(ICurveYieldRouterFork(OMNI).routeLength(WBTC, FXUSD) == 2, "Recovery route not installed on fork");
+          
+                  // Entire vault exit must settle *all* remaining idle fxUSD into WBTC
+                  // after the atomic fxMINT debt+collateral close. The same approved
+                  // direct two-hop route is used; never introduce an extra WETH hop.
+                  ICurveYieldRouterFork.Hop[] memory fullExit = new ICurveYieldRouterFork.Hop[](2);
+                  fullExit[0] = ICurveYieldRouterFork.Hop({
+                      poolType: 7, tokenOut: USDC, swapContract: CURVE_USDC_FXUSD,
+                      poolId: bytes32(0), poolData: abi.encode(uint8(1), uint8(0)),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: CURVE_USDC_FXUSD,
+                          readFunctionID: bytes4(keccak256("price_oracle(uint256)")),
+                          requiredInputs: abi.encode(uint256(0)), invert: false, rateDecimals: 18
+                      })
+                  });
+                  fullExit[1] = ICurveYieldRouterFork.Hop({
+                      poolType: 2, tokenOut: WBTC, swapContract: UNIV3_USDC_WBTC,
+                      poolId: bytes32(0), poolData: new bytes(0),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: address(0), readFunctionID: bytes4(0),
+                          requiredInputs: new bytes(0), invert: false, rateDecimals: 0
+                      })
+                  });
+                  _tx("configure_existing_fxusd_usdc_wbtc_final_settlement_route", OWNER, OMNI,
+                      abi.encodeCall(ICurveYieldRouterFork.setRoute, (FXUSD, WBTC, fullExit)), true);
+                  require(ICurveYieldRouterFork(OMNI).routeLength(FXUSD, WBTC) == 2, "Final settlement route not installed");
+                  _configureHarvestRoute();
+              }
+          
+              function _hasPending() private view returns (bool) {
+                  (address user,,,,,,,) = ltvManager.pendingRequest();
+                  return user != address(0);
+              }
+              function _pendingUnlock() private view returns (uint256 unlockAt) {
+                  (bool ok, bytes memory result) = address(ltvManager).staticcall(abi.encodeWithSignature("pendingRequest()"));
+                  require(ok && result.length >= 224, "No manager pending request");
+                  (, , , , , , unlockAt) = abi.decode(
+                      result, (address, uint256, uint256, uint256, uint256, uint256, uint256)
+                  );
+              }
+          
+              function _pendingStage() private view returns (uint8 stage) {
+                  (bool ok, bytes memory result) = address(ltvManager).staticcall(
+                      abi.encodeWithSignature("pendingRequest()"));
+                  require(ok && result.length >= 256, "Pending stage unavailable");
+                  (, , , , , , , stage) = abi.decode(
+                      result, (address, uint256, uint256, uint256, uint256, uint256, uint256, uint8)
+                  );
+              }
+          
+              function _fullScheduledExit() private {
+                  uint256 allUserShares = IERC20(VAULT).balanceOf(USER);
+                  require(allUserShares > 0, "No user shares before full exit");
+                  _tx("user_requests_100_percent_of_shares", USER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("requestShares(uint256)", allUserShares), true);
+                  (uint256 requested, uint256 endWindow, bool canWithdraw, uint256 windowSec) =
+                      IWithdrawalRequestFork(WITHDRAW_MANAGER).requestInfo(USER);
+                  require(requested > 0 && endWindow >= block.timestamp + 3600 && windowSec >= 3600, "Bad native IPOR request");
+                  require(!canWithdraw, "Unreleased user request unexpectedly withdrawable");
+                  _tx("user_authorizes_manager_share_burn", USER, VAULT,
+                      abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), requested), true);
+                  _tx("public_caller_starts_native_scheduled_exit", PUBLIC_CALLER, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                  uint256 unlockAt = _pendingUnlock();
+                  require(unlockAt >= block.timestamp + 3600, "No cooldown initiated");
+                  _tx("public_caller_cannot_finalize_before_unlock", PUBLIC_CALLER, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), false);
+                  _snapshot("user_scheduled_cooldown_pending");
+                  vm.warp(unlockAt + 2);
+                  vm.roll(block.number + 20);
+                  if (simulatedPriceShiftBeforeFinalizeBps != 0) {
+                      _shockWBTC(simulatedPriceShiftBeforeFinalizeBps);
+                  }
+                  _snapshot("user_scheduled_after_cooldown");
+                  if (simulatedPriceShiftBeforeFinalizeBps != 0) {
+                      _driveShockedRequestWithSafeRecovery();
+                      return;
+                  }
+                  // f(x) PoolConfiguration permits at most one operate per transaction.
+                  // A prior partial exit can leave a tiny management-fee share supply,
+                  // changing the final request from a totalSupply equality into a
+                  // staged repay/collateral release sequence. Keep advancing the actual
+                  // on-chain pending stage until it clears; never mistake a successful
+                  // intermediate call for a completed user redemption.
+                  for (uint256 i; i < 8 && _hasPending(); ++i) {
+                      uint8 stage = _pendingStage();
+                      require(stage <= 3, "Invalid pending stage during final exit");
+                      _tx(string.concat("public_advances_full_exit_stage_", vm.toString(i)),
+                          i % 2 == 0 ? UNAUTHORIZED : PUBLIC_CALLER, address(dispatcher),
+                          abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                      _snapshot(string.concat("full_exit_after_stage_", vm.toString(stage)));
+                  }
+                  require(!_hasPending(), "Final user request not fully settled");
+                  _snapshot("user_full_exit_final");
+                  require(IERC20(VAULT).balanceOf(USER) == 0, "User did not redeem all shares");
+                  require(IERC20(WBTC).balanceOf(USER) > 0, "User got no WBTC on full withdrawal");
+                  State memory post = _state();
+                  require(post.rawDebt == 0, "Debt left after 100% user exit");
+                  require(!_hasPending(), "Manager pending request not cleared");
+              }
+          
+              function _fundAndDeposit(uint256 amount) private {
+                  require(IERC20(WBTC).balanceOf(WBTC_FUNDING_HOLDER) >= amount,
+                      "Fork source lacks real WBTC liquidity");
+                  _tx("fund_user_real_wbtc", WBTC_FUNDING_HOLDER, WBTC,
+                      abi.encodeWithSignature("transfer(address,uint256)", USER, amount), true);
+                  _tx("user_approve_wbtc", USER, WBTC,
+                      abi.encodeWithSignature("approve(address,uint256)", VAULT, amount), true);
+                  bytes memory result = _tx("user_deposit_wbtc", USER, VAULT,
+                      abi.encodeWithSignature("deposit(uint256,address)", amount, USER), true);
+                  require(abi.decode(result, (uint256)) > 0, "User obtained no shares");
+                  require(IERC20(VAULT).balanceOf(USER) > 0, "User balance not credited");
+              }
+          
+              function _openNft() private {
+                  _vaultManagerAction("owner_open_nft", abi.encodeCall(FXMintLTVManager.allocateAfterDeposit,(0)));
+                  require(_positionId() > 0, "NFT ID not registered");
+                  (uint256 collateral, uint256 debt) = IFxMintPositionFork(FXMINT_POOL).getPosition(_positionId());
+                  require(collateral > 0 && debt > 0, "fxMINT missing position");
+              }
+          
+              function _up() private {
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(ltvManager),
+                      abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
+                  _tx("owner_borrow_to_60_percent_and_stake", OWNER, VAULT,
+                      abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+                  State memory s = _state();
+                  require(s.managerLtv <= TARGET, "Vault operation exceeded target 60% LTV");
+                  require(s.rawDebt != 0, "No borrowed debt recorded");
+              }
+          
+              function test_00_permission_guards_with_persistent_snapshots() public {
+                  _deploy();
+                  address[] memory noFuses = new address[](0);
+                  _tx("reject_user_add_fuses", UNAUTHORIZED, VAULT,
+                      abi.encodeWithSignature("addFuses(address[])", noFuses), false);
+                  _tx("reject_user_release_funds", UNAUTHORIZED, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("releaseFunds(uint256,uint256)", block.timestamp, uint256(1)), false);
+                  _tx("reject_direct_execute_internal", UNAUTHORIZED, VAULT,
+                      abi.encodeWithSignature("executeInternal((address,bytes)[])", new FuseAction[](0)), false);
+                  _tx("reject_nonowner_set_ltv", UNAUTHORIZED, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", uint256(5e17)), false);
+                  _tx("reject_zero_ltv", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", uint256(0)), false);
+                  _tx("reject_overprotocol_ltv", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", uint256(99e16)), false);
+                  _tx("reject_invalid_slippage", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setWithdrawSlippageBps(uint256)", uint256(56)), false);
+                  _tx("reject_direct_instant_withdraw", UNAUTHORIZED, address(ltvManager),
+                      abi.encodeWithSignature("instantWithdraw(bytes32[])", new bytes32[](1)), false);
+                  _tx("reject_initialize_without_request", PUBLIC_CALLER, address(ltvManager),
+                      abi.encodeWithSignature("initializeFulfillWithdrawRequest(address)", USER), false);
+                  _tx("reject_finalize_without_request", PUBLIC_CALLER, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), false);
+                  require(ltvManager.targetLtvWad() == TARGET, "Owner and guard tests corrupted target");
+              }
+          
+              function test_01_config_user_deposit_nft_and_leverage() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000); // 0.1 real WBTC from existing fork-state liquidity
+                  _openNft();
+                  _up();
+                  _snapshot("leverage_final_state");
+              }
+              function test_02_user_request_public_two_button_full_scheduled_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  _fullScheduledExit();
+              }
+          
+              function test_03_direct_alpha_borrow_must_not_bypass_target_ltv() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  uint256 beforeLtv = _state().managerLtv;
+                  require(beforeLtv <= TARGET, "Initial over-target position");
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(actionFuse),
+                      abi.encodeWithSignature("borrowDebt(uint256,uint256,uint256)", _positionId(), uint256(100e18), uint256(0)));
+                  _tx("reject_alpha_direct_borrow_above_target", OWNER, VAULT,
+                      abi.encodeWithSignature("execute((address,bytes)[])", actions), false);
+                  require(_state().managerLtv == beforeLtv, "Direct borrow bypassed target");
+                  _snapshot("over_target_borrow_rejected");
+              }
+          
+              function test_04_direct_alpha_collateral_exit_must_not_bypass_ltv() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  uint256 beforeLtv = _state().managerLtv;
+                  require(beforeLtv <= TARGET, "Initial over-target position");
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(actionFuse),
+                      abi.encodeWithSignature("exit(uint256,uint256,uint256)",
+                          _positionId(), uint256(1_000_000), uint256(0)));
+                  _tx("reject_alpha_direct_collateral_exit_above_target", OWNER, VAULT,
+                      abi.encodeWithSignature("execute((address,bytes)[])", actions), false);
+                  require(_state().managerLtv == beforeLtv, "Direct collateral exit bypassed target");
+                  _snapshot("over_target_collateral_exit_rejected");
+              }
+          
+              /// @notice An ordinary user must never force immediate debt repayment or
+              /// protocol fxSP redemption by requesting all shares instantly.
+              function test_05_user_cannot_force_instant_debt_repayment_or_exit_tax() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory beforeState = _state();
+                  require(beforeState.rawDebt > 0, "Precondition missing live f(x) debt");
+                  _tx("user_instant_100pct_exit_rejected_without_debt_repay", USER, VAULT,
+                      abi.encodeWithSignature("redeem(uint256,address,address)", beforeState.userShares, USER, USER), false);
+                  State memory afterState = _state();
+                  require(_sameAccounting(beforeState, afterState), "Instant rejection changed position");
+                  require(afterState.rawDebt == beforeState.rawDebt, "Instant path repaid debt");
+                  require(afterState.gaugeStakedShares == beforeState.gaugeStakedShares,
+                      "Instant path caused forced Convex unstake / fxSP tax");
+                  _snapshot("instant_exit_blocked_without_tax");
+              }
+          
+              function _mockWBTCExchangePrice(uint256 numerator, uint256 denominator) private returns (uint256) {
+                  require(numerator > 0 && denominator > 0, "Bad price shock");
+                  address oracle = IFxMintPositionFork(FXMINT_POOL).priceOracle();
+                  uint256 original = IFxMintPriceFork(oracle).getExchangePrice();
+                  uint256 shifted = Math.mulDiv(original, numerator, denominator);
+                  // Change the *real f(x) exchange price call* on the local fork only.
+                  // This models repricing of collateral; it does not modify real mainnet.
+                  vm.mockCall(oracle, abi.encodeWithSignature("getExchangePrice()"), abi.encode(shifted));
+                  return shifted;
+              }
+          
+              /// @notice At an appreciated WBTC price, a safe instant release must be
+              /// possible without changing debt, un-staking fxSP or incurring repayment.
+              function test_06_instant_withdraw_after_wbtc_appreciation_keeps_debt_exact() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  _mockWBTCExchangePrice(130, 100);
+                  State memory beforeState = _state();
+                  require(beforeState.managerLtv < TARGET, "Positive price shock did not improve LTV");
+                  // 0.002 WBTC from 0.1 WBTC collateral is small enough to remain below 60%.
+                  _tx("user_instant_release_after_30pct_wbtc_appreciation", USER, VAULT,
+                      abi.encodeWithSignature("withdraw(uint256,address,address)", uint256(200_000), USER, USER), true);
+                  State memory afterState = _state();
+                  require(afterState.rawDebt == beforeState.rawDebt, "Instant withdrawal repaid debt");
+                  require(afterState.gaugeStakedShares == beforeState.gaugeStakedShares,
+                      "Instant withdrawal unstaked yield / caused a tax");
+                  require(afterState.fxspIdle == beforeState.fxspIdle, "Instant withdrawal used fxSP");
+                  require(afterState.userWBTC > beforeState.userWBTC, "No WBTC reached user");
+                  require(afterState.managerLtv <= TARGET, "Instant release violated target LTV");
+                  _snapshot("positive_shock_instant_safe_no_repay");
+              }
+          
+              /// @notice External price decline may put an existing position over target,
+              /// but vault actions may not further increase debt or allow a forced instant
+              /// repayment or collateral withdrawal at that shocked price.
+              function test_07_price_crashes_block_instant_exit_and_extra_leverage() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  uint256 originalDebt = _state().rawDebt;
+                  require(originalDebt > 0, "No debt to challenge against price crashes");
+                  address oracle = IFxMintPositionFork(FXMINT_POOL).priceOracle();
+                  uint256 initialPrice = IFxMintPriceFork(oracle).getExchangePrice();
+                  uint256[4] memory shockBps = [uint256(9_400), 9_000, 8_000, 7_000];
+                  for (uint256 i; i < shockBps.length; i++) {
+                      vm.mockCall(oracle, abi.encodeWithSignature("getExchangePrice()"),
+                          abi.encode(Math.mulDiv(initialPrice, shockBps[i], 10_000)));
+                      State memory beforeState = _state();
+                      require(beforeState.managerLtv > TARGET, "Price drop did not exceed the initial 60% LTV");
+                      string memory label = string.concat("crash_", vm.toString(shockBps[i]));
+                      _tx(string.concat(label, "_instant_exit_rejected"), USER, VAULT,
+                          abi.encodeWithSignature("withdraw(uint256,address,address)", uint256(50_000), USER, USER), false);
+                      // Rebalance-up must not initiate new debt when already above target.
+                      FuseAction[] memory actions = new FuseAction[](1);
+                      actions[0] = FuseAction(address(ltvManager),
+                          abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
+                      _tx(string.concat(label, "_rebalance_up_cannot_add_debt"), OWNER, VAULT,
+                          abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+                      State memory afterState = _state();
+                      require(afterState.rawDebt == originalDebt, "Rebalance added debt during collateral crash");
+                      require(afterState.userShares == beforeState.userShares, "Price-shock action burned shares");
+                      require(afterState.gaugeStakedShares == beforeState.gaugeStakedShares,
+                          "Price-shock action caused forced taxed unstake");
+                      _snapshot(string.concat(label, "_verified"));
+                  }
+              }
+          
+              /// @notice Full withdrawal must remain possible even after repeated owner
+              /// adjustments and no-op operational cycles, not only after fresh leverage.
+              function test_08_full_scheduled_exit_after_owner_and_vault_operations() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  _tx("owner_changes_slippage_to_55bps", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setWithdrawSlippageBps(uint256)", uint256(55)), true);
+                  _tx("owner_restores_slippage_to_20bps", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setWithdrawSlippageBps(uint256)", uint256(20)), true);
+                  _tx("owner_sets_target_65pct_then_restores_60pct", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", uint256(65e16)), true);
+                  _tx("owner_restores_60pct_target", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", TARGET), true);
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(ltvManager),
+                      abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
+                  _tx("owner_rebalance_up_after_previous_complete_cycle", OWNER, VAULT,
+                      abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+                  actions[0] = FuseAction(address(harvestFuse), abi.encodeCall(cyWBTCHarvestFuse.harvest,()));
+                  _tx("owner_compound_no_idle_fxn", OWNER, VAULT,
+                      abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+                  _snapshot("before_full_exit_after_operating_cycles");
+                  _fullScheduledExit();
+              }
+          
+              /// @dev Price shocks are applied only to fork reads; the historical
+              ///      price oracle remains untouched on Ethereum mainnet.
+              function _shockWBTC(uint256 newPriceBps) private {
+                  address fxMintOracle = IFxMintPositionFork(FXMINT_POOL).priceOracle();
+                  uint256 oldPrice = IFxMintPriceFork(fxMintOracle).getExchangePrice();
+                  uint256 newPrice = Math.mulDiv(oldPrice, newPriceBps, 10_000);
+                  require(newPrice != 0 && newPrice < type(uint128).max, "Shock price outside scale");
+                  vm.mockCall(fxMintOracle, abi.encodeWithSignature("getExchangePrice()"), abi.encode(newPrice));
+                  vm.mockCall(PRICE_MANAGER, abi.encodeWithSignature("getAssetPrice(address)", WBTC),
+                      abi.encode(newPrice, uint256(18)));
+                  _snapshot(string.concat("wbtc_shock_", vm.toString(newPriceBps)));
+              }
+          
+              function _vaultManagerAction(string memory name, bytes memory data) private {
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(ltvManager), data);
+                  _tx(name, OWNER, VAULT, abi.encodeWithSignature("execute((address,bytes)[])", actions), true);
+              }
+          
+              function test_05_instant_redeem_at_target_cannot_trigger_taxed_debt_repay() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory beforeState = _state();
+                  uint256 requested = beforeState.userShares / 10;
+                  require(requested > 0, "Need positive instant request");
+                  _tx("user_instant_redeem_rejected_when_debt_repay_needed", USER, VAULT,
+                      abi.encodeWithSignature("redeem(uint256,address,address)", requested, USER, USER), false);
+                  State memory afterState = _state();
+                  require(_sameAccounting(beforeState, afterState), "Rejected instant redeem changed assets, debt or shares");
+                  _snapshot("instant_redeem_rejected_no_forced_tax");
+              }
+          
+              function test_06_wbtc_price_crash_cannot_trigger_bad_admin_or_user_actions() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory beforeShock = _state();
+                  require(beforeShock.managerLtv <= TARGET, "Original entry unsafe");
+                  _shockWBTC(7500); // Realistic 25% rapid Bitcoin drawdown.
+                  State memory shocked = _state();
+                  require(shocked.managerLtv > TARGET, "Price decline did not create undercollateralization");
+                  require(shocked.rawCollateral == beforeShock.rawCollateral &&
+                      shocked.rawDebt == beforeShock.rawDebt, "A price read changed live position");
+                  _vaultManagerAction("no_additional_borrow_after_wbtc_price_crash",
+                      abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
+                  require(_state().rawDebt == shocked.rawDebt, "Admin increased debt after adverse shock");
+                  _tx("reject_rebalance_down_without_idle_stablecoin_liquidity", OWNER, VAULT,
+                      _oneManagerAction(abi.encodeWithSignature("rebalanceDown()")), false);
+                  uint256 shares = IERC20(VAULT).balanceOf(USER) / 100;
+                  _tx("reject_instant_exit_during_wbtc_price_crash", USER, VAULT,
+                      abi.encodeWithSignature("redeem(uint256,address,address)", shares, USER, USER), false);
+                  // Repricing and subsequent balance-cache refresh legitimately change
+                  // totalAssets; require the real balances and obligations stay unchanged.
+                  State memory postShock = _state();
+                  require(postShock.rawDebt == shocked.rawDebt &&
+                      postShock.rawCollateral == shocked.rawCollateral &&
+                      postShock.userShares == shocked.userShares &&
+                      postShock.wbtcIdle == shocked.wbtcIdle &&
+                      postShock.fxusdIdle == shocked.fxusdIdle &&
+                      postShock.fxspIdle == shocked.fxspIdle &&
+                      postShock.gaugeStakedShares == shocked.gaugeStakedShares,
+                      "Vault changed real balances or debt during price shock");
+                  _snapshot("price_crash_final_account_state");
+              }
+          
+              function _oneManagerAction(bytes memory payload) private view returns (bytes memory) {
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(address(ltvManager), payload);
+                  return abi.encodeWithSignature("execute((address,bytes)[])", actions);
+              }
+          
+              function test_07_wbtc_price_rally_allows_safe_instant_exit_without_debt_repay() public {
+                  _deploy();
+                  _configure();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  _shockWBTC(15000); // 50% intracycle BTC rally.
+                  State memory beforeState = _state();
+                  require(beforeState.managerLtv < TARGET, "Rally failed to improve LTV");
+                  uint256 requested = beforeState.userShares / 200;
+                  _tx("user_instant_redeem_after_wbtc_rally", USER, VAULT,
+                      abi.encodeWithSignature("redeem(uint256,address,address)", requested, USER, USER), true);
+                  State memory afterState = _state();
+                  require(afterState.rawDebt == beforeState.rawDebt,
+                      "Instant redemption must not force fxMINT debt repayment or tax");
+                  require(afterState.managerLtv <= TARGET, "Instant redemption exceeded 60% target");
+                  require(afterState.userShares < beforeState.userShares &&
+                      afterState.userWBTC > beforeState.userWBTC, "Shares/assets not settled");
+                  _snapshot("price_rally_safe_instant_exit");
+              }
+          
+              function test_08_admin_routine_actions_then_full_public_user_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  _tx("owner_set_65pct_ltv_target", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", 65e16), true);
+                  require(ltvManager.targetLtvWad() == 65e16, "Target did not update");
+                  _tx("owner_reset_60pct_ltv_target", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setTargetLtvWad(uint256)", TARGET), true);
+                  _tx("owner_set_withdraw_slippage_25bps", OWNER, address(ltvManager),
+                      abi.encodeWithSignature("setWithdrawSlippageBps(uint256)", uint256(25)), true);
+                  _vaultManagerAction("owner_rebalance_up_already_at_target",
+                      abi.encodeWithSignature("rebalanceUp(uint256)", uint256(0)));
+                  _tx("public_compound_without_claimed_fxn", PUBLIC_CALLER, address(dispatcher), abi.encodeCall(cyWBTCPublicActionFuse.harvest,()), true);
+                  require(_state().managerLtv <= TARGET, "Routine manager action created excess debt");
+                  _fullScheduledExit();
+                  // Fee accrual during the cooldown can mint a few shares to the
+                  // official DAO recipient. User 100% exit is valid when those tiny
+                  // *owned* shares and their corresponding WBTC dust are the only residue.
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+                  _snapshot("full_exit_only_fee_account_dust");
+              }
+          
+              function test_09_fee_admin_config_and_unauthorized_fee_guards() public {
+                  _deploy();
+                  _configure();
+                  _tx("reject_unauthorized_deposit_fee", UNAUTHORIZED, FEE_MANAGER,
+                      abi.encodeWithSignature("setDepositFee(uint256)", 5e15), false);
+                  _tx("set_40bps_deposit_fee", OWNER, FEE_MANAGER,
+                      abi.encodeWithSignature("setDepositFee(uint256)", 4e15), true);
+                  _tx("set_45bps_regular_withdraw_fee", OWNER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateWithdrawFee(uint256)", 45e14), true);
+                  _tx("set_45bps_scheduled_request_fee", OWNER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateRequestFee(uint256)", 45e14), true);
+                  (bool ok, bytes memory ret) = FEE_MANAGER.staticcall(abi.encodeWithSignature("getDepositFee()"));
+                  require(ok && abi.decode(ret, (uint256)) == 4e15, "Deposit fee differs from expected");
+                  (ok, ret) = WITHDRAW_MANAGER.staticcall(abi.encodeWithSignature("getWithdrawFee()"));
+                  require(ok && abi.decode(ret, (uint256)) == 45e14, "Regular withdrawal fee differs");
+                  (ok, ret) = WITHDRAW_MANAGER.staticcall(abi.encodeWithSignature("getRequestFee()"));
+                  require(ok && abi.decode(ret, (uint256)) == 45e14, "Scheduled request fee differs");
+                  _tx("reject_nonowner_withdraw_fee_change", UNAUTHORIZED, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateWithdrawFee(uint256)", uint256(0)), false);
+                  _tx("reject_nonowner_scheduled_fee_change", UNAUTHORIZED, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateRequestFee(uint256)", uint256(0)), false);
+                  _snapshot("fee_configuration_after_role_checks");
+              }
+          
+              /// @notice Stress mainnet-priced f(x) and IPOR collateral reads together
+              /// between the user's initial request and the matured exit.
+              function test_10_full_exit_succeeds_after_20pct_wbtc_crash_during_cooldown() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  simulatedPriceShiftBeforeFinalizeBps = 8_000;
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+                  _snapshot("full_exit_after_mature_cooldown_20pct_crash");
+              }
+          
+              function test_11_full_exit_succeeds_after_40pct_wbtc_rally_during_cooldown() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  simulatedPriceShiftBeforeFinalizeBps = 14_000;
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+                  _snapshot("full_exit_after_mature_cooldown_40pct_rally");
+              }
+              /// @notice A large oracle change can precede DEX repricing. In that
+              /// temporarily inconsistent market state the existing UniversalTokenSwapper
+              /// slippage guard MUST revert without losing state, and the request must be
+              /// completable after prices again agree. Do not weaken the live swap guard.
+              function _driveShockedRequestWithSafeRecovery() private {
+                  bool slippageProtected;
+                  for (uint256 i; i < 8 && _hasPending(); i++) {
+                      string memory label = string.concat("shock_finalize_step_", vm.toString(i));
+                      _snapshot(string.concat(label, "_before"));
+                      State memory beforeState = _state();
+                      uint256 gasBefore = gasleft();
+                      bytes memory calldataCopy = abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER));
+                      vm.prank(PUBLIC_CALLER);
+                      (bool ok, bytes memory result) = address(dispatcher).call(calldataCopy);
+                      CallEvidence memory c;
+                      c.label = label;
+                      c.sender = PUBLIC_CALLER;
+                      c.target = address(dispatcher);
+                      c.calldataCopy = calldataCopy;
+                      c.result = result;
+                      c.success = ok;
+                      c.expected = ok;
+                      c.gasMeasured = gasBefore - gasleft();
+                      c.accountingUnchanged = _sameAccounting(beforeState, _state());
+                      _snapshot(string.concat(label, "_after"));
+                      _saveCall(c);
+                      if (!ok) {
+                          require(!slippageProtected, "Failed again after restoring consistent prices");
+                          require(c.accountingUnchanged, "Blocked price-shock swap changed vault accounting");
+                          require(result.length >= 4 &&
+                              bytes4(result) == FXMintLTVManager.FuseExecutionFailed.selector,
+                              "Unexpected price-shock revert (not fuse slippage protection)");
+                          slippageProtected = true;
+                          vm.clearMockedCalls(); // fork-only: restore the real f(x)/IPOR oracle state
+                          _snapshot("restore_consistent_chain_pricing_after_shock_guard");
+                      }
+                  }
+                  require(slippageProtected, "Market/oracle mismatch did not trigger protection");
+                  require(!_hasPending(), "Request remained stuck after prices recovered");
+                  require(IERC20(VAULT).balanceOf(USER) == 0, "User shares not fully redeemed after shock");
+                  State memory post = _state();
+                  require(post.rawDebt == 0, "fxMINT debt persisted after shock recovery");
+                  require(post.gaugeStakedShares == 0, "Convex position persisted after full exit");
+                  _snapshot("price_shock_then_recovery_full_user_exit");
+              }
+              /// @notice Fee shares are minted to IPOR's FeeManager account rather than
+              /// directly to the DAO Safe. At full user exit this account can retain
+              /// very small accrued management-fee shares against a few WBTC satoshis.
+              function _assertUserFullyExitedWithOnlyFeeAccountDust() private view {
+                  require(IERC20(VAULT).balanceOf(USER) == 0, "User has unredeemed shares");
+                  (bool okM, bytes memory managementRaw) =
+                      VAULT.staticcall(abi.encodeWithSignature("getManagementFeeData()"));
+                  (bool okP, bytes memory performanceRaw) =
+                      VAULT.staticcall(abi.encodeWithSignature("getPerformanceFeeData()"));
+                  require(okM && managementRaw.length >= 96 && okP && performanceRaw.length >= 64,
+                      "IPOR fee accounts unavailable");
+                  (address managementAccount,,) = abi.decode(managementRaw, (address, uint16, uint32));
+                  (address performanceAccount,) = abi.decode(performanceRaw, (address, uint16));
+                  require(managementAccount != address(0) && performanceAccount != address(0),
+                      "Invalid fee accounts");
+                  uint256 sharesLeft = IERC20(VAULT).totalSupply();
+                  uint256 feeShares = IERC20(VAULT).balanceOf(managementAccount)
+                      + (managementAccount == performanceAccount ? 0 : IERC20(VAULT).balanceOf(performanceAccount));
+                  // IPOR's deposit fee and request fee accrue as shares held by its
+                  // WithdrawManager. They remain legitimately owned protocol capital,
+                  // not unredeemed user shares or a still-leveraged open position.
+                  if (WITHDRAW_MANAGER != managementAccount && WITHDRAW_MANAGER != performanceAccount) {
+                      feeShares += IERC20(VAULT).balanceOf(WITHDRAW_MANAGER);
+                  }
+                  require(sharesLeft == feeShares, "Non-fee shares remain after user exit");
+                  // Discrete fee realization after a sudden oracle recovery can mint
+                  // performance-fee shares and keep the proportional WBTC in custody.
+                  // This is fee-owned capital, NOT user shares or unowned collateral.
+                  // Reject any unexpectedly large share allocation (1% initial user shares).
+                  require(sharesLeft <= 10_000_000, "Excessive fee share residue");
+                  State memory s = _state();
+                  require(s.rawDebt == 0 && s.rawCollateral == 0 && s.gaugeStakedShares == 0 &&
+                      s.fxusdIdle == 0 && s.fxspIdle == 0 && s.usdcIdle == 0 && s.wbtcIdle <= 100_000,
+                      "Residual leverage or unaccounted collateral after user exit");
+              }
+              /// @notice ERC4626 mint() must work as a distinct user entry point
+              /// (not just deposit()), preserve share accounting, then allow a complete
+              /// scheduled close after all strategy assets have entered live markets.
+              function test_12_user_mint_entrypoint_and_full_withdrawal() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  uint256 funding = 10_000_000;
+                  _tx("mint_user_funded_with_real_wbtc", WBTC_FUNDING_HOLDER, WBTC,
+                      abi.encodeWithSignature("transfer(address,uint256)", USER, funding), true);
+                  _tx("mint_user_approves_underlying", USER, WBTC,
+                      abi.encodeWithSignature("approve(address,uint256)", VAULT, funding), true);
+                  uint256 shares = IERC4626(VAULT).previewDeposit(funding);
+                  require(shares > 0, "No mintable shares");
+                  uint256 requiredAssets = IERC4626(VAULT).previewMint(shares);
+                  require(requiredAssets > 0 && requiredAssets <= funding, "Invalid mint preview");
+                  uint256 beforeWBTC = IERC20(WBTC).balanceOf(USER);
+                  bytes memory ret = _tx("user_mint_erc4626_shares", USER, VAULT,
+                      abi.encodeWithSignature("mint(uint256,address)", shares, USER), true);
+                  require(abi.decode(ret,(uint256)) == requiredAssets, "Mint charged unexpected assets");
+                  require(IERC20(VAULT).balanceOf(USER) == shares, "Mint did not issue shares");
+                  require(beforeWBTC - IERC20(WBTC).balanceOf(USER) == requiredAssets, "Mint debit mismatch");
+                  _openNft();
+                  _up();
+                  require(_state().managerLtv <= TARGET, "Mint-funded strategy exceeded LTV");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+          
+              /// @notice No third party can redeem, transfer or withdraw somebody else's
+              /// shares without allowance, including after user capital is leveraged.
+              function test_13_reject_unauthorized_user_share_spending_and_preserve_full_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  uint256 shares = IERC20(VAULT).balanceOf(USER);
+                  State memory initial = _state();
+                  _tx("reject_third_party_redeem_user_shares", UNAUTHORIZED, VAULT,
+                      abi.encodeWithSignature("redeem(uint256,address,address)", shares / 10, UNAUTHORIZED, USER), false);
+                  _tx("reject_third_party_withdraw_user_assets", UNAUTHORIZED, VAULT,
+                      abi.encodeWithSignature("withdraw(uint256,address,address)", uint256(10_000), UNAUTHORIZED, USER), false);
+                  _tx("reject_unapproved_transfer_from_user", UNAUTHORIZED, VAULT,
+                      abi.encodeWithSignature("transferFrom(address,address,uint256)", USER, UNAUTHORIZED, shares / 10), false);
+                  require(_sameAccounting(initial, _state()), "Unauthorized call changed account state");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+              /// @notice The nonterminal withdrawal path must reduce principal debt
+              /// safely, preserve the remaining user's position, and not strand the
+              /// subsequent 100% exit request behind native f(x) cooldown state.
+              function test_14_partial_scheduled_withdrawal_then_remaining_full_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory original = _state();
+                  uint256 partialShares = original.userShares / 4;
+                  require(partialShares > 0 && partialShares < original.userShares, "Partial setup invalid");
+                  _tx("partial_user_requests_quarter_shares", USER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("requestShares(uint256)", partialShares), true);
+                  _tx("partial_user_authorizes_manager", USER, VAULT,
+                      abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), partialShares), true);
+                  _tx("public_starts_partial_exit", PUBLIC_CALLER, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                  uint256 unlockAt = _pendingUnlock();
+                  require(unlockAt >= block.timestamp + 3600, "Missing partial cooldown");
+                  State memory scheduled = _state();
+                  require(scheduled.userShares == original.userShares, "Request prematurely burned user shares");
+                  vm.warp(unlockAt + 2);
+                  vm.roll(block.number + 20);
+                  _snapshot("partial_matured_before_public_finalizations");
+                  for (uint256 i; i < 8 && _hasPending(); i++) {
+                      _tx(string.concat("public_completes_partial_step_", vm.toString(i)),
+                          PUBLIC_CALLER, address(dispatcher),
+                          abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                  }
+                  require(!_hasPending(), "Partial withdrawal never finalized");
+                  State memory partiallyExited = _state();
+                  require(partiallyExited.userShares > 0 && partiallyExited.userShares < original.userShares,
+                      "Partial withdrawal did not leave correct remaining shares");
+                  require(partiallyExited.userWBTC > original.userWBTC, "Partial withdrawal delivered no WBTC");
+                  require(partiallyExited.rawDebt > 0 && partiallyExited.rawDebt < original.rawDebt,
+                      "Partial withdrawal did not reduce fxMINT principal safely");
+                  require(partiallyExited.managerLtv <= TARGET,
+                      "Partial withdrawal left position above owner 60pct LTV target");
+                  _snapshot("partial_exit_settled_safe");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+          
+              /// @notice Successful user instant-withdrawals must not strand the remaining
+              /// capital after a market-price rebound back to the original live price.
+              function test_15_safe_instant_withdraw_then_final_user_exit_after_price_recovery() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  uint256 debt = _state().rawDebt;
+                  _shockWBTC(15_000);
+                  _tx("rally_user_instant_withdraw_before_final_exit", USER, VAULT,
+                      abi.encodeWithSignature("withdraw(uint256,address,address)", uint256(100_000), USER, USER), true);
+                  State memory afterInstant = _state();
+                  require(afterInstant.rawDebt == debt && afterInstant.managerLtv <= TARGET,
+                      "Rally instant exit repaid debt or exceeded LTV");
+                  vm.clearMockedCalls();
+                  _snapshot("rally_returned_to_normal_price_before_final_exit");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+          
+              /// @notice Real deposit and native request fees must not break the
+              /// scheduled full exit or make the user pay two withdrawal fees.
+              function test_16_fee_enabled_deposit_leverage_and_complete_user_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _tx("owner_set_deposit_fee_before_funded_lifecycle", OWNER, FEE_MANAGER,
+                      abi.encodeWithSignature("setDepositFee(uint256)", uint256(4e15)), true);
+                  _tx("owner_set_scheduled_request_fee_before_funded_lifecycle", OWNER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateRequestFee(uint256)", uint256(45e14)), true);
+                  _tx("owner_set_regular_withdraw_fee_before_funded_lifecycle", OWNER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("updateWithdrawFee(uint256)", uint256(45e14)), true);
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory beforeExit = _state();
+                  require(beforeExit.managerLtv <= TARGET, "Fee-enabled leverage exceeded target");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+                  _snapshot("fee_enabled_full_user_exit_final");
+              }
+          
+              /// @notice One investor's complete exit must never close the position
+              ///      belonging to another investor or consume the other user's shares.
+              ///      The final investor must still be able to fully unwind the vault.
+              function test_17_two_investors_sequential_full_exits_preserve_other_user_and_zero_final_debt() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _grant(800, USER2, "grant_depositor_role_to_second_user");
+                  _fundAndDeposit(5_000_000); // first investor 0.05 WBTC
+                  _tx("fund_second_real_wbtc", WBTC_FUNDING_HOLDER, WBTC,
+                      abi.encodeWithSignature("transfer(address,uint256)", USER2, uint256(5_000_000)), true);
+                  _tx("second_approves_underlying", USER2, WBTC,
+                      abi.encodeWithSignature("approve(address,uint256)", VAULT, uint256(5_000_000)), true);
+                  _tx("second_deposits_wbtc", USER2, VAULT,
+                      abi.encodeWithSignature("deposit(uint256,address)", uint256(5_000_000), USER2), true);
+                  _openNft();
+                  _up();
+                  State memory bothInvested = _state();
+                  require(bothInvested.userShares > 0 && bothInvested.user2Shares > 0
+                      && bothInvested.managerLtv <= TARGET, "Missing two-user leveraged preconditions");
+          
+                  _tx("first_user_requests_100pct_own_shares", USER, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("requestShares(uint256)", bothInvested.userShares), true);
+                  _tx("first_user_authorizes_own_shares", USER, VAULT,
+                      abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), bothInvested.userShares), true);
+                  _tx("public_initializes_first_investor_exit", PUBLIC_CALLER, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                  uint256 unlockAt = _pendingUnlock();
+                  require(unlockAt > block.timestamp, "First investor's cooldown missing");
+                  vm.warp(unlockAt + 2);
+                  vm.roll(block.number + 20);
+                  for (uint256 i; i < 8 && _hasPending(); ++i) {
+                      _tx(string.concat("public_advances_first_investor_exit_", vm.toString(i)),
+                          PUBLIC_CALLER, address(dispatcher),
+                          abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)), true);
+                  }
+                  require(!_hasPending(), "First investor exit stuck");
+                  State memory onlySecond = _state();
+                  require(onlySecond.userShares == 0 && onlySecond.userWBTC > 0,
+                      "First investor did not exit entirely");
+                  require(onlySecond.user2Shares == bothInvested.user2Shares && onlySecond.user2WBTC == 0,
+                      "First investor's exit affected second investor's ownership");
+                  require(onlySecond.rawDebt > 0 && onlySecond.rawCollateral > 0,
+                      "First investor exit wrongly closed position backing second user");
+                  require(onlySecond.managerLtv <= TARGET, "First exit left over-target LTV");
+                  _snapshot("first_investor_exit_second_investor_preserved");
+          
+                  uint256 secondShares = IERC20(VAULT).balanceOf(USER2);
+                  _tx("second_user_requests_100pct_own_shares", USER2, WITHDRAW_MANAGER,
+                      abi.encodeWithSignature("requestShares(uint256)", secondShares), true);
+                  _tx("second_user_authorizes_own_shares", USER2, VAULT,
+                      abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), secondShares), true);
+                  _tx("public_initializes_last_investor_exit", UNAUTHORIZED, address(dispatcher),
+                      abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER2)), true);
+                  unlockAt = _pendingUnlock();
+                  require(unlockAt > block.timestamp, "Second investor's cooldown missing");
+                  vm.warp(unlockAt + 2);
+                  vm.roll(block.number + 20);
+                  for (uint256 i; i < 8 && _hasPending(); ++i) {
+                      _tx(string.concat("public_advances_final_investor_exit_", vm.toString(i)),
+                          UNAUTHORIZED, address(dispatcher),
+                          abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER2)), true);
+                  }
+                  State memory finalState = _state();
+                  require(!_hasPending() && finalState.user2Shares == 0
+                      && finalState.user2WBTC > 0, "Last investor did not exit");
+                  require(finalState.rawDebt == 0 && finalState.rawCollateral == 0
+                      && finalState.gaugeStakedShares == 0, "Last investor exit left leverage or staked assets");
+                  _snapshot("both_investors_complete_exits");
+              }
+          
+              /// @notice Exercise the SUCCESS path of owner-initiated deleveraging after
+              ///      a BTC drawdown. Funds originate as real fxUSD on an isolated fork;
+              ///      no mocks or token-mint shortcuts are needed for the repayment asset.
+              ///      No Convex unstake/tax may occur, and subsequent full redemption must work.
+              function test_18_admin_rebalance_down_at_crash_price_then_full_user_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  State memory initial = _state();
+                  require(initial.rawDebt > 0 && initial.managerLtv <= TARGET,
+                      "Initial live debt missing");
+                  // This source is a liquid Curve fxUSD/USDC pool holding real fxUSD
+                  // on the fork. Only fork state changes; no transfer is broadcast.
+                  uint256 sponsorFxUSD = 250e18;
+                  require(IERC20(FXUSD).balanceOf(CURVE_USDC_FXUSD) >= sponsorFxUSD,
+                      "No fxUSD funding liquidity at forked block");
+                  _tx("fork_funds_idle_fxusd_for_safe_deleveraging", CURVE_USDC_FXUSD, FXUSD,
+                      abi.encodeWithSignature("transfer(address,uint256)", VAULT, sponsorFxUSD), true);
+                  _shockWBTC(9_000);
+                  State memory beforeDeleverage = _state();
+                  require(beforeDeleverage.managerLtv > TARGET,
+                      "10pct crash did not exceed configured LTV");
+                  _vaultManagerAction("owner_deleverages_with_idle_stable_only",
+                      abi.encodeWithSignature("rebalanceDown()"));
+                  State memory afterDeleverage = _state();
+                  require(afterDeleverage.rawDebt < beforeDeleverage.rawDebt
+                      && afterDeleverage.managerLtv <= TARGET,
+                      "Successful rebalanceDown did not restore safe LTV");
+                  require(afterDeleverage.gaugeStakedShares == beforeDeleverage.gaugeStakedShares,
+                      "Admin deleverage prematurely unstaked tax-sensitive Convex principal");
+                  require(afterDeleverage.rawCollateral == beforeDeleverage.rawCollateral,
+                      "Admin deleverage withdrew collateral");
+                  _snapshot("admin_successfully_deleveraged_10pct_crash");
+                  vm.clearMockedCalls();
+                  _snapshot("admin_deleverage_after_market_price_recovery");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+          
+              /// @notice Test the actual owner fee splits, not merely DAO defaults.
+              ///      Both fee setters must update the live IPOR vault rates through its
+              ///      canonical FeeManager and survive a fully leveraged user lifecycle.
+              function test_19_owner_supplementary_fee_splits_and_complete_user_exit() public {
+                  _deploy();
+                  _configure();
+                  _configureScheduledRedeemSwap();
+                  FeeRecipientFork[] memory recipients = new FeeRecipientFork[](1);
+                  recipients[0] = FeeRecipientFork(OWNER, 70); // 0.7% owner + 0.3% DAO
+                  _tx("safe_configures_owner_management_fee_70bps", OWNER, FEE_MANAGER,
+                      abi.encodeWithSignature("updateManagementFee((address,uint256)[])", recipients), true);
+                  recipients[0] = FeeRecipientFork(OWNER, 600); // 6% owner + 2% DAO
+                  _tx("safe_configures_owner_performance_fee_600bps", OWNER, FEE_MANAGER,
+                      abi.encodeWithSignature("updatePerformanceFee((address,uint256)[])", recipients), true);
+          
+                  (bool ok, bytes memory ret) = FEE_MANAGER.staticcall(
+                      abi.encodeWithSignature("getTotalManagementFee()"));
+                  require(ok && abi.decode(ret, (uint256)) == 100,
+                      "Management fee total must be exactly 1 percent");
+                  (ok, ret) = FEE_MANAGER.staticcall(
+                      abi.encodeWithSignature("getTotalPerformanceFee()"));
+                  require(ok && abi.decode(ret, (uint256)) == 800,
+                      "Performance fee total must be exactly 8 percent");
+                  (ok, ret) = FEE_MANAGER.staticcall(
+                      abi.encodeWithSignature("getManagementFeeRecipients()"));
+                  require(ok, "Management fee recipient read reverted");
+                  FeeRecipientFork[] memory ownerManagement = abi.decode(ret, (FeeRecipientFork[]));
+                  require(ownerManagement.length == 1 && ownerManagement[0].recipient == OWNER &&
+                      ownerManagement[0].feeValue == 70, "Owner management fee recipient incorrect");
+                  (ok, ret) = FEE_MANAGER.staticcall(
+                      abi.encodeWithSignature("getPerformanceFeeRecipients()"));
+                  require(ok, "Performance fee recipient read reverted");
+                  FeeRecipientFork[] memory ownerPerformance = abi.decode(ret, (FeeRecipientFork[]));
+                  require(ownerPerformance.length == 1 && ownerPerformance[0].recipient == OWNER &&
+                      ownerPerformance[0].feeValue == 600, "Owner performance fee recipient incorrect");
+          
+                  _snapshot("owner_supplementary_fees_verified");
+                  _fundAndDeposit(10_000_000);
+                  _openNft();
+                  _up();
+                  require(_state().managerLtv <= TARGET, "Fee-configured leverage violated target");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+                  _snapshot("owner_fees_full_user_exit_final");
+              }
+          
+              function _fuseAction(address fuse, bytes memory data) private pure returns (bytes memory) {
+                  FuseAction[] memory actions = new FuseAction[](1);
+                  actions[0] = FuseAction(fuse,data);
+                  return abi.encodeWithSignature("execute((address,bytes)[])",actions);
+              }
+          
+              function _configureHarvestRoute() private {
+                  // Fork-only configuration: actual Curve FXN/WETH crypto pool and
+                  // canonical WETH/WBTC 0.3% Uniswap V3 pool; router verifies coin membership.
+                  ICurveYieldRouterFork.Hop[] memory r = new ICurveYieldRouterFork.Hop[](2);
+                  r[0] = ICurveYieldRouterFork.Hop({
+                      poolType: 4, tokenOut: fxnFeed.WETH(), swapContract: fxnFeed.FXN_WETH_POOL(),
+                      poolId: bytes32(0), poolData: abi.encode(uint8(1),uint8(0)),
+                      oracle: ICurveYieldRouterFork.Oracle({
+                          oracleAddress: fxnFeed.FXN_WETH_POOL(),readFunctionID:bytes4(keccak256("price_oracle()")),
+                          requiredInputs:new bytes(0),invert:false,rateDecimals:18
+                      })
+                  });
+                  r[1] = ICurveYieldRouterFork.Hop({
+                      poolType:2,tokenOut:WBTC,swapContract:0xCBCdF9626bC03E24f779434178A73a0B4bad62eD,
+                      poolId:bytes32(0),poolData:new bytes(0),
+                      oracle:ICurveYieldRouterFork.Oracle({oracleAddress:address(0),readFunctionID:bytes4(0),requiredInputs:new bytes(0),invert:false,rateDecimals:0})
+                  });
+                  _tx("configure_real_fxn_weth_wbtc_route_on_fork",OWNER,OMNI,
+                      abi.encodeCall(ICurveYieldRouterFork.setRoute,(FXN,WBTC,r)),true);
+                  require(ICurveYieldRouterFork(OMNI).routeLength(FXN,WBTC)==2,"Harvest route missing");
+              }
+
+              function test_20_public_harvest_claim_convert_and_compound() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  State memory beforeState = _state();
+                  require(beforeState.gaugeStakedShares>0,"Missing real Convex stake");
+                  vm.warp(block.timestamp+1 hours);
+                  vm.roll(block.number+300);
+                  _tx("public_harvest_default_guard_rejects_real_route",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  // Separate fork-only scenario with a configured 3% IPOR tolerance; production unchanged.
+                  _configureSwapSubstrates(3e16);
+                  vm.recordLogs();
+                  _tx("public_harvest_accrued_real_rewards",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
+                  Vm.Log[] memory logs = vm.getRecordedLogs();
+                  uint256 claimed;
+                  for(uint256 i;i<logs.length;++i) {
+                      if(logs[i].emitter==FXN && logs[i].topics.length==3 &&
+                          logs[i].topics[0]==keccak256("Transfer(address,address,uint256)") &&
+                          logs[i].topics[2]==bytes32(uint256(uint160(VAULT)))) claimed += abi.decode(logs[i].data,(uint256));
+                  }
+                  State memory afterState=_state();
+                  require(claimed>0,"No actual FXN reward transferred to vault");
+                  require(afterState.fxnIdle==0,"Claimed FXN was not converted");
+                  require(afterState.rawCollateral>beforeState.rawCollateral,"No WBTC collateral compounded");
+                  require(afterState.managerLtv<=TARGET,"Harvest exceeded target");
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+          
+              function test_21_harvest_idle_fxn_and_public_rebalances() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000);
+                  _tx("public_open_position",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  _tx("public_allocate_and_stake",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  State memory beforeState=_state();
+                  _tx("fund_idle_real_fxn",fxnFeed.FXN_WETH_POOL(),FXN,abi.encodeWithSignature("transfer(address,uint256)",VAULT,1e18),true);
+                  _tx("public_harvest_donated_default_guard_rejects_real_route",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  _configureSwapSubstrates(3e16);
+                  _tx("public_harvest_donated_fxn",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
+                  require(_state().fxnIdle==0 && _state().rawCollateral>beforeState.rawCollateral,"Harvest did not compound donated FXN");
+                  _tx("public_down_noop_safe_ltv",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown,()),true);
+                  require(_state().managerLtv<=TARGET,"Public maintenance unsafe");
+              }
+          
+              function test_22_public_fulfillment_delivers_user_wbtc_and_no_double_collection() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  uint256 shares=IERC20(VAULT).balanceOf(USER);
+                  uint256 initialWBTC=IERC20(WBTC).balanceOf(USER);
+                  _tx("request_full_public_dispatch",USER,WITHDRAW_MANAGER,abi.encodeWithSignature("requestShares(uint256)",shares),true);
+                  _tx("unauthorized_without_allowance",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
+                  _tx("approve_manager_for_public_dispatch",USER,VAULT,abi.encodeWithSignature("approve(address,uint256)",address(ltvManager),shares),true);
+                  _tx("public_dispatch_init",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==shares,"Premature burn");
+                  _tx("public_dispatch_early",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
+                  vm.warp(_pendingUnlock()+2); vm.roll(block.number+20);
+                  for(uint256 i;i<8 && _hasPending();++i){
+                      _tx(string.concat("public_dispatch_mature_",vm.toString(i)),i%2==0?PUBLIC_CALLER:UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  }
+                  require(!_hasPending(),"Pending request not cleared");
+                  require(IERC20(VAULT).balanceOf(USER)==0 && IERC20(WBTC).balanceOf(USER)>initialWBTC,"User did not collect WBTC");
+                  require(_state().rawDebt==0,"Final debt not closed");
+                  _tx("no_duplicate_public_collection",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
+                  _tx("no_duplicate_user_collection",USER,VAULT,abi.encodeWithSignature("redeemFromRequest(uint256,address,address)",shares,USER,USER),false);
+              }
+          
+              function test_23_migration_swap_and_sweep_empty_vault() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  require(IERC20(VAULT).totalSupply()<2_000_000,"Migration starting supply too high");
+                  _tx("fund_migration_idle_wbtc",WBTC_FUNDING_HOLDER,WBTC,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(100_000)),true);
+                  uint256 beforeStable=IERC20(FXUSD).balanceOf(VAULT);
+                  _tx("migration_swap_unauthorized",UNAUTHORIZED,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(10_000))),false);
+                  _tx("migration_swap_direct_rejected",OWNER,address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(10_000)),false);
+                  _tx("migration_swap_real_wbtc",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(10_000))),true);
+                  require(IERC20(FXUSD).balanceOf(VAULT)>beforeStable,"Swap produced no repayment fxUSD");
+                  uint256 ownerBefore=IERC20(WBTC).balanceOf(OWNER);
+                  _tx("migration_sweep",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),true);
+                  require(IERC20(WBTC).balanceOf(OWNER)>ownerBefore && IERC20(WBTC).balanceOf(VAULT)==0,"Final sweep failed");
+                  require(IERC20(FXUSD).balanceOf(VAULT)==0,"Residual FXUSD");
+                  _tx("public_harvest_empty_vault_blocked",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  _tx("public_up_empty_vault_blocked",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),false);
+                  _tx("public_down_empty_vault_blocked",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown,()),false);
+              }
+          
+              function test_24_migration_guards_with_live_user_shares() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap(); _fundAndDeposit(10_000_000); _openNft(); _up();
+                  require(IERC20(VAULT).totalSupply()>=2_000_000,"Non-dust precondition");
+                  _tx("migration_non_dust_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),false);
+                  _tx("migration_swap_non_dust_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(1))),false);
+                  _tx("unwind_non_dust_rejected",OWNER,VAULT,_fuseAction(address(ltvManager),abi.encodeWithSignature("unwindEmptyVault()")),false);
+                  _tx("direct_unwind_rejected",OWNER,address(ltvManager),abi.encodeWithSignature("unwindEmptyVault()"),false);
+                  _tx("direct_harvest_rejected",OWNER,address(harvestFuse),abi.encodeCall(cyWBTCHarvestFuse.harvest,()),false);
+                  _tx("direct_migration_rejected",OWNER,address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,()),false);
+                  _tx("active_nft_replacement_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.openNewPosition,())),false);
+                  (uint256 gross,,uint256 projected)=ltvManager.previewWithdrawal(100_000);
+                  require(gross>0 && projected<=TARGET,"Withdrawal preview invalid");
+                  ltvManager.validateCollateralExit(_positionId());
+                  require(!ltvManager.isFinalizingScheduledWithdrawal(),"Unexpected finalizing state");
+              }
+          
+              function _readBalance(address fuse) private view returns(uint256) {
+                  return abi.decode(IFXMintManagerVault(VAULT).read(fuse,abi.encodeWithSignature("balanceOf()")).data,(uint256));
+              }
+              function test_26_collateral_supply_refill_borrow_and_balance_views() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  require(_positionId()==0 && _readBalance(address(balanceFuse))==0 && _readBalance(address(fxspBalance))==0 && _readBalance(address(convexBalance))==0,"Initial balance views");
+                  require(convexFuse.stakedBalanceOf(VAULT)==0 && convexFuse.stakedBalanceOf(UNAUTHORIZED)==0,"Initial stake views");
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  State memory pre=_state();
+                  require(_readBalance(address(balanceFuse))>0 && _readBalance(address(convexBalance))>0 && _readBalance(address(fxspBalance))==0,"Leveraged balance views");
+                  require(convexFuse.stakedBalanceOf(VAULT)==pre.gaugeStakedShares,"Stake read mismatch");
+                  _tx("fund_collateral_only",WBTC_FUNDING_HOLDER,WBTC,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(100_000)),true);
+                  _tx("direct_collateral_only_enter",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),100_000))),true);
+                  require(_state().rawCollateral>pre.rawCollateral && _state().rawDebt==pre.rawDebt,"Collateral-only supply mismatch");
+                  _tx("direct_collateral_zero_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),0))),false);
+                  _tx("direct_wrong_position_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId()+1,1))),false);
+                  _tx("raise_target_for_positive_borrow",OWNER,address(ltvManager),abi.encodeWithSignature("setTargetLtvWad(uint256)",uint256(65e16)),true);
+                  uint256 debt=_state().rawDebt;
+                  _tx("public_debt_only_refill",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  require(_state().rawDebt>debt && _state().managerLtv<=65e16,"Debt-only refill missing");
+                  _tx("direct_action_context_rejected",OWNER,address(actionFuse),abi.encodeCall(FXMintActionFuse.enter,(_positionId(),1)),false);
+                  _tx("direct_registry_context_rejected",OWNER,address(balanceFuse),abi.encodeCall(FXMintBalanceFuse.positionId,()),false);
+                  _tx("direct_balance_context_rejected",OWNER,address(balanceFuse),abi.encodeCall(FXMintBalanceFuse.balanceOf,()),false);
+              }
+
+              function test_27_transient_fuses_and_native_cooldown() public {
+                  _deploy(); _configure();
+                  _fundAndDeposit(10_000_000);
+                  QualificationTransientHarness fxspHarness=new QualificationTransientHarness(16);
+                  QualificationTransientHarness convexHarness=new QualificationTransientHarness(17);
+                  address[] memory helpers=new address[](2); helpers[0]=address(fxspHarness);helpers[1]=address(convexHarness);
+                  _tx("register_test_only_transient_harnesses",OWNER,VAULT,abi.encodeWithSignature("addFuses(address[])",helpers),true);
+                  _tx("fund_fxusd_for_transient",CURVE_USDC_FXUSD,FXUSD,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(10e18)),true);
+                  bytes32[] memory a=new bytes32[](3);a[0]=bytes32(uint256(uint160(FXSP)));a[1]=bytes32(uint256(10e18));
+                  bytes32[] memory out1=new bytes32[](1);out1[0]=bytes32(uint256(10e18));
+                  _tx("fxsp_enter_transient_positive",OWNER,VAULT,_fuseAction(address(fxspHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(fxspFuse),FxSPSupplyFuse.enterTransient.selector,a,out1))),true);
+                  uint256 shares=IERC20(FXSP).balanceOf(VAULT);require(shares>0 && _readBalance(address(fxspBalance))>0,"Transient enter minted no fxSP");
+                  bytes32[] memory b=new bytes32[](2);b[0]=bytes32(uint256(uint160(GAUGE)));b[1]=bytes32(shares);
+                  bytes32[] memory out2=new bytes32[](2);out2[0]=b[0];out2[1]=b[1];
+                  _tx("convex_enter_transient_positive",OWNER,VAULT,_fuseAction(address(convexHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(convexFuse),ConvexFXGaugeSupplyFuse.enterTransient.selector,b,out2))),true);
+                  require(convexFuse.stakedBalanceOf(VAULT)==shares && IERC20(FXSP).balanceOf(VAULT)==0,"Transient staking mismatch");
+                  _tx("convex_exit_transient_positive",OWNER,VAULT,_fuseAction(address(convexHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(convexFuse),ConvexFXGaugeSupplyFuse.exitTransient.selector,b,out2))),true);
+                  require(convexFuse.stakedBalanceOf(VAULT)==0 && IERC20(FXSP).balanceOf(VAULT)==shares,"Transient unstake mismatch");
+                  b[0]=bytes32(uint256(uint160(FXSP)));out1[0]=bytes32(shares);
+                  _tx("fxsp_exit_transient_positive",OWNER,VAULT,_fuseAction(address(fxspHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(fxspFuse),FxSPSupplyFuse.exitTransient.selector,b,out1))),true);
+                  (uint128 requested,uint128 unlockAt)=IFxSPNavForManager(FXSP).redeemRequests(VAULT);
+                  require(requested==shares && unlockAt>block.timestamp,"Transient request missing");
+                  _tx("fxsp_finalize_before_cooldown_rejected",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),false);
+                  vm.warp(uint256(unlockAt)+2);vm.roll(block.number+20);
+                  _tx("fxsp_finalize_after_transient_request",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),true);
+                  require(IERC20(FXSP).balanceOf(VAULT)==0 && (IERC20(FXUSD).balanceOf(VAULT)>0 || IERC20(USDC).balanceOf(VAULT)>0),"Native redemption missing");
+                  _tx("fxsp_enter_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("enterTransient()")),false);
+                  _tx("fxsp_exit_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("exitTransient()")),false);
+                  _tx("convex_enter_transient_missing_input",OWNER,VAULT,_fuseAction(address(convexFuse),abi.encodeWithSignature("enterTransient()")),false);
+                  _tx("convex_exit_transient_missing_input",OWNER,VAULT,_fuseAction(address(convexFuse),abi.encodeWithSignature("exitTransient()")),false);
+              }
+
+              function test_28_oracle_live_valid_and_invalid_rounds() public {
+                  _deploy();_configure();
+                  (,int256 price,,,)=fxnFeed.latestRoundData();
+                  require(price>0 && fxnFeed.decimals()==8,"Live FXN oracle invalid");
+                  address ethFeed=fxnFeed.ETH_USD_CHAINLINK();
+                  vm.mockCall(ethFeed,abi.encodeWithSignature("latestRoundData()"),abi.encode(uint80(1),int256(0),block.timestamp,block.timestamp,uint80(1)));
+                  (bool ok,bytes memory ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.InvalidETHFeed.selector,"Zero ETH oracle accepted");
+                  vm.mockCall(ethFeed,abi.encodeWithSignature("latestRoundData()"),abi.encode(uint80(1),int256(1e11),block.timestamp-2 days,block.timestamp-2 days,uint80(1)));
+                  (ok,ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.StaleETHFeed.selector,"Stale oracle accepted");
+                  vm.clearMockedCalls();
+                  vm.mockCall(fxnFeed.FXN_WETH_POOL(),abi.encodeWithSignature("price_oracle()"),abi.encode(uint256(0)));
+                  (ok,ret)=address(fxnFeed).staticcall(abi.encodeCall(FXNPriceFeedEthereum.latestRoundData,()));
+                  require(!ok && bytes4(ret)==FXNPriceFeedEthereum.InvalidFXNPrice.selector,"Zero FXN oracle accepted");
+                  vm.clearMockedCalls();
+                  (,int256 restored,,,)=fxnFeed.latestRoundData();require(restored==price,"Oracle restoration mismatch");
+              }
+              function test_29_migration_threshold_exact_and_positive_dust() public {
+                  _deploy();_configure();_configureScheduledRedeemSwap();
+                  _fundAndDeposit(20_000);
+                  require(IERC20(VAULT).totalSupply()==2_000_000,"Exact share threshold precondition");
+                  _tx("migration_at_exact_threshold_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),false);
+                  _tx("one_satoshi_dust_redeem",USER,VAULT,abi.encodeWithSignature("withdraw(uint256,address,address)",uint256(1),USER,USER),true);
+                  require(IERC20(VAULT).totalSupply()>0 && IERC20(VAULT).totalSupply()<2_000_000,"Positive dust precondition");
+                  _tx("public_maintenance_positive_dust_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),false);
+                  uint256 beforeWBTC=IERC20(WBTC).balanceOf(OWNER);
+                  _tx("positive_dust_migration",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),true);
+                  require(IERC20(WBTC).balanceOf(VAULT)==0 && IERC20(WBTC).balanceOf(OWNER)>beforeWBTC,"Positive dust sweep missing");
+              }
+
+              function test_30_all_public_configuration_getters() public {
+                  _deploy(); _configure();
+                  require(actionFuse.MARKET_ID()==49 && actionFuse.VERSION()==address(actionFuse) &&
+                      actionFuse.MANAGER()==POOL_MANAGER && actionFuse.POOL()==FXMINT_POOL &&
+                      actionFuse.WBTC()==WBTC && actionFuse.FXUSD()==FXUSD && actionFuse.VAULT()==VAULT,"Action fuse getters");
+                  require(balanceFuse.MARKET_ID()==49 && balanceFuse.VERSION()==address(balanceFuse) &&
+                      balanceFuse.VAULT()==VAULT && balanceFuse.FXMINT_WBTC_POOL()==FXMINT_POOL &&
+                      balanceFuse.FXMINT_POOL_MANAGER()==POOL_MANAGER && balanceFuse.WBTC()==WBTC &&
+                      balanceFuse.FXUSD()==FXUSD,"Balance fuse getters");
+                  require(ltvManager.MARKET_ID()==49 && ltvManager.VERSION()==address(ltvManager) &&
+                      ltvManager.VAULT()==VAULT && ltvManager.OWNER()==OWNER && ltvManager.POSITION_REGISTRY()==address(balanceFuse) &&
+                      ltvManager.POOL()==FXMINT_POOL && ltvManager.POOL_MANAGER()==POOL_MANAGER &&
+                      ltvManager.WBTC()==WBTC && ltvManager.FXUSD()==FXUSD &&
+                      ltvManager.FXMINT_ACTION_FUSE()==address(actionFuse) && ltvManager.targetLtvWad()==TARGET &&
+                      ltvManager.withdrawSlippageBps()==20,"LTV manager getters");
+                  require(harvestFuse.MARKET_ID()==17 && harvestFuse.VERSION()==address(harvestFuse) && harvestFuse.FXN()==FXN,"Harvest getters");
+                  require(migrateFuse.MARKET_ID()==49 && migrateFuse.VERSION()==address(migrateFuse) && migrateFuse.FEE_RECEIVER()==OWNER,"Migration getters");
+                  require(fxspBalance.MARKET_ID()==16 && fxspFuse.MARKET_ID()==16 && fxspFuse.VERSION()==address(fxspFuse) &&
+                      fxspFuse.FXSP()==FXSP && fxspFuse.FXUSD()==FXUSD,"fxSP getters");
+                  require(convexBalance.MARKET_ID()==17 && convexBalance.REGISTRY()==REGISTRY && convexBalance.PID()==37 &&
+                      convexFuse.MARKET_ID()==17 && convexFuse.VERSION()==address(convexFuse) && convexFuse.BOOSTER()==BOOSTER &&
+                      convexFuse.REGISTRY()==REGISTRY && convexFuse.GAUGE()==GAUGE && convexFuse.FXSP()==FXSP && convexFuse.PID()==37,"Convex getters");
+                  require(fxnFeed.decimals()==8 && fxnFeed.FXN()==FXN &&
+                      fxnFeed.WETH()==0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 &&
+                      fxnFeed.FXN_WETH_POOL()==0xC15F285679a1Ef2d25F53D4CbD0265E1D02F2A92 &&
+                      fxnFeed.ETH_USD_CHAINLINK()==0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419,"Oracle getters");
+                  _tx("owner_updates_getter_target",OWNER,address(ltvManager),abi.encodeWithSignature("setTargetLtvWad(uint256)",uint256(65e16)),true);
+                  _tx("owner_updates_getter_slippage",OWNER,address(ltvManager),abi.encodeWithSignature("setWithdrawSlippageBps(uint256)",uint256(30)),true);
+                  require(ltvManager.targetLtvWad()==65e16 && ltvManager.withdrawSlippageBps()==30,"Changed getters mismatch");
+              }
+
+              function test_31_harvest_during_pending_scheduled_exit() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap(); _configureSwapSubstrates(3e16);
+                  _fundAndDeposit(10_000_000); _openNft(); _up();
+                  vm.warp(block.timestamp+1 hours); vm.roll(block.number+300);
+                  uint256 shares=IERC20(VAULT).balanceOf(USER);
+                  _tx("pending_harvest_request",USER,WITHDRAW_MANAGER,abi.encodeWithSignature("requestShares(uint256)",shares),true);
+                  _tx("pending_harvest_approve",USER,VAULT,abi.encodeWithSignature("approve(address,uint256)",address(ltvManager),shares),true);
+                  _tx("pending_harvest_initialize",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  require(_hasPending(),"No pending request for harvest");
+                  uint256 initialWBTC=IERC20(WBTC).balanceOf(USER);
+                  _tx("public_harvest_during_pending_exit",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
+                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==shares,"Harvest changed pending ownership");
+                  vm.warp(_pendingUnlock()+2); vm.roll(block.number+20);
+                  for(uint256 i;i<8 && _hasPending();++i){
+                      _tx(string.concat("collect_after_pending_harvest_",vm.toString(i)),PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
+                  }
+                  require(!_hasPending() && IERC20(VAULT).balanceOf(USER)==0 && IERC20(WBTC).balanceOf(USER)>initialWBTC && _state().rawDebt==0,"Harvest prevented scheduled collection");
+              }
+
+              function test_25_live_dust_migration_leveraged_unwind() public {
+                  _deploy(); _configure(); _configureScheduledRedeemSwap();
+                  require(IERC20(VAULT).totalSupply()<2_000_000,"Not migration eligible");
+                  _tx("donate_real_wbtc_to_empty_migration_vault",WBTC_FUNDING_HOLDER,WBTC,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(10_000_000)),true);
+                  _openNft(); _up();
+                  require(_state().rawDebt>0 && _state().gaugeStakedShares>0,"Not leveraged");
+                  _tx("provide_idle_wbtc_for_migration_debt",WBTC_FUNDING_HOLDER,WBTC,abi.encodeWithSignature("transfer(address,uint256)",VAULT,uint256(100_000)),true);
+                  _tx("convert_idle_wbtc_for_migration_debt",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(100_000))),true);
+                  uint256 ownerBefore=IERC20(WBTC).balanceOf(OWNER);
+                  for(uint256 i;i<10;++i) {
+                      (uint128 requested,uint128 unlockAt)=IFxSPNavForManager(FXSP).redeemRequests(VAULT);
+                      if(requested>0 && block.timestamp<unlockAt) { vm.warp(uint256(unlockAt)+2); vm.roll(block.number+20); }
+                      _tx(string.concat("migration_unwind_step_",vm.toString(i)),OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),true);
+                      if(_positionId()==0 && IERC20(WBTC).balanceOf(VAULT)==0) break;
+                  }
+                  State memory end=_state();
+                  require(end.positionId==0 && end.rawDebt==0 && end.rawCollateral==0 && end.gaugeStakedShares==0 &&
+                      end.fxusdIdle==0 && end.fxspIdle==0 && end.wbtcIdle==0,"Migration incomplete");
+                  require(IERC20(WBTC).balanceOf(OWNER)>ownerBefore,"No migration payment");
+              }
+          
+          }
+          SOLIDITY
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("foundry.toml")
+          s=p.read_text()
+          assert s.count("[profile.default]")==1
+          p.write_text(s.replace("[profile.default]", '[profile.default]\nfs_permissions = [{ access = "read-write", path = "./simulation-output" }]'))
+          PY
+          forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
+          RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
+          set +e
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          EXIT_CODE=$?
+          set -e
+          grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
+          exit "$EXIT_CODE"
+      - name: Retain v68 fork evidence
+        if: always() && github.ref_name != 'cywbtc-v70-header-build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyBTCv72-candidate-fork-qualification
+          path: |
+            ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
+            ${{ runner.temp }}/cywbtc-ethereum/test/fork/
+          if-no-files-found: warn
           retention-days: 90
