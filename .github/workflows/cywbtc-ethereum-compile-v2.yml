@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v62 consolidated action fuse)
+name: cyWBTC Ethereum IPOR source compile v2 (v63 harvest migration public dispatcher)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct v61 and compile v62 consolidated action fuse
+      - name: Reconstruct v62 and compile v63 maintenance fuses
         shell: bash
         run: |
           set -euo pipefail
@@ -151,12 +151,22 @@ jobs:
           99080050226f8817f453b0346c6cdf35d4e98ebb7b24aba404d60b5f2c6f127b  contracts/fuses/fxmint/FXMintActionFuse.sol
           95023dea781eee15308aa89dff97ddf8aa93e77ce0bfa0f7edccda744593d197  contracts/fuses/fxmint/FXMintLTVManager.sol
           HASHES_V62
+          PATCH63="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv63.patch.gz"
+          printf '%s  %s\n' 3a429f31f1998b176cee4c3d7be536adc92faf90a4dff285304c3f6221fa1687 "$PATCH63" | sha256sum -c -
+          gzip -dc "$PATCH63" | patch --batch --forward -p1
+          sha256sum -c <<'HASHES_V63'
+          7141f06619f1641b8157166c908a18271b2c41fd36c6721ace8dc4c91a91a67a  contracts/fuses/fxmint/FXMintActionFuse.sol
+          103913173eebb0ec3f458fb5cc839444a520615a93ebfac0a0f094363b8e569c  contracts/fuses/fxmint/FXMintLTVManager.sol
+          89851222f99bf4c8df249b3494567774bbf338ffc29651c30860bcc00e88bd6a  contracts/fuses/fxmint/cyWBTCHarvestFuse.sol
+          47a4148218d81348bfd3d6622f54938632f97fa64c88eaa464fabe9885ecfc04  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          d7c0138867ce9665840cd05d0c4ea2fc088eb7c1d869b5290ad17ba09c0465b7  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
+          HASHES_V63
           forge --version
           cat foundry.toml
           forge build --sizes
           python3 - <<'PY'
           import pathlib,json
-          for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum"):
+          for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum","cyWBTCHarvestFuse","cyWBTCMigrateFuse","cyWBTCPublicActionFuse"):
               matches=list(pathlib.Path("out").rglob(name+".json"))
               assert len(matches)==1,(name,matches)
               a=json.loads(matches[0].read_text())
@@ -165,7 +175,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv62-compiler-artifacts
+          name: cyBTCv63-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
