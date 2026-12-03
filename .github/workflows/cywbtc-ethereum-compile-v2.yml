@@ -192,7 +192,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/cywbtc-ethereum"
-          unzip -oq "$RUNNER_TEMP/v19.zip" 'lib/forge-std/src/*' 'lib/openzeppelin-contracts/contracts/interfaces/IERC4626.sol'
+          unzip -oq "$RUNNER_TEMP/v19.zip" 'lib/forge-std/src/*' 'lib/openzeppelin-contracts/contracts/interfaces/IERC4626.sol' 'lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Metadata.sol'
           mkdir -p test/fork simulation-output
           cp "$GITHUB_WORKSPACE/cyWBTC-Ethereum/test/fork/CyWBTCSafetyFork_v1.t.sol" test/fork/
           printf '\nfs_permissions = [{ access = "read-write", path = "./simulation-output" }]\n' >> foundry.toml
