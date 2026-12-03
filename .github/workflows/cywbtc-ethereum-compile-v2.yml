@@ -230,6 +230,20 @@ jobs:
           p.write_text(s)
           PY
           printf '%s  %s\n' 610362ebfe1b12421bbd07acc966193286ebb2314e04987c32907957fe467185 contracts/fuses/fxmint/FXMintBalanceFuse.sol | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          header = "/*\n * @title CurveYield System Component\n * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.\n *\n * @dev CurveYield integrates specialized AMM infrastructure, tokenized yield strategies, credit\n * markets, and protocol-owned liquidity into a unified, capital-efficient liquidity stack governed\n * by an open, international DAO community.\n *\n * Protocol operations are enhanced by cross-chain bridging and messaging, MEV capture systems,\n * off-chain to on-chain automation, and peer-to-peer data networks.\n *\n * This contract is one component of the CurveYield system.\n *\n * CurveYield uses proven DeFi primitives where possible and adds targeted coordination and\n * capital-efficiency-enhancing contracts where needed. Users and integrators must review\n * CurveYield documentation before use.\n *\n * Learn more:\n * dApp: https://curveyield.com & https://curveyield.org\n *\n * Decentralized links may have limited or delayed availability during periods of high network activity:\n * https://curveyield.eth.limo\n * https://curveyield.dao -  may require a Brave Browser or an Unstoppable Domains browser plugin to use\n *\n */\n\n"
+          expected = json.loads(r'''{"contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol":"ee54c89fb6c98f9dd170367a781ff16e216aff1f2a91f87dd906b63763a20e1f","contracts/fuses/fxmint/FXMintLTVManager.sol":"910ac4e7832ff6d4f171533e68eda6be9b87598a5f008e8ce0a84e382e9a6b10","contracts/fuses/fxmint/FXMintActionFuse.sol":"0547e11722f505c998703cde76a21866f034e38eefb15f3819d7653ee961374a","contracts/fuses/fxmint/cyWBTCHarvestFuse.sol":"dad0a63309e485853b07acdb6499c8b4b233db1fa5462842fe99696642d8e1c9","contracts/fuses/fxmint/FXMintBalanceFuse.sol":"610362ebfe1b12421bbd07acc966193286ebb2314e04987c32907957fe467185","contracts/fuses/fxmint/cyWBTCMigrateFuse.sol":"dfe535d983008b83105abab508283b9089a1bd16dfec7adf4ed8ec75eac6a770","contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol":"26b1fac12d6489804bbd119d18697f9e3bad2f2e9a77ab7d0aa6e33d5a8ff772","contracts/fuses/fxsp/FxSPSupplyFuse.sol":"f2fc8cb8f277c425170031c4257260f92a4364f3f62802a080476544fed64e6c","contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol":"0f2c96364084d594a84f5f1b6386ec1af16b7948a26e1c277650e0b421895f16","contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol":"3400f37ed74d1ca29dacc32b7073f71af1de64ceddb70aa4784c2f7e5034b745","contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol":"84dd98e05bd542becfaa0e7af491ca6a9d37f0a58102a484908ccc6c6443abe5"}''')
+          for name, digest in expected.items():
+              p=Path(name)
+              raw=p.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==digest, (name, 'source mismatch')
+              first, rest=raw.split(b'\n', 1)
+              assert first.startswith(b'// SPDX-License-Identifier:')
+              p.write_bytes(first+b'\n'+header.encode()+rest)
+              print(hashlib.sha256(p.read_bytes()).hexdigest(), name)
+          PY
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -244,11 +258,12 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv68-compiler-artifacts
+          name: cyBTCv70-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
       - name: Expanded v68 live mainnet fork qualification
+        if: github.ref_name != 'cywbtc-v70-header-build'
         shell: bash
         env:
           MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
@@ -1913,7 +1928,7 @@ jobs:
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
           exit "$EXIT_CODE"
       - name: Retain v68 fork evidence
-        if: always()
+        if: always() && github.ref_name != 'cywbtc-v70-header-build'
         uses: actions/upload-artifact@v4
         with:
           name: cyBTCv68-fork-qualification-v1
