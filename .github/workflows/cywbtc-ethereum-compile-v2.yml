@@ -244,6 +244,14 @@ jobs:
               p.write_bytes(first+b'\n'+header.encode()+rest)
               print(hashlib.sha256(p.read_bytes()).hexdigest(), name)
           PY
+          printf '%s' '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' | base64 -d | gzip -d | patch -p1 --fuzz=0
+          sha256sum -c <<'HASHES_V71'
+          fecbcce592bb81b7fdced4b4e7149d09fbeabe00af94e4dd0b3c09147cc24f7f  contracts/fuses/fxmint/FXMintLTVManager.sol
+          9baab3973d6841962b26195fcc34fa4616e701f1e04819184f75db5507b6244e  contracts/fuses/fxmint/FXMintActionFuse.sol
+          a7c8136a3d565f34b7b9e544602d632c487e578b436f539334ae9e35e5cc2a22  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
+          bdad9fdcb0455f637b0bf5a9d6dc829b4db79823f19b8af3cc13c1bc2096caef  contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol
+          ba248891f91f4511fafa57319aa573e96ac7cda1d9f927b95e54f80e38423a9b  contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol
+          HASHES_V71
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -258,7 +266,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv70-compiler-artifacts
+          name: cyBTCv71-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
@@ -1740,8 +1748,8 @@ jobs:
                   require(IERC20(VAULT).totalSupply()>=2_000_000,"Non-dust precondition");
                   _tx("migration_non_dust_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,())),false);
                   _tx("migration_swap_non_dust_rejected",OWNER,VAULT,_fuseAction(address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.swapWBTCForFxUSD,(1))),false);
-                  _tx("unwind_non_dust_rejected",OWNER,VAULT,_fuseAction(address(ltvManager),abi.encodeCall(FXMintLTVManager.unwindEmptyVault,())),false);
-                  _tx("direct_unwind_rejected",OWNER,address(ltvManager),abi.encodeCall(FXMintLTVManager.unwindEmptyVault,()),false);
+                  _tx("unwind_non_dust_rejected",OWNER,VAULT,_fuseAction(address(ltvManager),abi.encodeWithSignature("unwindEmptyVault()")),false);
+                  _tx("direct_unwind_rejected",OWNER,address(ltvManager),abi.encodeWithSignature("unwindEmptyVault()"),false);
                   _tx("direct_harvest_rejected",OWNER,address(harvestFuse),abi.encodeCall(cyWBTCHarvestFuse.harvest,()),false);
                   _tx("direct_migration_rejected",OWNER,address(migrateFuse),abi.encodeCall(cyWBTCMigrateFuse.migrate,()),false);
                   _tx("active_nft_replacement_rejected",OWNER,VAULT,_fuseAction(address(actionFuse),abi.encodeCall(FXMintActionFuse.openNewPosition,())),false);
@@ -1931,7 +1939,7 @@ jobs:
         if: always() && github.ref_name != 'cywbtc-v70-header-build'
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv68-fork-qualification-v1
+          name: cyBTCv71-fork-qualification-v1
           path: |
             ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
             ${{ runner.temp }}/cywbtc-ethereum/test/fork/
