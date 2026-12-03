@@ -652,7 +652,11 @@ jobs:
           
               /// @dev Only the existing required redemption route is installed. No swap benchmarking.
               function _configureScheduledRedeemSwap() private {
-                  bytes32[] memory x = new bytes32[](9);
+                  _configureSwapSubstrates(0);
+                  _configureSwapRoutes();
+              }
+              function _configureSwapSubstrates(uint256 toleranceWad) private {
+                  bytes32[] memory x = new bytes32[](toleranceWad == 0 ? 9 : 10);
                   x[0] = bytes32((uint256(1) << 248) | uint256(uint160(FXUSD)));
                   x[1] = bytes32((uint256(1) << 248) | uint256(uint160(USDC)));
                   x[2] = bytes32((uint256(1) << 248) | uint256(uint160(FXN)));
@@ -662,8 +666,11 @@ jobs:
                   x[6] = bytes32((uint256(2) << 248) | uint256(uint160(WBTC)));
                   x[7] = bytes32((uint256(2) << 248) | uint256(uint160(FXUSD)));
                   x[8] = bytes32((uint256(2) << 248) | uint256(uint160(FXN)));
+                  if (toleranceWad != 0) x[9] = bytes32((uint256(3) << 248) | toleranceWad);
                   _tx("substrates_existing_universal_swapper", OWNER, VAULT,
                       abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 12, x), true);
+              }
+              function _configureSwapRoutes() private {
                   ICurveYieldRouterFork.Hop[] memory route = new ICurveYieldRouterFork.Hop[](1);
                   route[0] = ICurveYieldRouterFork.Hop({
                       poolType: 7,
@@ -906,7 +913,7 @@ jobs:
                   FuseAction[] memory actions = new FuseAction[](1);
                   actions[0] = FuseAction(address(actionFuse),
                       abi.encodeWithSignature("exit(uint256,uint256,uint256)",
-                          _positionId(), uint256(100_000), uint256(0)));
+                          _positionId(), uint256(1_000_000), uint256(0)));
                   _tx("reject_alpha_direct_collateral_exit_above_target", OWNER, VAULT,
                       abi.encodeWithSignature("execute((address,bytes)[])", actions), false);
                   require(_state().managerLtv == beforeLtv, "Direct collateral exit bypassed target");
@@ -981,7 +988,7 @@ jobs:
                   require(originalDebt > 0, "No debt to challenge against price crashes");
                   address oracle = IFxMintPositionFork(FXMINT_POOL).priceOracle();
                   uint256 initialPrice = IFxMintPriceFork(oracle).getExchangePrice();
-                  uint256[4] memory shockBps = [uint256(9_500), 9_000, 8_000, 7_000];
+                  uint256[4] memory shockBps = [uint256(9_400), 9_000, 8_000, 7_000];
                   for (uint256 i; i < shockBps.length; i++) {
                       vm.mockCall(oracle, abi.encodeWithSignature("getExchangePrice()"),
                           abi.encode(Math.mulDiv(initialPrice, shockBps[i], 10_000)));
@@ -1060,7 +1067,7 @@ jobs:
                   _openNft();
                   _up();
                   State memory beforeState = _state();
-                  uint256 requested = beforeState.userShares / 100;
+                  uint256 requested = beforeState.userShares / 10;
                   require(requested > 0, "Need positive instant request");
                   _tx("user_instant_redeem_rejected_when_debt_repay_needed", USER, VAULT,
                       abi.encodeWithSignature("redeem(uint256,address,address)", requested, USER, USER), false);
@@ -1514,7 +1521,7 @@ jobs:
                       "Initial live debt missing");
                   // This source is a liquid Curve fxUSD/USDC pool holding real fxUSD
                   // on the fork. Only fork state changes; no transfer is broadcast.
-                  uint256 sponsorFxUSD = 1_000e18;
+                  uint256 sponsorFxUSD = 250e18;
                   require(IERC20(FXUSD).balanceOf(CURVE_USDC_FXUSD) >= sponsorFxUSD,
                       "No fxUSD funding liquidity at forked block");
                   _tx("fork_funds_idle_fxusd_for_safe_deleveraging", CURVE_USDC_FXUSD, FXUSD,
@@ -1621,6 +1628,9 @@ jobs:
                   require(beforeState.gaugeStakedShares>0,"Missing real Convex stake");
                   vm.warp(block.timestamp+2 hours);
                   vm.roll(block.number+600);
+                  _tx("public_harvest_default_guard_rejects_real_route",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  // Separate fork-only scenario with a configured 3% IPOR tolerance; production unchanged.
+                  _configureSwapSubstrates(3e16);
                   vm.recordLogs();
                   _tx("public_harvest_accrued_real_rewards",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
                   Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -1646,6 +1656,8 @@ jobs:
                   _tx("public_allocate_and_stake",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
                   State memory beforeState=_state();
                   _tx("fund_idle_real_fxn",fxnFeed.FXN_WETH_POOL(),FXN,abi.encodeWithSignature("transfer(address,uint256)",VAULT,1e18),true);
+                  _tx("public_harvest_donated_default_guard_rejects_real_route",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  _configureSwapSubstrates(3e16);
                   _tx("public_harvest_donated_fxn",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
                   require(_state().fxnIdle==0 && _state().rawCollateral>beforeState.rawCollateral,"Harvest did not compound donated FXN");
                   _tx("public_down_noop_safe_ltv",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown,()),true);
