@@ -21,13 +21,9 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="$RUNNER_TEMP/cywbtc-ethereum"
-          DEPS="$RUNNER_TEMP/cywbtc-v19-deps"
-          mkdir -p "$ROOT" "$DEPS"
-          git fetch --no-tags --depth=1 origin 65d1023b9576a49e6de32d0b9f245d06e9c55a3b
-          git show 65d1023b9576a49e6de32d0b9f245d06e9c55a3b:cywbtc-ipor-source-v19/cyWBTC_IPOR_Source_v19_V7_Compiler_Repair.zip > "$RUNNER_TEMP/cywbtc-source-v19.zip"
-          printf '%s  %s\n' 41a55c5f5d33d0135d0b2ebde0ad8fc558b014060c9d99b15f2bf2bc46b79947 "$RUNNER_TEMP/cywbtc-source-v19.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/cywbtc-source-v19.zip" -d "$DEPS"
-          ln -s "$DEPS/lib" "$ROOT/lib"
+          mkdir -p "$ROOT/lib"
+          git clone --depth 1 --branch v5.0.2 https://github.com/OpenZeppelin/openzeppelin-contracts.git "$ROOT/lib/openzeppelin-contracts"
+          test "$(git -C "$ROOT/lib/openzeppelin-contracts" rev-parse HEAD)" = "dbb6104ce834628e473d2173bbc9d47f81a9eec3"
           INPUT="$GITHUB_WORKSPACE/cyWBTC-Ethereum/compile-input/cyBTCv55-manager.zip"
           printf '%s  %s\n' c9934a1387b548c28bbedeca6e7b2d951f07ef17c0cb8008daa8dd1a4de9049d "$INPUT" | sha256sum -c -
           unzip -q "$INPUT" -d "$ROOT"
