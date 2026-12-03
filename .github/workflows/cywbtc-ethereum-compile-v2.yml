@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v63 harvest migration public dispatcher)
+name: cyWBTC Ethereum IPOR source compile v2 (v64 public maintenance guard)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct v62 and compile v63 maintenance fuses
+      - name: Reconstruct v63 and compile v64 public dispatcher
         shell: bash
         run: |
           set -euo pipefail
@@ -161,6 +161,21 @@ jobs:
           47a4148218d81348bfd3d6622f54938632f97fa64c88eaa464fabe9885ecfc04  contracts/fuses/fxmint/cyWBTCMigrateFuse.sol
           d7c0138867ce9665840cd05d0c4ea2fc088eb7c1d869b5290ad17ba09c0465b7  contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol
           HASHES_V63
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol")
+          s=p.read_text()
+          old="""        (address pending,,,,,,,) = LTV_MANAGER.pendingRequest();
+                  // Public maintenance must not consume assets reserved for a scheduled
+                  // exit, nor re-open positions when the vault has no outstanding shares.
+                  if (pending != address(0) || IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"""
+          # The source indentation is eight spaces, including the continuation lines.
+          old="\n".join([old.splitlines()[0]]+[line[10:] for line in old.splitlines()[1:]])
+          new="        // Do not re-open positions when the vault has no outstanding shares.\n        if (IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          printf '%s  %s\n' 8603881e526c9a65a95f8cfd87d969dd2339a3c50bfd5829f05aef41a78b31d9 contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol | sha256sum -c -
           forge --version
           cat foundry.toml
           forge build --sizes
@@ -175,7 +190,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv63-compiler-artifacts
+          name: cyBTCv64-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
