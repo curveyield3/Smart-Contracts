@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v61 direct fxSP)
+name: cyWBTC Ethereum IPOR source compile v2 (v62 consolidated action fuse)
 on:
   push:
     paths:
@@ -16,7 +16,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
-      - name: Reconstruct exact v60 inputs and apply v61 integration
+      - name: Reconstruct v61 and compile v62 consolidated action fuse
         shell: bash
         run: |
           set -euo pipefail
@@ -83,12 +83,80 @@ jobs:
           f2fc8cb8f277c425170031c4257260f92a4364f3f62802a080476544fed64e6c  contracts/fuses/fxsp/FxSPSupplyFuse.sol
           ee54c89fb6c98f9dd170367a781ff16e216aff1f2a91f87dd906b63763a20e1f  contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol
           HASHES
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('contracts/fuses/fxmint')
+          cp=p/'FXMintCollateralFuse.sol'
+          mp=p/'FXMintLTVManager.sol'
+          a=cp.read_text()
+          m=mp.read_text()
+          def rep(s,x,y):
+              assert s.count(x)==1,(x,s.count(x))
+              return s.replace(x,y)
+          a=rep(a,'    function collateralToken() external view returns (address);','    function collateralToken() external view returns (address);\n    function fxUSD() external view returns (address);')
+          a=rep(a,'interface IFXMintFullCloseFxUSD {\n    function fxUSD() external view returns (address);\n}\n','')
+          a=rep(a,'contract FXMintCollateralFuse is IFuseCommon {','contract FXMintActionFuse is IFuseCommon {')
+          a=rep(a,'    address public immutable WBTC;','    address public immutable WBTC;\n    address public immutable FXUSD;')
+          a=rep(a,'        WBTC = wbtc_;','        WBTC = wbtc_;\n        FXUSD = IFXMintCollateralPool(pool_).fxUSD();')
+          a=rep(a,'    event FXMintPositionClosed(address indexed fuse, uint256 indexed positionId, uint256 returnedWBTC, uint256 spentFXUSD);','    event FXMintPositionClosed(address indexed fuse, uint256 indexed positionId, uint256 returnedWBTC, uint256 spentFXUSD);\n    event FXMintBorrow(address indexed fuse, uint256 indexed positionId, uint256 receivedFxUSD);\n    event FXMintRepay(address indexed fuse, uint256 indexed positionId, uint256 spentFxUSD);')
+          a=rep(a,'    function _supply(uint256 positionId, uint256 amountWBTC, int256 debtDelta) private {','''    /// @notice Borrow only through the vault-self LTV manager path.
+              function borrowDebt(uint256 positionId, uint256 amountFxUSD, uint256 minReceived)
+                  external returns (uint256 received)
+              {
+                  if (msg.sender != VAULT) revert OnlyRegisteredRiskManager();
+                  if (amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
+                  (uint256 beforeBalance, uint256 afterBalance) = _operateDebt(positionId, int256(amountFxUSD));
+                  received = afterBalance - beforeBalance;
+                  if (received < minReceived) revert InsufficientReceived(received, minReceived);
+                  emit FXMintBorrow(VERSION, positionId, received);
+              }
+          
+              /// @notice Repay debt; useMaxDebt selects the native full-repayment sentinel.
+              function repayDebt(uint256 positionId, uint256 amountFxUSD, bool useMaxDebt, uint256 maxSpent)
+                  external returns (uint256 spent)
+              {
+                  if (!useMaxDebt && (amountFxUSD == 0 || amountFxUSD > uint256(type(int256).max))) revert InvalidAmount();
+                  (uint256 beforeBalance, uint256 afterBalance) = _operateDebt(
+                      positionId, useMaxDebt ? type(int256).min : -int256(amountFxUSD));
+                  spent = beforeBalance - afterBalance;
+                  if (spent > maxSpent) revert ExcessiveRepayment(spent, maxSpent);
+                  emit FXMintRepay(VERSION, positionId, spent);
+              }
+          
+              function _operateDebt(uint256 positionId, int256 debtDelta)
+                  private returns (uint256 beforeBalance, uint256 afterBalance)
+              {
+                  if (address(this) != VAULT) revert IncorrectExecutionContext();
+                  _onlyOwned(positionId);
+                  beforeBalance = IERC20(FXUSD).balanceOf(address(this));
+                  IFXMintCollateralManager(MANAGER).operate(POOL, positionId, 0, debtDelta, false);
+                  afterBalance = IERC20(FXUSD).balanceOf(address(this));
+              }
+          
+              function _supply(uint256 positionId, uint256 amountWBTC, int256 debtDelta) private {''')
+          a=rep(a,'        address stable = IFXMintFullCloseFxUSD(POOL).fxUSD();\n','')
+          a=a.replace('IERC20(stable)','IERC20(FXUSD)')
+          m=rep(m,'        address fxMintBorrowFuse;\n        address fxMintCollateralFuse;','        address fxMintActionFuse;')
+          m=rep(m,'    address public immutable FXMINT_BORROW_FUSE;\n    address public immutable FXMINT_COLLATERAL_FUSE;','    address public immutable FXMINT_ACTION_FUSE;')
+          m=rep(m,'        FXMINT_BORROW_FUSE = a.fxMintBorrowFuse;\n        FXMINT_COLLATERAL_FUSE = a.fxMintCollateralFuse;','        FXMINT_ACTION_FUSE = a.fxMintActionFuse;')
+          m=m.replace('FXMINT_BORROW_FUSE','FXMINT_ACTION_FUSE').replace('FXMINT_COLLATERAL_FUSE','FXMINT_ACTION_FUSE')
+          m=rep(m,'"enter(uint256,uint256,uint256)", id, borrow, uint256(0)','"borrowDebt(uint256,uint256,uint256)", id, borrow, uint256(0)')
+          m=rep(m,'"exit(uint256,uint256,bool,uint256)", id, debtReduction, debtReduction >= beforeDebt, budget','"repayDebt(uint256,uint256,bool,uint256)", id, debtReduction, debtReduction >= beforeDebt, budget')
+          (p/'FXMintActionFuse.sol').write_text(a)
+          mp.write_text(m)
+          cp.unlink()
+          (p/'FXMintBorrowFuse.sol').unlink()
+          PY
+          sha256sum -c <<'HASHES_V62'
+          99080050226f8817f453b0346c6cdf35d4e98ebb7b24aba404d60b5f2c6f127b  contracts/fuses/fxmint/FXMintActionFuse.sol
+          95023dea781eee15308aa89dff97ddf8aa93e77ce0bfa0f7edccda744593d197  contracts/fuses/fxmint/FXMintLTVManager.sol
+          HASHES_V62
           forge --version
           cat foundry.toml
           forge build --sizes
           python3 - <<'PY'
           import pathlib,json
-          for name in ("FXMintLTVManager","FXMintCollateralFuse","FXMintBalanceFuse","FXMintBorrowFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum"):
+          for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum"):
               matches=list(pathlib.Path("out").rglob(name+".json"))
               assert len(matches)==1,(name,matches)
               a=json.loads(matches[0].read_text())
@@ -97,7 +165,7 @@ jobs:
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv61-compiler-artifacts
+          name: cyBTCv62-compiler-artifacts
           path: ${{ runner.temp }}/cywbtc-ethereum/out/
           if-no-files-found: error
           retention-days: 90
