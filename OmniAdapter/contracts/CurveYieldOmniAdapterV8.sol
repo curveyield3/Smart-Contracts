@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// @custom:version v12 — per-position multi-token converter extension; native adapter selectors preserved.
+// @custom:version v13 — remove redundant position valuation and accounting work.
 /**
  * @title CurveYield System Component
  * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.
@@ -295,9 +295,9 @@ contract CurveYieldOmniAdapterV8 {
         return asset;
     }
     function keyOf(uint8 mode,address target,bytes32 marketId,address auxiliary) public view returns(bytes32) {
-        return keccak256(abi.encode("curveyield/omni-v8",address(this),mode,target,marketId,auxiliary));
+        return keccak256(idData(mode,target,marketId,auxiliary));
     }
-    function idData(uint8 mode,address target,bytes32 marketId,address auxiliary) external view returns(bytes memory) {
+    function idData(uint8 mode,address target,bytes32 marketId,address auxiliary) public view returns(bytes memory) {
         return abi.encode("curveyield/omni-v8",address(this),mode,target,marketId,auxiliary);
     }
     /// @notice Share-token units transferred directly by the operator (or others),
@@ -317,8 +317,6 @@ contract CurveYieldOmniAdapterV8 {
     function marketAt(uint256 index) external view returns(bytes32 key,MarketRef memory market) {
         key=active[index];market=markets[key];
     }
-    // Native Morpho Vault V2 cap ID: use keccak256(idData(...)).
-    function _capId(bytes32 key) private pure returns(bytes32){return key;}
     function _approve(address token,address spender,uint256 amount) internal {
         (bool success,bytes memory ret)=token.call(
             abi.encodeWithSelector(bytes4(0x095ea7b3),spender,amount)
@@ -375,34 +373,35 @@ contract CurveYieldOmniAdapterV8 {
         _checkMarketAsset(token);
     }
 
-    function _value(bytes32 key) private view returns(uint256) {
-        return markets[key].credit+_valueInVault(markets[key].token,_marketValue(key));
+    function _value(bytes32 key) private view returns(uint256 value,uint256 raw) {
+        raw=_marketValue(key);
+        value=markets[key].credit+_valueInVault(markets[key].token,raw);
     }
     function _valueInVault(address,uint256 amount) internal view virtual returns(uint256) {return amount;}
     function _convertDeposit(address,uint256 amount) internal virtual returns(uint256) {return amount;}
-    function _marketValue(bytes32 key) internal view returns(uint256 amount) {
+    function _marketValue(bytes32 key) internal view returns(uint256) {
         MarketRef storage m=markets[key];
         if(m.target==address(0))return 0;
         if(m.mode==ERC4626) {
-            return amount+ICYV8ERC4626(m.target).previewRedeem(m.trackedShares);
+            return ICYV8ERC4626(m.target).previewRedeem(m.trackedShares);
         }
         if(m.mode==YEARN_V2) {
             uint256 scale=10**uint256(ICYV8YearnV2(m.target).decimals());
-            return amount+CYV8Math.mulDiv(m.trackedShares,ICYV8YearnV2(m.target).pricePerShare(),scale);
+            return CYV8Math.mulDiv(m.trackedShares,ICYV8YearnV2(m.target).pricePerShare(),scale);
         }
         if(m.mode==LIQUITY_BOLD) {
-            return amount+ICYV8LiquityBold(m.target).getCompoundedBoldDeposit(address(this))
+            return ICYV8LiquityBold(m.target).getCompoundedBoldDeposit(address(this))
                 +ICYV8LiquityBold(m.target).getDepositorYieldGainWithPending(address(this));
         }
         if(m.mode==BEEFY_V7) {
             uint256 shares=m.trackedShares;
-            return amount+CYV8Math.mulDiv(shares,ICYV8Beefy(m.target).getPricePerFullShare(),SCALE);
+            return CYV8Math.mulDiv(shares,ICYV8Beefy(m.target).getPricePerFullShare(),SCALE);
         }
-        if(m.mode==AAVE_V3)return amount+ICYV8AToken(m.auxiliary).balanceOf(address(this));
-        if(m.mode==COMPOUND)return amount+ICYV8Comet(m.target).balanceOf(address(this));
-        if(m.mode==AAVE_V4)return amount+ICYV8AaveSpoke(m.target).getUserSuppliedAssets(uint256(m.marketId),address(this));
+        if(m.mode==AAVE_V3)return ICYV8AToken(m.auxiliary).balanceOf(address(this));
+        if(m.mode==COMPOUND)return ICYV8Comet(m.target).balanceOf(address(this));
+        if(m.mode==AAVE_V4)return ICYV8AaveSpoke(m.target).getUserSuppliedAssets(uint256(m.marketId),address(this));
         if(m.mode==MORPHO) {
-            if(m.trackedShares==0)return amount;
+            if(m.trackedShares==0)return 0;
             ICYV8Morpho.Market memory market=ICYV8Morpho(m.target).market(m.marketId);
             uint256 supplied=uint256(market.totalSupplyAssets);
             uint256 shares=uint256(market.totalSupplyShares);
@@ -421,7 +420,7 @@ contract CurveYieldOmniAdapterV8 {
                     }
                 }
             }
-            return amount+CYV8Math.mulDiv(m.trackedShares,supplied+1,shares+1e6);
+            return CYV8Math.mulDiv(m.trackedShares,supplied+1,shares+1e6);
         }
         if(m.mode==DOLOMITE||m.mode==DOLOMITE_ISOLATED) {
             address account=address(this);
@@ -434,15 +433,18 @@ contract CurveYieldOmniAdapterV8 {
             ICYV8Dolomite.SignedWei memory w=ICYV8Dolomite(m.auxiliary).getAccountWei(
                 ICYV8Dolomite.Account(account,accountNumber),actualMarketId);
             if(!w.sign&&w.value!=0)revert InvalidMarket();
-            return amount+w.value;
+            return w.value;
         }
         revert UnsupportedMode();
     }
     function realAssets() external view returns(uint256 total) {
-        for(uint256 i;i<active.length;++i)total+=_value(active[i]);
+        for(uint256 i;i<active.length;++i){
+            (uint256 value,)=_value(active[i]);
+            total+=value;
+        }
     }
-    function positionAssets(uint8 mode,address target,bytes32 marketId,address auxiliary) external view returns(uint256) {
-        return _value(keyOf(mode,target,marketId,auxiliary));
+    function positionAssets(uint8 mode,address target,bytes32 marketId,address auxiliary) external view returns(uint256 value) {
+        (value,)=_value(keyOf(mode,target,marketId,auxiliary));
     }
 
     function _deposit(MarketRef storage m,uint256 amount,bytes memory extra) private returns(uint256 minted) {
@@ -517,7 +519,6 @@ contract CurveYieldOmniAdapterV8 {
         uint256 reserve=held-tracked;
         if(reserveUsed>reserve)reserveUsed=reserve;
         uint256 principalBurned=burned-reserveUsed;
-        if(principalBurned>tracked)revert InsufficientAssets();
         m.trackedShares=tracked-principalBurned;
         if(reserveUsed!=0)emit RoundingReserveConsumed(
             keyOf(ERC4626,m.target,bytes32(0),address(0)),reserveUsed
@@ -531,7 +532,7 @@ contract CurveYieldOmniAdapterV8 {
             uint256 pps=ICYV8Beefy(m.target).getPricePerFullShare();
             if(pps==0)revert InsufficientAssets();
             uint256 shares=CYV8Math.mulDiv(amount,SCALE,pps);
-            if(CYV8Math.mulDiv(shares,pps,SCALE)<amount)++shares;
+            if(mulmod(amount,SCALE,pps)!=0)++shares;
             ICYV8Beefy(m.target).withdraw(shares);
             uint256 afterShares=ICYV8Token(m.target).balanceOf(address(this));
             if(afterShares>=beforeShares||beforeShares-afterShares>m.trackedShares)revert InsufficientAssets();
@@ -556,7 +557,7 @@ contract CurveYieldOmniAdapterV8 {
             uint256 scale=10**uint256(ICYV8YearnV2(m.target).decimals());
             uint256 pps=ICYV8YearnV2(m.target).pricePerShare();
             uint256 shares=CYV8Math.mulDiv(amount,scale,pps);
-            if(CYV8Math.mulDiv(shares,pps,scale)<amount)++shares;
+            if(mulmod(amount,scale,pps)!=0)++shares;
             if(shares>m.trackedShares)revert InsufficientAssets();
             uint256 maxLoss=extra.length==0?0:abi.decode(extra,(uint256));
             if(maxLoss>10000)revert InvalidInput();
@@ -584,14 +585,15 @@ contract CurveYieldOmniAdapterV8 {
         uint256 needed=assets-m.credit;
         uint256 received=_withdrawForVault(key,m,needed,extra);
         if(received<needed)revert InsufficientAssets();
-        m.credit=m.credit+received-assets;
+        m.credit=received-needed;
     }
 
-    function _response(bytes32 key,uint256 previous) private view returns(bytes32[] memory ids,int256 change) {
-        uint256 current=_value(key);
+    function _response(bytes32 key,uint256 previous) private view returns(bytes32[] memory ids,int256 change,uint256 raw) {
+        uint256 current;
+        (current,raw)=_value(key);
         if(current>uint256(type(int256).max)||previous>uint256(type(int256).max))revert ValuationOverflow();
         ids=new bytes32[](1);
-        ids[0]=_capId(key);
+        ids[0]=key;
         change=int256(current)-int256(previous);
     }
 
@@ -617,11 +619,10 @@ contract CurveYieldOmniAdapterV8 {
             indexPlusOne[key]=active.length+1;active.push(key);
             emit EnteredMarket(key,target,mode);
         }else {
-            if(m.mode!=mode||m.target!=target|| (mode==DOLOMITE&&m.auxiliary!=aux))revert InvalidMarket();
             if(mode==MORPHO||mode==DOLOMITE_ISOLATED) _validate(mode,target,marketId,aux,extra);
             else if(extra.length!=0)revert InvalidInput();
         }
-        uint256 previous=ICYV8Parent(parentVault).allocation(_capId(key));
+        uint256 previous=ICYV8Parent(parentVault).allocation(key);
         uint256 amount=assets+m.credit;
         if(amount!=0){
             m.credit=0;
@@ -631,7 +632,7 @@ contract CurveYieldOmniAdapterV8 {
             _approve(m.token,target,0);
             if(minted<minShares)revert InsufficientAssets();
         }else if(minShares!=0)revert InvalidInput();
-        (ids,change)=_response(key,previous);
+        (ids,change,)=_response(key,previous);
     }
 
     // data uses identical tuple, but minShares is interpreted as minAssets
@@ -643,16 +644,17 @@ contract CurveYieldOmniAdapterV8 {
             abi.decode(data,(uint8,address,bytes32,address,uint256,bytes));
         bytes32 key=keyOf(mode,target,marketId,aux);
         MarketRef storage m=markets[key];
-        if(m.target!=target||m.target==address(0)||m.mode!=mode)revert InvalidMarket();
+        if(m.target==address(0))revert InvalidMarket();
         if(mode==MORPHO||mode==DOLOMITE_ISOLATED)_validate(mode,target,marketId,aux,extra);
         else if(mode==YEARN_V2){if(extra.length!=0&&extra.length!=32)revert InvalidInput();}
         else if(extra.length!=0)revert InvalidInput();
         if(assets<minAssets)revert InsufficientAssets();
-        uint256 previous=ICYV8Parent(parentVault).allocation(_capId(key));
+        uint256 previous=ICYV8Parent(parentVault).allocation(key);
         _release(key,assets,extra);
-        (ids,change)=_response(key,previous);
+        uint256 raw;
+        (ids,change,raw)=_response(key,previous);
         // Remove completely exited positions; cap/ownership rights stay in Vault V2.
-        if(m.trackedShares==0&&m.credit==0&&_marketValue(key)==0){
+        if(m.trackedShares==0&&m.credit==0&&raw==0){
             uint256 index=indexPlusOne[key]-1;
             uint256 last=active.length-1;
             if(index!=last){
