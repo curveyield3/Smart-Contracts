@@ -249,7 +249,7 @@ contract CurveYieldOmniAdapterV8 {
         address auxiliary;// Aave V3 aToken or Dolomite margin; zero otherwise
         bytes32 marketId; // Morpho market ID, Aave V4 reserve ID or Dolomite market ID
         uint8 mode;
-        uint256 credit;   // Surplus underlying from an exact withdrawal; market-attributed
+        uint256 credit;   // Surplus parent-vault asset from an exact withdrawal; market-attributed
         uint256 trackedShares; // Excludes operator-seeded rounding shares from NAV (and unsolicited share donations)
     }
     mapping(bytes32 key=>MarketRef) public markets;
@@ -559,7 +559,6 @@ contract CurveYieldOmniAdapterV8 {
         uint256 beforeAssets=ICYV8Token(token).balanceOf(address(this));
         _withdraw(m,needed,extra);
         received=ICYV8Token(token).balanceOf(address(this))-beforeAssets;
-        if(received<needed)revert InsufficientAssets();
     }
     function _release(bytes32 key,MarketRef storage m,uint256 assets,bytes memory extra) private {
         if(assets<=m.credit) {
@@ -611,10 +610,9 @@ contract CurveYieldOmniAdapterV8 {
         if(amount!=0){
             m.credit=0;
             amount=_convertDeposit(amount);
-            address token=marketAsset();
-            _approve(token,target,amount);
+            _approve(marketAsset(),target,amount);
             uint256 minted=_deposit(m,amount,extra);
-            _approve(token,target,0);
+            _approve(marketAsset(),target,0);
             if(minted<minShares)revert InsufficientAssets();
         }else if(minShares!=0)revert InvalidInput();
         (ids,change)=_response(key,previous);
@@ -799,6 +797,7 @@ contract CurveYieldOmniAdapterConverterV1 is CurveYieldOmniAdapterV8 {
             if(mulmod(needed,available,guarded)!=0)++marketAmount;
         }
         uint256 redeemed=super._withdrawForVault(key,m,marketAmount,extra);
+        if(redeemed<marketAmount)revert InsufficientAssets();
         return _swap(convertedAsset,asset,redeemed,needed);
     }
 }
