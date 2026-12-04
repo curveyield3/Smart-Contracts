@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   katana-v2:
+    if: github.ref != 'refs/heads/morpho-tax-v3-v4-comparison'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -109,3 +110,52 @@ jobs:
         run: |
           forge script cyvbUSDC/yearn-morpho-optimizer/script/DeployCurveYieldVbUSDCYearn_v2.s.sol:DeployCurveYieldVbUSDCYearn_v2 \
             --rpc-url http://127.0.0.1:8545 -vvvv
+
+  fraxtal-factory-compile:
+    if: github.ref == 'refs/heads/morpho-tax-v3-v4-comparison'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile exact v4 factory for Fraxtal
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/taxvault-deps" --no-save --no-package-lock --ignore-scripts solc@0.8.30 @openzeppelin/contracts@4.9.6
+          export NODE_PATH="$RUNNER_TEMP/taxvault-deps/node_modules"
+          node <<'NODE'
+          const fs = require('fs'), solc = require('solc'), crypto = require('crypto');
+          const name='CurveYieldMorphoTaxVaultFactory_v4.sol';
+          const content=fs.readFileSync('MorphoTaxVault/comparison-v1/'+name,'utf8');
+          if(crypto.createHash('sha256').update(content).digest('hex') !== 'af5a2f6c5b5030a633e52f1d40dfabffd1c4dc44cebba72b68d3026f49cd88ff') throw Error('Source hash mismatch');
+          const input={language:'Solidity',sources:{[name]:{content}},settings:{optimizer:{enabled:true,runs:200},evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object','evm.deployedBytecode.object']}}}};
+          const deps={};
+          const a=JSON.parse(solc.compile(JSON.stringify(input),{import:p=>{try {const content=fs.readFileSync(require.resolve(p.replace('@openzeppelin-4/','@openzeppelin/')),'utf8');deps[p]={content};return {contents:content};}catch(e){return {error:String(e)}}}}));
+          for(const e of a.errors||[]) console.log(e.formattedMessage);
+          if((a.errors||[]).some(e=>e.severity==='error')) throw Error('Compilation failed');
+          const contract='CurveYieldMorphoTaxVaultFactoryV4';
+          const initial=a.contracts[name][contract];
+          Object.assign(input.sources,deps);
+          const b=JSON.parse(solc.compile(JSON.stringify(input)));
+          for(const e of b.errors||[]) console.log(e.formattedMessage);
+          if((b.errors||[]).some(e=>e.severity==='error')) throw Error('Closed-input compilation failed');
+          const final=b.contracts[name][contract];
+          if(initial.evm.bytecode.object!==final.evm.bytecode.object||initial.evm.deployedBytecode.object!==final.evm.deployedBytecode.object) throw Error('Build identity mismatch');
+          if(final.evm.deployedBytecode.object.length/2!==17030 || final.evm.bytecode.object.length/2!==17518) throw Error('Previous compiler measurement mismatch');
+          console.log('COMPILER='+solc.version());
+          const code=final.evm.bytecode.object;
+          for(let i=0;i<code.length;i+=2048) console.log('FACTORY_CODE_'+i+'='+code.slice(i,i+2048));
+          const source=Buffer.from(JSON.stringify(input)).toString('base64');
+          for(let i=0;i<source.length;i+=2048) console.log('VERIFY_INPUT_'+i+'='+source.slice(i,i+2048));
+          fs.writeFileSync('taxvault-standard.json',JSON.stringify(input));
+          fs.writeFileSync('taxvault-factory.json',JSON.stringify(final));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taxvault-factory-v4-build
+          path: |
+            taxvault-standard.json
+            taxvault-factory.json
