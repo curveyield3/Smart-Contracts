@@ -864,7 +864,7 @@ contract CurveYieldProtectedVaultFactory {
             address(this), protocolTreasury, maxVaultCreationFeeWei
         );
         controller = address(c);
-        vault = IVaultV2FactoryCY(c.MORPHO_VAULT_V2_FACTORY_FRAXTAL()).createVaultV2(address(this), asset, salt);
+        vault = IVaultV2FactoryCY(c.MORPHO_VAULT_V2_FACTORY_FRAXTAL()).createVaultV2(address(this), asset, keccak256(abi.encode(controller, salt)));
         taxVault = taxVaultFactory.createVault(vault, name, symbol, depositFeeBps, withdrawalFeeBps, controller);
 
         IVaultV2CY v = IVaultV2CY(vault);
