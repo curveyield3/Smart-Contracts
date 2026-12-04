@@ -81,17 +81,12 @@ pragma solidity 0.8.28;
  * if an integrated IRM is incompatible or reverts, blocking vault-wide reads.
  */
 
-interface ICYV8Factory { function isVaultV2(address vault) external view returns (bool); }
+interface ICYV8Factory {
+    function vaultV2(address owner,address asset,bytes32 salt) external view returns(address); function isVaultV2(address vault) external view returns (bool); }
 interface ICYV8Parent {
     function owner() external view returns(address);
-    function curator() external view returns(address);
     function asset() external view returns (address);
     function allocation(bytes32 id) external view returns (uint256);
-}
-interface ICYV8Controller {
-    function vault() external view returns(address);
-    function operator() external view returns(address);
-    function curator() external view returns(address);
 }
 interface ICYV8Token {
     function balanceOf(address account) external view returns (uint256);
@@ -865,22 +860,18 @@ contract OmniAdapterConverterFactory {
         return adapter!=address(0)&&adapterOf[msg.sender]==adapter;
     }
 
-    /// @notice Deploy one adapter for an existing official Vault V2; crossAsset is immutable.
+    /// @notice Deploy the adapter for a vault whose creation salt commits to its immutable cross-asset choice.
+    /// @dev Salt prefix = bytes8("CYCROSS1"), then mode byte (0 native-only, 1 cross-asset), then 23 random bytes.
     /// @dev Native fee is transferred immediately to the configured recipient.
     ///      This contract does not custody Vault V2 assets or approve markets.
-    function createAdapter(address vault,bool crossAsset) external payable returns (address deployed) {
+    function createAdapter(address vault,bytes32 salt) external payable returns (address deployed) {
         uint256 fee = creationFee;
         if(msg.value != fee) revert IncorrectFee(msg.value, fee);
         if(adapterOf[vault] != address(0)) revert AlreadyCreated();
-        if(!ICYV8Factory(vaultFactory).isVaultV2(vault)) revert InvalidVault();
-        address vaultOwner=ICYV8Parent(vault).owner();
-        address curator=ICYV8Parent(vault).curator();
-        if(msg.sender!=vaultOwner&&msg.sender!=curator){
-            ICYV8Controller controller=ICYV8Controller(vaultOwner);
-            if(vaultOwner!=curator||controller.vault()!=vault||
-               (controller.operator()!=msg.sender&&controller.curator()!=msg.sender))revert NotOwner();
-        }
-        deployed = address(new OmniAdapterConverter(vault,crossAsset?swapper:address(0)));
+        ICYV8Parent v=ICYV8Parent(vault);
+        if(bytes8(salt)!=bytes8("CYCROSS1")||uint8(salt[8])>1||
+           ICYV8Factory(vaultFactory).vaultV2(v.owner(),v.asset(),salt)!=vault)revert InvalidVault();
+        deployed = address(new OmniAdapterConverter(vault,salt[8]==0x01?swapper:address(0)));
         adapterOf[vault] = deployed;
         if(fee != 0) {
             (bool sent,) = feeRecipient.call{value: fee}("");
