@@ -46,6 +46,10 @@ jobs:
             const runtime = a.evm.deployedBytecode.object;
             if (!/^(?:[0-9a-fA-F]{2})+$/.test(creation) || !/^(?:[0-9a-fA-F]{2})+$/.test(runtime)) throw Error('Invalid bytecode '+name);
             console.log(name+' creation_bytes='+creation.length/2+' runtime_bytes='+runtime.length/2);
+            if (name === 'CurveYieldOmniIRMFactoryV3') {
+              console.log('OMNI_SHA256='+require('crypto').createHash('sha256').update(Buffer.from(creation,'hex')).digest('hex'));
+              for (let i=0; i<creation.length; i+=2048) console.log('OMNI_CODE_'+i+'='+creation.slice(i,i+2048));
+            }
             const args = a.abi.find(x=>x.type==='constructor')?.inputs?.length || 0;
             if (runtime.length/2 > 24576 || creation.length/2 + args*32 > 49152) throw Error('Bytecode limit '+name);
             if (name !== 'CurveYieldOmniIRMFactoryV3' && creation.length/2 > 24576) throw Error('Factory creation-code store runtime limit '+name);
