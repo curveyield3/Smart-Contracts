@@ -1,0 +1,58 @@
+name: Markets Omni IRM compile
+on:
+  push:
+    paths:
+      - 'Markets/OmniIRM/*_standard_v*.json'
+      - '.github/workflows/markets-omni-irm-compile.yml'
+permissions:
+  contents: read
+concurrency:
+  group: markets-omni-irm-compile-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Solidity compiler
+        run: npm install --prefix "$RUNNER_TEMP/omni-solc" --no-save --no-package-lock solc@0.8.30
+      - name: Compile exact Standard JSON and check bytecode limits
+        env:
+          SOLC_PATH: ${{ runner.temp }}/omni-solc/node_modules/solc
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const solc = require(process.env.SOLC_PATH);
+          console.log('Compiler:', solc.version());
+          if (!solc.version().startsWith('0.8.30+commit.73712a01')) process.exit(1);
+          const dir = 'Markets/OmniIRM';
+          const files = fs.readdirSync(dir).filter(f => /_standard_v\d+\.json$/.test(f));
+          if (files.length !== 1) throw Error('Expected one current Omni IRM build input');
+          const input = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+          const output = JSON.parse(solc.compile(input));
+          for (const e of output.errors || []) console.log(e.formattedMessage || e.message);
+          if ((output.errors || []).some(e => e.severity === 'error')) process.exit(1);
+          for (const name of ['CurveYieldOmniIRMFactoryV3','CurveYieldCollateralYieldIRMV4','CurveYieldEulerUtilizationIRMV3','CurveYieldLinearUtilizationIRMV2','CurveYieldImmutableStaticIRMV2','CurveYieldGovernedStaticIRMV3','CurveYieldTriggerMasterIRMV3']) {
+            const preferred = name === 'CurveYieldOmniIRMFactoryV3' ? '/CurveYieldOmniIRMFactoryV3.sol' : name === 'CurveYieldTriggerMasterIRMV3' ? '/CurveYieldTriggerMasterIRMV3.sol' : '/CurveYieldMorphoIRMsV8.sol';
+            const source = Object.keys(output.contracts).find(s => s.endsWith(preferred));
+            const a = output.contracts[source]?.[name];
+            if (!a) throw Error('Missing artifact: '+name);
+            const creation = a.evm.bytecode.object;
+            const runtime = a.evm.deployedBytecode.object;
+            if (!/^(?:[0-9a-fA-F]{2})+$/.test(creation) || !/^(?:[0-9a-fA-F]{2})+$/.test(runtime)) throw Error('Invalid bytecode '+name);
+            console.log(name+' creation_bytes='+creation.length/2+' runtime_bytes='+runtime.length/2);
+            const args = a.abi.find(x=>x.type==='constructor')?.inputs?.length || 0;
+            if (runtime.length/2 > 24576 || creation.length/2 + args*32 > 49152) throw Error('Bytecode limit '+name);
+            if (name !== 'CurveYieldOmniIRMFactoryV3' && creation.length/2 > 24576) throw Error('Factory creation-code store runtime limit '+name);
+          }
+          fs.writeFileSync('omni-irm-build-output.json',JSON.stringify(output));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: markets-omni-irm-build
+          path: omni-irm-build-output.json
