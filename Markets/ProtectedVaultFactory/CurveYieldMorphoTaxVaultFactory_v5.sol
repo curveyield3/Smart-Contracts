@@ -38,16 +38,29 @@ import "@openzeppelin-4/contracts/utils/math/Math.sol";
 import "@openzeppelin-4/contracts/interfaces/IERC4626.sol";
 import "@openzeppelin-4/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 
+error InvalidOwner();
+error DepositFeeTooHigh();
+error WithdrawalFeeTooHigh();
+error InvalidFeeReceiver();
+error APYSampleOutOfBounds();
+error ZeroShares();
+error ZeroAssets();
+error ZeroDeposit();
+error InvalidReceiver();
+error NoNetAssetsAdded();
+error MintExecutionShortfall();
+error InsufficientNetAssets();
+
 contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     using SafeERC20 for IERC20;
 
     IERC4626 public immutable morphoVault;
     IERC20 public immutable underlying;
-    uint256 public withdrawalFeeBps;
-    uint256 public depositFeeBps;
     CurveYieldMorphoTaxVaultFactoryV5 public immutable factory;
     uint8 private immutable _shareDecimals;
     address public adminFeeReceiver;
+    uint8 private _withdrawalFeeBps;
+    uint8 private _depositFeeBps;
 
     uint256 public constant FEE_DENOMINATOR = 10_000;
     uint256 public constant MAX_DEPOSIT_FEE_BPS = 150;
@@ -91,7 +104,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
         CurveYieldMorphoTaxVaultFactoryV5 _factory,
         address _owner
     ) ERC20(_name, _symbol) {
-        require(_owner != address(0), "Invalid owner");
+        if (!(_owner != address(0))) revert InvalidOwner();
         setDepositFeeBps(_depositFeeBps);
         setWithdrawalFeeBps(_withdrawalFeeBps);
         _transferOwnership(_owner);
@@ -104,16 +117,19 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
         _want.safeApprove(address(_morphoVault), type(uint256).max);
     }
 
+    function depositFeeBps() public view returns (uint256) { return _depositFeeBps; }
+    function withdrawalFeeBps() public view returns (uint256) { return _withdrawalFeeBps; }
+
     function setDepositFeeBps(uint256 newBps) public onlyOwner {
-        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Deposit fee exceeds 1.5%");
-        emit DepositFeeUpdated(depositFeeBps, newBps);
-        depositFeeBps = newBps;
+        if (!(newBps <= MAX_DEPOSIT_FEE_BPS)) revert DepositFeeTooHigh();
+        emit DepositFeeUpdated(_depositFeeBps, newBps);
+        _depositFeeBps = uint8(newBps);
     }
 
     function setWithdrawalFeeBps(uint256 newBps) public onlyOwner {
-        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Withdrawal fee exceeds 1.5%");
-        emit WithdrawalFeeUpdated(withdrawalFeeBps, newBps);
-        withdrawalFeeBps = newBps;
+        if (!(newBps <= MAX_DEPOSIT_FEE_BPS)) revert WithdrawalFeeTooHigh();
+        emit WithdrawalFeeUpdated(_withdrawalFeeBps, newBps);
+        _withdrawalFeeBps = uint8(newBps);
     }
 
     function decimals() public view override returns (uint8) {
@@ -126,7 +142,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     }
 
     function _cacheFeeRecipient(address receiver) private {
-        require(receiver != address(0) && receiver != address(this), "Invalid fee receiver");
+        if (!(receiver != address(0) && receiver != address(this))) revert InvalidFeeReceiver();
         adminFeeReceiver = receiver;
     }
 
@@ -135,7 +151,11 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     }
 
     function balance() public view returns (uint256) {
-        return want().balanceOf(address(this)) + morphoVault.convertToAssets(morphoVault.balanceOf(address(this)));
+        return _balance(available());
+    }
+
+    function _balance(uint256 idle) private view returns (uint256) {
+        return idle + morphoVault.convertToAssets(morphoVault.balanceOf(address(this)));
     }
 
     function available() public view returns (uint256) {
@@ -174,31 +194,41 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     }
 
     /// @notice Conservative entry quote including native Morpho share rounding.
-    function previewDeposit(uint256 assets) public view returns (uint256) {
-        uint256 fee = Math.mulDiv(assets, depositFeeBps, FEE_DENOMINATOR);
+    function _previewDepositCredit(uint256 assets) private view returns (uint256) {
+        uint256 fee = Math.mulDiv(assets, _depositFeeBps, FEE_DENOMINATOR);
         uint256 adminPayment = fee / 10;
         uint256 invested = assets - adminPayment;
         uint256 retained = fee - adminPayment;
         uint256 credited = morphoVault.convertToAssets(morphoVault.previewDeposit(invested));
         if (credited <= retained) return 0;
-        return convertToShares(Math.min(assets - fee, credited - retained));
+        return Math.min(assets - fee, credited - retained);
+    }
+
+    function previewDeposit(uint256 assets) public view returns (uint256) {
+        uint256 credited = _previewDepositCredit(assets);
+        return credited == 0 ? 0 : convertToShares(credited);
     }
 
     /// @notice Exact-share entry quote; adds native share-rounding headroom only if needed.
     function previewMint(uint256 shares) public view returns (uint256) {
         if (shares == 0) return 0;
         uint256 supply = totalSupply();
-        uint256 netAssets = supply == 0 ? shares : Math.mulDiv(shares, balance(), supply, Math.Rounding.Up);
-        uint256 gross = _grossFromNet(netAssets, depositFeeBps);
-        if (previewDeposit(gross) < shares) {
-            gross = _grossFromNet(netAssets + morphoVault.previewMint(1) + 1, depositFeeBps);
+        return _previewMint(shares, supply, supply == 0 ? 0 : balance());
+    }
+
+    function _previewMint(uint256 shares, uint256 supply, uint256 pool) private view returns (uint256) {
+        uint256 netAssets = supply == 0 ? shares : Math.mulDiv(shares, pool, supply, Math.Rounding.Up);
+        uint256 gross = _grossFromNet(netAssets, _depositFeeBps);
+        uint256 credited = _previewDepositCredit(gross);
+        if ((supply == 0 ? credited : Math.mulDiv(credited, supply, pool)) < shares) {
+            gross = _grossFromNet(netAssets + morphoVault.previewMint(1) + 1, _depositFeeBps);
         }
         return gross;
     }
 
     /// @notice Minimum share burn to receive exactly `assets` after the withdrawal fee.
     function previewWithdraw(uint256 assets) public view returns (uint256) {
-        uint256 gross = _grossFromNet(assets, withdrawalFeeBps);
+        uint256 gross = _grossFromNet(assets, _withdrawalFeeBps);
         uint256 supply = totalSupply();
         return supply == 0 ? gross : Math.mulDiv(gross, supply, balance(), Math.Rounding.Up);
     }
@@ -206,7 +236,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     /// @notice Assets delivered after the immutable withdrawal fee, rounded downward.
     function previewRedeem(uint256 shares) public view returns (uint256) {
         uint256 gross = convertToAssets(shares);
-        return gross - Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
+        return gross - Math.mulDiv(gross, _withdrawalFeeBps, FEE_DENOMINATOR);
     }
 
     function maxDeposit(address receiver) public pure returns (uint256) {
@@ -232,7 +262,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
 
     /// @notice Chronological observations, index zero is oldest retained checkpoint.
     function apySample(uint256 index) external view returns (uint256 timestamp, uint256 pps) {
-        require(index < apyCount, "APY_SAMPLE_OOB");
+        if (!(index < apyCount)) revert APYSampleOutOfBounds();
         uint256 oldest = (uint256(apyNext) + APY_SAMPLES - uint256(apyCount)) % APY_SAMPLES;
         APYSample memory sample = apyHistory[(oldest + index) % APY_SAMPLES];
         return (sample.timestamp, sample.pps);
@@ -248,6 +278,15 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
         }
     }
 
+    // The post-deposit NAV is already validated. No external valuation is needed.
+    function _tryUpdateAPYFromNAV(uint256 nav, uint256 supply) private {
+        if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
+        if (gasleft() <= APY_HOOK_GAS + APY_HOOK_RESERVE) return;
+        // Reject an unrepresentable PPS without risking a revert in the optional checkpoint.
+        if (nav / supply > type(uint216).max / WAD) return;
+        _recordAPY(Math.mulDiv(nav, WAD, supply));
+    }
+
     function _resetAPY() private {
         if (apyCount == 0) return;
         apyCount = 0;
@@ -259,7 +298,10 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     function _updateAPY() private {
         if (totalSupply() == 0) { _resetAPY(); return; }
         if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        uint256 pps = getPricePerFullShare();
+        _recordAPY(getPricePerFullShare());
+    }
+
+    function _recordAPY(uint256 pps) private {
         if (pps == 0 || pps > type(uint216).max) return;
         apyHistory[apyNext] = APYSample(uint40(block.timestamp), uint216(pps));
         apyNext = uint8((uint256(apyNext) + 1) % APY_SAMPLES);
@@ -348,43 +390,45 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
 
     /// @notice ERC-4626 exact-asset deposit, shares minted to `receiver`.
     function deposit(uint256 assets, address receiver) external nonReentrant returns (uint256 shares) {
-        return _depositAssets(assets, receiver, 0);
+        (shares,) = _depositAssets(assets, receiver, 0);
     }
 
     /// @notice ERC-4626 exact-share mint; reverts if NAV after investing is insufficient.
     function mint(uint256 shares, address receiver) external nonReentrant returns (uint256 assets) {
-        require(shares != 0, "Zero shares");
-        assets = previewMint(shares);
-        require(assets != 0, "Zero assets");
-        _depositAssets(assets, receiver, shares);
+        if (!(shares != 0)) revert ZeroShares();
+        (, assets) = _depositAssets(0, receiver, shares);
     }
 
     /// @dev Mint only against new net NAV, excluding the tax retained for shareholders.
-    function _depositAssets(uint256 _amount, address receiver, uint256 exactShares) private returns (uint256 shares) {
-        require(_amount != 0, "Zero deposit");
-        require(receiver != address(0), "Invalid receiver");
-        uint256 grossAssets = _amount;
-        uint256 wantBefore = underlying.balanceOf(address(this));
-        uint256 _pool = balance();
+    function _depositAssets(uint256 _amount, address receiver, uint256 exactShares) private returns (uint256 shares, uint256 grossAssets) {
+        if (!(_amount != 0 || exactShares != 0)) revert ZeroDeposit();
+        if (!(receiver != address(0))) revert InvalidReceiver();
+        uint256 wantBefore = available();
+        uint256 _pool = _balance(wantBefore);
         uint256 supply = totalSupply();
+        if (exactShares != 0) {
+            _amount = _previewMint(exactShares, supply, _pool);
+            if (!(_amount != 0)) revert ZeroAssets();
+        }
+        grossAssets = _amount;
         underlying.safeTransferFrom(msg.sender, address(this), _amount);
         _amount = underlying.balanceOf(address(this)) - wantBefore;
-        uint256 fee = Math.mulDiv(_amount, depositFeeBps, FEE_DENOMINATOR);
+        uint256 fee = Math.mulDiv(_amount, _depositFeeBps, FEE_DENOMINATOR);
         uint256 adminPayment = fee / 10;
         uint256 retained = fee - adminPayment;
         if (adminPayment != 0) underlying.safeTransfer(adminFeeReceiver, adminPayment);
         morphoVault.deposit(_amount - adminPayment, address(this));
         uint256 afterPool = balance();
-        require(afterPool > _pool && afterPool - _pool > retained, "No net assets added");
+        if (!(afterPool > _pool && afterPool - _pool > retained)) revert NoNetAssetsAdded();
         uint256 credited = Math.min(_amount - fee, afterPool - _pool - retained);
         uint256 affordableShares = supply == 0 ? credited : Math.mulDiv(credited, supply, _pool);
-        require(affordableShares != 0, "Zero shares");
+        if (!(affordableShares != 0)) revert ZeroShares();
         shares = exactShares == 0 ? affordableShares : exactShares;
-        require(shares <= affordableShares, "Mint execution shortfall");
+        if (!(shares <= affordableShares)) revert MintExecutionShortfall();
         _mint(receiver, shares);
         emit DepositFeeCharged(msg.sender, _amount, retained, adminPayment);
         emit Deposit(msg.sender, receiver, grossAssets, shares);
-        _tryUpdateAPY();
+        _tryUpdateAPYFromNAV(afterPool, supply + shares);
     }
 
     /// @notice Invest any directly transferred underlying in the same immutable Morpho vault.
@@ -407,34 +451,40 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     function withdraw(uint256 assets, address receiver, address owner)
         external nonReentrant returns (uint256 shares)
     {
-        require(assets != 0, "Zero assets");
-        shares = previewWithdraw(assets);
-        _withdrawShares(shares, receiver, owner, assets);
+        if (!(assets != 0)) revert ZeroAssets();
+        (, shares) = _withdrawShares(0, receiver, owner, assets);
     }
 
     /// @notice ERC-4626 exact-share redemption, transferring net assets to receiver.
     function redeem(uint256 shares, address receiver, address owner)
         external nonReentrant returns (uint256 assets)
     {
-        return _withdrawShares(shares, receiver, owner, 0);
+        (assets,) = _withdrawShares(shares, receiver, owner, 0);
     }
 
     /// @dev The retained 90% stays invested; only the payout and external fee are withdrawn.
     function _withdrawShares(uint256 _shares, address receiver, address owner, uint256 exactAssets)
-        private returns (uint256 assetsOut)
+        private returns (uint256 assetsOut, uint256 sharesBurned)
     {
-        require(_shares > 0, "Zero shares");
-        require(receiver != address(0), "Invalid receiver");
+        if (!(receiver != address(0))) revert InvalidReceiver();
+        uint256 supply = totalSupply();
+        uint256 b = available();
+        uint256 pool = supply == 0 ? 0 : _balance(b);
+        if (exactAssets != 0) {
+            uint256 gross = _grossFromNet(exactAssets, _withdrawalFeeBps);
+            _shares = supply == 0 ? gross : Math.mulDiv(gross, supply, pool, Math.Rounding.Up);
+        }
+        if (!(_shares > 0)) revert ZeroShares();
         if (msg.sender != owner) _spendAllowance(owner, msg.sender, _shares);
-        uint256 r = convertToAssets(_shares);
+        uint256 r = supply == 0 ? _shares : Math.mulDiv(_shares, pool, supply);
+        sharesBurned = _shares;
         _burn(owner, _shares);
-        uint256 fee = Math.mulDiv(r, withdrawalFeeBps, FEE_DENOMINATOR);
+        uint256 fee = Math.mulDiv(r, _withdrawalFeeBps, FEE_DENOMINATOR);
         uint256 adminPayment = fee / 10;
         uint256 netAssets = r - fee;
         assetsOut = exactAssets == 0 ? netAssets : exactAssets;
-        require(assetsOut <= netAssets, "Insufficient net assets");
+        if (!(assetsOut <= netAssets)) revert InsufficientNetAssets();
         uint256 payout = assetsOut + adminPayment;
-        uint256 b = available();
         if (b < payout) morphoVault.withdraw(payout - b, address(this), address(this));
         if (adminPayment != 0) underlying.safeTransfer(adminFeeReceiver, adminPayment);
         underlying.safeTransfer(receiver, assetsOut);
@@ -458,7 +508,7 @@ contract CurveYieldMorphoTaxVaultFactoryV5 is Ownable {
     }
 
     function setFeeRecipient(address newRecipient) public onlyOwner {
-        require(newRecipient != address(0), "Invalid fee receiver");
+        if (!(newRecipient != address(0))) revert InvalidFeeReceiver();
         emit FeeRecipientUpdated(feeRecipient, newRecipient);
         feeRecipient = newRecipient;
     }
