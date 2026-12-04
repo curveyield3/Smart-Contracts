@@ -152,6 +152,18 @@ jobs:
               fs.writeFileSync(name+'.json',JSON.stringify(a));
             }
             fs.writeFileSync(file+'.standard.json',JSON.stringify(input));
+            if(version==='30'){
+              for(const ir of [false,true]) for(const runs of [1,50,200,1000]){
+                const settings={...input.settings,viaIR:ir,optimizer:{enabled:true,runs}};
+                const result=JSON.parse(solc.compile(JSON.stringify({...input,settings})));
+                const errors=(result.errors||[]).filter(e=>e.severity==='error');
+                if(errors.length){console.log('MATRIX_ERROR',ir,runs,errors.map(e=>e.message).join('; '));continue;}
+                for(const name of ['CurveYieldMorphoTaxVaultV5','CurveYieldMorphoTaxVaultFactoryV5']){
+                  const a=result.contracts[file][name];
+                  console.log('MATRIX',ir,runs,name,'creation',a.evm.bytecode.object.length/2,'runtime',a.evm.deployedBytecode.object.length/2);
+                }
+              }
+            }
           }
           NODE
       - uses: actions/upload-artifact@v4
