@@ -50,7 +50,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     address public adminFeeReceiver;
 
     uint256 public constant FEE_DENOMINATOR = 10_000;
-    uint256 public constant MAX_DEPOSIT_FEE_BPS = 100;
+    uint256 public constant MAX_DEPOSIT_FEE_BPS = 150;
 
     // One vault-level ring; every observation contains its actual timestamp and PPS.
     // A checkpoint may be recorded at most once per 12 hours, including manual updates.
@@ -105,13 +105,13 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     }
 
     function setDepositFeeBps(uint256 newBps) public onlyOwner {
-        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Deposit fee exceeds 1%");
+        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Deposit fee exceeds 1.5%");
         emit DepositFeeUpdated(depositFeeBps, newBps);
         depositFeeBps = newBps;
     }
 
     function setWithdrawalFeeBps(uint256 newBps) public onlyOwner {
-        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Withdrawal fee exceeds 1%");
+        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Withdrawal fee exceeds 1.5%");
         emit WithdrawalFeeUpdated(withdrawalFeeBps, newBps);
         withdrawalFeeBps = newBps;
     }
