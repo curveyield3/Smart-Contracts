@@ -482,16 +482,18 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
         }
         sharesBurned = _shares;
         _burn(owner, _shares);
-        uint256 fee = Math.mulDiv(r, _withdrawalFeeBps, FEE_DENOMINATOR);
-        uint256 adminPayment = fee / 10;
-        uint256 netAssets = r - fee;
-        assetsOut = exactAssets == 0 ? netAssets : exactAssets;
-        if (assetsOut > netAssets) revert InsufficientNetAssets();
-        uint256 payout = assetsOut + adminPayment;
-        if (b < payout) morphoVault.withdraw(payout - b, address(this), address(this));
-        if (adminPayment != 0) underlying.safeTransfer(adminFeeReceiver, adminPayment);
-        underlying.safeTransfer(receiver, assetsOut);
-        emit WithdrawalFeeCharged(owner, r, fee - adminPayment, adminPayment);
+        {
+            uint256 fee = Math.mulDiv(r, _withdrawalFeeBps, FEE_DENOMINATOR);
+            uint256 adminPayment = fee / 10;
+            uint256 netAssets = r - fee;
+            assetsOut = exactAssets == 0 ? netAssets : exactAssets;
+            if (assetsOut > netAssets) revert InsufficientNetAssets();
+            uint256 payout = assetsOut + adminPayment;
+            if (b < payout) morphoVault.withdraw(payout - b, address(this), address(this));
+            if (adminPayment != 0) underlying.safeTransfer(adminFeeReceiver, adminPayment);
+            underlying.safeTransfer(receiver, assetsOut);
+            emit WithdrawalFeeCharged(owner, r, fee - adminPayment, adminPayment);
+        }
         emit Withdraw(msg.sender, receiver, owner, assetsOut, _shares);
         _tryUpdateAPY();
     }
