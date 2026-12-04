@@ -383,6 +383,8 @@ contract CurveYieldProtectedVaultController {
         v.setCurator(address(this));
         v.submit(abi.encodeCall(IVaultV2CY.setIsAllocator, (address(this), true)));
         v.setIsAllocator(address(this), true);
+        // Native maxRate defaults to zero; allow recognition of donated tax in gateway vaults.
+        if (taxVault != address(0)) v.setMaxRate(2e18 / YEAR);
 
         bytes memory recipientData = abi.encodeCall(
             IVaultV2CY.setPerformanceFeeRecipient, (address(performanceFeeCustody))
