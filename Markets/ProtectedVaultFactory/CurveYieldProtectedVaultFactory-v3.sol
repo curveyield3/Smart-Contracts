@@ -315,6 +315,17 @@ contract CurveYieldProtectedVaultController {
 
     /// @notice Create the only vault that this controller can manage.
     /// @dev Exact native FRAX fee is sent to the current CurveYield protocol recipient atomically.
+    /// @notice Register the factory-created native vault before the ordinary initialization.
+    function prepareTaxedVault(address nativeVault, address wrapper) external onlyOperator {
+        if (initialized || address(vault) != address(0)) revert AlreadyInitialized();
+        if (nativeVault == address(0) || wrapper == address(0)) revert InvalidAddress();
+        IVaultV2CY v = IVaultV2CY(nativeVault);
+        if (v.owner() != address(this) || v.sendAssetsGate() != address(this) ||
+            !v.abdicated(IVaultV2CY.setSendAssetsGate.selector)) revert UnsafeVault();
+        vault = v;
+        taxVault = wrapper;
+    }
+
     function createVault(
         address asset,
         address controllerOwner,
@@ -329,49 +340,6 @@ contract CurveYieldProtectedVaultController {
         string calldata symbol,
         bytes32 salt
     ) external payable onlyOperator nonReentrant returns (address vaultAddress) {
-        return _createVault(asset, controllerOwner, initialCurator, initialAllocator, initialSentinel,
-            _operatorRecipient, _managementOperatorRecipient, initialOperatorFeeWad,
-            initialOperatorManagementFeeAnnualWad, name, symbol, salt, address(0), address(0));
-    }
-
-    function initializeTaxedVault(
-        address asset,
-        address controllerOwner,
-        address initialCurator,
-        address initialAllocator,
-        address initialSentinel,
-        address _operatorRecipient,
-        address _managementOperatorRecipient,
-        uint256 initialOperatorFeeWad,
-        uint256 initialOperatorManagementFeeAnnualWad,
-        string calldata name,
-        string calldata symbol,
-        bytes32 salt,
-        address nativeVault,
-        address wrapper
-    ) external payable onlyOperator nonReentrant returns (address vaultAddress) {
-        if (nativeVault == address(0) || wrapper == address(0)) revert InvalidAddress();
-        return _createVault(asset, controllerOwner, initialCurator, initialAllocator, initialSentinel,
-            _operatorRecipient, _managementOperatorRecipient, initialOperatorFeeWad,
-            initialOperatorManagementFeeAnnualWad, name, symbol, salt, nativeVault, wrapper);
-    }
-
-    function _createVault(
-        address asset,
-        address controllerOwner,
-        address initialCurator,
-        address initialAllocator,
-        address initialSentinel,
-        address _operatorRecipient,
-        address _managementOperatorRecipient,
-        uint256 initialOperatorFeeWad,
-        uint256 initialOperatorManagementFeeAnnualWad,
-        string calldata name,
-        string calldata symbol,
-        bytes32 salt,
-        address nativeVault,
-        address wrapper
-    ) internal returns (address vaultAddress) {
         if (initialized) revert AlreadyInitialized();
         if (msg.value != vaultCreationFeeWei) revert InvalidCreationFeePayment();
         if (asset == address(0) || controllerOwner == address(0) ||
@@ -380,8 +348,8 @@ contract CurveYieldProtectedVaultController {
 
         uint256 total = totalFeeFor(initialOperatorFeeWad);
         IVaultV2FactoryCY morphoFactory = IVaultV2FactoryCY(MORPHO_VAULT_V2_FACTORY_FRAXTAL);
-        vaultAddress = nativeVault == address(0)
-            ? morphoFactory.createVaultV2(address(this), asset, salt) : nativeVault;
+        vaultAddress = address(vault) == address(0)
+            ? morphoFactory.createVaultV2(address(this), asset, salt) : address(vault);
         if (!morphoFactory.isVaultV2(vaultAddress)) revert DeploymentFailed();
         IVaultV2CY v = IVaultV2CY(vaultAddress);
         if (v.owner() != address(this) || v.asset() != asset || v.curator() != address(0) ||
@@ -397,11 +365,6 @@ contract CurveYieldProtectedVaultController {
             v.abdicated(IVaultV2CY.setManagementFee.selector) ||
             v.abdicated(IVaultV2CY.setManagementFeeRecipient.selector)) revert UnsafeVault();
 
-        if (wrapper != address(0)) {
-            if (v.sendAssetsGate() != address(this) || !v.abdicated(IVaultV2CY.setSendAssetsGate.selector))
-                revert UnsafeVault();
-            taxVault = wrapper;
-        }
         vault = v;
         performanceFeeCustody = new CurveYieldFeeShareCustody(vaultAddress);
         managementFeeCustody = new CurveYieldFeeShareCustody(vaultAddress);
@@ -843,29 +806,37 @@ contract CurveYieldProtectedVaultFactory {
         );
     }
 
+    struct TaxedVaultConfig {
+        address asset;
+        address controllerOwner;
+        address curator;
+        address allocator;
+        address sentinel;
+        address performanceFeeRecipient;
+        address managementFeeRecipient;
+        uint256 performanceFeeWad;
+        uint256 managementFeeAnnualWad;
+        string name;
+        string symbol;
+        bytes32 salt;
+        uint256 depositFeeBps;
+        uint256 withdrawalFeeBps;
+    }
+
     /// @notice Atomically create a Morpho vault, its tax wrapper and their common controller.
-    function createTaxedVault(
-        address asset,
-        address controllerOwner,
-        address curator,
-        address allocator,
-        address sentinel,
-        address performanceFeeRecipient,
-        address managementFeeRecipient,
-        uint256 performanceFeeWad,
-        uint256 managementFeeAnnualWad,
-        string calldata name,
-        string calldata symbol,
-        bytes32 salt,
-        uint256 depositFeeBps,
-        uint256 withdrawalFeeBps
-    ) external payable returns (address vault, address controller, address taxVault) {
+    function createTaxedVault(TaxedVaultConfig calldata cfg)
+        external payable returns (address vault, address controller, address taxVault)
+    {
         CurveYieldProtectedVaultController c = new CurveYieldProtectedVaultController(
             address(this), protocolTreasury, maxVaultCreationFeeWei
         );
         controller = address(c);
-        vault = IVaultV2FactoryCY(c.MORPHO_VAULT_V2_FACTORY_FRAXTAL()).createVaultV2(address(this), asset, keccak256(abi.encode(controller, salt)));
-        taxVault = taxVaultFactory.createVault(vault, name, symbol, depositFeeBps, withdrawalFeeBps, controller);
+        vault = IVaultV2FactoryCY(c.MORPHO_VAULT_V2_FACTORY_FRAXTAL()).createVaultV2(
+            address(this), cfg.asset, keccak256(abi.encode(controller, cfg.salt))
+        );
+        taxVault = taxVaultFactory.createVault(
+            vault, cfg.name, cfg.symbol, cfg.depositFeeBps, cfg.withdrawalFeeBps, controller
+        );
 
         IVaultV2CY v = IVaultV2CY(vault);
         v.setCurator(address(this));
@@ -876,11 +847,12 @@ contract CurveYieldProtectedVaultFactory {
         v.setCurator(address(0));
         v.setOwner(controller);
 
-        c.initializeTaxedVault{value: msg.value}(
-            asset, controllerOwner, curator, allocator, sentinel,
-            performanceFeeRecipient, managementFeeRecipient, performanceFeeWad,
-            managementFeeAnnualWad, name, symbol, salt, vault, taxVault
+        c.prepareTaxedVault(vault, taxVault);
+        c.createVault{value: msg.value}(
+            cfg.asset, cfg.controllerOwner, cfg.curator, cfg.allocator, cfg.sentinel,
+            cfg.performanceFeeRecipient, cfg.managementFeeRecipient, cfg.performanceFeeWad,
+            cfg.managementFeeAnnualWad, cfg.name, cfg.symbol, cfg.salt
         );
-        emit TaxedVaultCreated(vault, controller, taxVault, depositFeeBps, withdrawalFeeBps);
+        emit TaxedVaultCreated(vault, controller, taxVault, cfg.depositFeeBps, cfg.withdrawalFeeBps);
     }
 }
