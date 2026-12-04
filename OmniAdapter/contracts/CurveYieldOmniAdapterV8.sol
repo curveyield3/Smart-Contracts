@@ -560,7 +560,8 @@ contract CurveYieldOmniAdapterV8 {
         _withdraw(m,needed,extra);
         received=ICYV8Token(token).balanceOf(address(this))-beforeAssets;
     }
-    function _release(bytes32 key,MarketRef storage m,uint256 assets,bytes memory extra) private {
+    function _release(bytes32 key,uint256 assets,bytes memory extra) private {
+        MarketRef storage m=markets[key];
         if(assets<=m.credit) {
             m.credit-=assets;
             return;
@@ -633,7 +634,7 @@ contract CurveYieldOmniAdapterV8 {
         else if(extra.length!=0)revert InvalidInput();
         if(assets<minAssets)revert InsufficientAssets();
         uint256 previous=ICYV8Parent(parentVault).allocation(_capId(key));
-        _release(key,m,assets,extra);
+        _release(key,assets,extra);
         (ids,change)=_response(key,previous);
         // Remove completely exited positions; cap/ownership rights stay in Vault V2.
         if(m.trackedShares==0&&m.credit==0&&_marketValue(key)==0){
