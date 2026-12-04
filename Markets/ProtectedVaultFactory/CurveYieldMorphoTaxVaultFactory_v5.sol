@@ -111,7 +111,7 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
     }
 
     function setWithdrawalFeeBps(uint256 newBps) public onlyOwner {
-        require(newBps < FEE_DENOMINATOR, "Invalid withdrawal fee");
+        require(newBps <= MAX_DEPOSIT_FEE_BPS, "Withdrawal fee exceeds 1%");
         emit WithdrawalFeeUpdated(withdrawalFeeBps, newBps);
         withdrawalFeeBps = newBps;
     }
