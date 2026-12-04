@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// @custom:version v14 — sole multi-token OmniAdapterConverter and factory.
+// @custom:version v15 — immutable per-vault cross-asset capability.
 /**
  * @title CurveYield System Component
  * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.
@@ -83,8 +83,15 @@ pragma solidity 0.8.28;
 
 interface ICYV8Factory { function isVaultV2(address vault) external view returns (bool); }
 interface ICYV8Parent {
+    function owner() external view returns(address);
+    function curator() external view returns(address);
     function asset() external view returns (address);
     function allocation(bytes32 id) external view returns (uint256);
+}
+interface ICYV8Controller {
+    function vault() external view returns(address);
+    function operator() external view returns(address);
+    function curator() external view returns(address);
 }
 interface ICYV8Token {
     function balanceOf(address account) external view returns (uint256);
@@ -699,13 +706,13 @@ contract OmniAdapterConverter is OmniAdapterConverterCore {
     ICYV8OmniSwapper public immutable swapper;
 
     constructor(address vault,address router) OmniAdapterConverterCore(vault) {
-        if(router.code.length==0)revert InvalidMarket();
+        if(router!=address(0)&&router.code.length==0)revert InvalidMarket();
         swapper=ICYV8OmniSwapper(router);
     }
 
     function _checkMarketAsset(address token) internal view override {
         if(token==asset)return;
-        if(token.code.length==0||swapper.routeLength(asset,token)==0||swapper.routeLength(token,asset)==0)
+        if(address(swapper)==address(0)||token.code.length==0||swapper.routeLength(asset,token)==0||swapper.routeLength(token,asset)==0)
             revert AssetMismatch();
     }
     // Zero preserves the native reserve ID; other reserves use bytes32(uint256(uint160(token))).
@@ -853,15 +860,27 @@ contract OmniAdapterConverterFactory {
         owner = nextOwner;
     }
 
-    /// @notice Deploy one adapter for an existing official Vault V2.
+    /// @notice Native Morpho adapter registry for a vault's sole factory-created adapter.
+    function isInRegistry(address adapter) external view returns(bool) {
+        return adapter!=address(0)&&adapterOf[msg.sender]==adapter;
+    }
+
+    /// @notice Deploy one adapter for an existing official Vault V2; crossAsset is immutable.
     /// @dev Native fee is transferred immediately to the configured recipient.
     ///      This contract does not custody Vault V2 assets or approve markets.
-    function createAdapter(address vault) external payable returns (address deployed) {
+    function createAdapter(address vault,bool crossAsset) external payable returns (address deployed) {
         uint256 fee = creationFee;
         if(msg.value != fee) revert IncorrectFee(msg.value, fee);
         if(adapterOf[vault] != address(0)) revert AlreadyCreated();
         if(!ICYV8Factory(vaultFactory).isVaultV2(vault)) revert InvalidVault();
-        deployed = address(new OmniAdapterConverter(vault,swapper));
+        address vaultOwner=ICYV8Parent(vault).owner();
+        address curator=ICYV8Parent(vault).curator();
+        if(msg.sender!=vaultOwner&&msg.sender!=curator){
+            ICYV8Controller controller=ICYV8Controller(vaultOwner);
+            if(vaultOwner!=curator||controller.vault()!=vault||
+               (controller.operator()!=msg.sender&&controller.curator()!=msg.sender))revert NotOwner();
+        }
+        deployed = address(new OmniAdapterConverter(vault,crossAsset?swapper:address(0)));
         adapterOf[vault] = deployed;
         if(fee != 0) {
             (bool sent,) = feeRecipient.call{value: fee}("");
