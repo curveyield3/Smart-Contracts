@@ -137,13 +137,6 @@ contract CurveYieldProtectedVaultController {
     address public curator;
     mapping(address => bool) public isAllocator;
     mapping(address => bool) public isSentinel;
-    address public protocolRecipient;
-    address public operatorRecipient;
-    address public managementOperatorRecipient;
-    IVaultV2CY public vault;
-    address public taxVault;
-    CurveYieldFeeShareCustody public performanceFeeCustody;
-    CurveYieldFeeShareCustody public managementFeeCustody;
     // Each stream fits in one storage word; ABI getters retain uint256.
     uint64 private _operatorManagementFeeAnnualWad;
     uint64 private _flatManagementFeeAnnualWad;
@@ -154,6 +147,13 @@ contract CurveYieldProtectedVaultController {
     uint16 private _operatorSurchargeBps;
     uint64 private _feeRemainder;
     bool public initialized;
+    address public protocolRecipient;
+    address public operatorRecipient;
+    address public managementOperatorRecipient;
+    IVaultV2CY public vault;
+    address public taxVault;
+    CurveYieldFeeShareCustody public performanceFeeCustody;
+    CurveYieldFeeShareCustody public managementFeeCustody;
     uint256 private transient entered;
     address private immutable controllerFactory;
     address private immutable initialTreasury;
@@ -470,15 +470,16 @@ contract CurveYieldProtectedVaultController {
 
     function _distribute() internal returns (uint256 protocolShares, uint256 operatorShares) {
         vault.accrueInterest();
+        uint256 perfRate = protocolFeeWad();
         (uint256 perfProtocol, uint256 perfOperator, uint256 perfCarry) = _splitShares(
             vault.balanceOf(address(performanceFeeCustody)),
-            totalFeeFor(_operatorFeeWad), protocolFeeWad(), _feeRemainder
+            uint256(_operatorFeeWad) + perfRate, perfRate, _feeRemainder
         );
         _feeRemainder = uint64(perfCarry);
+        uint256 mgmtRate = managementProtocolFeeAnnualWad();
         (uint256 mgmtProtocol, uint256 mgmtOperator, uint256 mgmtCarry) = _splitShares(
             vault.balanceOf(address(managementFeeCustody)),
-            managementAnnualFor(_operatorManagementFeeAnnualWad),
-            managementProtocolFeeAnnualWad(), _managementFeeRemainder
+            uint256(_operatorManagementFeeAnnualWad) + mgmtRate, mgmtRate, _managementFeeRemainder
         );
         _managementFeeRemainder = uint64(mgmtCarry);
         _sendFeeShares(performanceFeeCustody, perfProtocol, operatorRecipient, perfOperator);
