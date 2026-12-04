@@ -83,7 +83,7 @@ async function main(){
   assert(await token.balanceOf(user)>prior);
   assert((await token.balanceOf(user)-prior)>=quote-2n);
   await measure('legacyDeposit',()=>vault['deposit(uint256)'](amount,user,{gasLimit}));
-  await measure('legacyWithdraw',()=>vault['withdraw(uint256)']((await vault.balanceOf(user))/4n,{gasLimit}));
+  await measure('legacyWithdraw',async()=>vault['withdraw(uint256)']((await vault.balanceOf(user))/4n,{gasLimit}));
   await measure('withdrawAll',()=>vault.withdrawAll({gasLimit}));
   assert.equal(await vault.totalSupply(),0n);
   metrics.passed=true; console.log('VERSION',v,JSON.stringify(metrics));
