@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// @custom:version v13 — remove redundant position valuation and accounting work.
+// @custom:version v14 — sole multi-token OmniAdapterConverter and factory.
 /**
  * @title CurveYield System Component
  * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.
@@ -22,18 +22,17 @@
  *
  * Decentralized links may have limited or delayed availability during periods of high network activity:
  * https://curveyield.eth.limo
- * https://curveyield.dao
+ * https://curveyield.dao -  may require a Brave Browser or an Unstoppable Domains browser plugin to use
  *
- * Note: curveyield.dao may require a Brave Browser or an Unstoppable Domains browser plugin to use.
  */
 
 pragma solidity 0.8.28;
 
 /**
- * @title CurveYieldOmniAdapterV8
+ * @title OmniAdapterConverterCore
  * @notice A thin, multi-market adapter for the EXISTING Morpho Vault V2.
  *
- * This file also includes an optional minimal native-fee deployer.
+ * This file includes the sole native-fee OmniAdapterConverter factory.
  * The deployer charges only at adapter creation and does not implement
  * any vault, fund-management, allocation, or protocol-adapter logic.
  *
@@ -75,8 +74,8 @@ pragma solidity 0.8.28;
  *
  * These modes are not universal protocol compatibility claims.
  *
- * Standard adapters require the Vault V2 deposit asset. The optional converter
- * extension supports different assets per position via the existing OmniRouter.
+ * Each position supports its native asset or a different asset via the existing OmniRouter.
+ * Native-asset allocations bypass conversion.
  * Compilation is not integration testing or an audit.
  * In particular, Morpho projected assets read borrowRateView() and may revert
  * if an integrated IRM is incompatible or reverts, blocking vault-wide reads.
@@ -226,7 +225,7 @@ library CYV8Math {
         }
     }
 }
-contract CurveYieldOmniAdapterV8 {
+abstract contract OmniAdapterConverterCore {
     uint8 private constant ERC4626=1;
     uint8 private constant BEEFY_V7=2;
     uint8 private constant AAVE_V3=3;
@@ -287,13 +286,8 @@ contract CurveYieldOmniAdapterV8 {
         if(entered)revert Reentered();
         entered=true;_;entered=false;
     }
-    function _checkMarketAsset(address token) internal view virtual {
-        if(token!=asset)revert AssetMismatch();
-    }
-    function _aaveAsset(bytes32 marketId) internal view virtual returns(address) {
-        if(marketId!=0)revert InvalidInput();
-        return asset;
-    }
+    function _checkMarketAsset(address token) internal view virtual;
+    function _aaveAsset(bytes32 marketId) internal view virtual returns(address);
     function keyOf(uint8 mode,address target,bytes32 marketId,address auxiliary) public view returns(bytes32) {
         return keccak256(idData(mode,target,marketId,auxiliary));
     }
@@ -377,8 +371,8 @@ contract CurveYieldOmniAdapterV8 {
         raw=_marketValue(key);
         value=markets[key].credit+_valueInVault(markets[key].token,raw);
     }
-    function _valueInVault(address,uint256 amount) internal view virtual returns(uint256) {return amount;}
-    function _convertDeposit(address,uint256 amount) internal virtual returns(uint256) {return amount;}
+    function _valueInVault(address token,uint256 amount) internal view virtual returns(uint256);
+    function _convertDeposit(address token,uint256 amount) internal virtual returns(uint256);
     function _marketValue(bytes32 key) internal view returns(uint256) {
         MarketRef storage m=markets[key];
         if(m.target==address(0))return 0;
@@ -667,86 +661,6 @@ contract CurveYieldOmniAdapterV8 {
     }
 }
 
-// @notice Optional minimal paid deployment entrypoint. Not a vault.
-contract CurveYieldOmniAdapterDeployerV8 {
-    address private constant INITIAL_CURVEYIELD_SAFE = 0x47623C62f281807D615eeb4A2CEee9d97F9D3C49;
-
-    address public immutable vaultFactory;
-    uint256 public immutable maximumCreationFee;
-    address public owner;
-    address payable public feeRecipient;
-    uint256 public creationFee;
-    mapping(address vault => address adapter) public adapterOf;
-
-    error NotOwner();
-    error InvalidAddress();
-    error InvalidVault();
-    error AlreadyCreated();
-    error FeeTooHigh();
-    error IncorrectFee(uint256 supplied, uint256 required);
-    error NativeFeeTransferFailed();
-
-    event FeeUpdated(uint256 oldFee, uint256 newFee);
-    event FeeRecipientUpdated(address indexed oldRecipient, address indexed newRecipient);
-    event OwnershipTransferred(address indexed oldOwner, address indexed newOwner);
-    event OmniAdapterCreated(address indexed parentVault, address indexed adapter, uint256 nativeFee, address indexed feeReceiver);
-
-    /// @param vaultFactory_ Existing native Morpho Vault V2 factory on the target chain.
-    /// @param maximumCreationFeeWei_ Absolute fee ceiling, in native gas-token wei.
-    ///        Fraxtal deployment parameter: 1 ether (1 native FRAX, 10**18 wei).
-    /// @dev Initial owner & fee recipient = CurveYield Safe. Fee starts at 0.
-    ///      The owner can set the fee to any amount <= immutable maximum.
-    constructor(address vaultFactory_, uint256 maximumCreationFeeWei_) {
-        if(vaultFactory_.code.length == 0) revert InvalidAddress();
-        vaultFactory = vaultFactory_;
-        maximumCreationFee = maximumCreationFeeWei_;
-        owner = INITIAL_CURVEYIELD_SAFE;
-        feeRecipient = payable(INITIAL_CURVEYIELD_SAFE);
-    }
-
-    modifier onlyOwner() {
-        if(msg.sender != owner) revert NotOwner();
-        _;
-    }
-
-    function setCreationFee(uint256 newFee) external onlyOwner {
-        if(newFee > maximumCreationFee) revert FeeTooHigh();
-        emit FeeUpdated(creationFee, newFee);
-        creationFee = newFee;
-    }
-
-    function setFeeRecipient(address payable newRecipient) external onlyOwner {
-        if(newRecipient == address(0)) revert InvalidAddress();
-        emit FeeRecipientUpdated(feeRecipient, newRecipient);
-        feeRecipient = newRecipient;
-    }
-
-    /// @dev Ownership administration ONLY for fee/deployer settings.
-    ///      It does not confer any privileges over Vault V2 or deployed adapters.
-    function transferOwnership(address nextOwner) external onlyOwner {
-        if(nextOwner == address(0)) revert InvalidAddress();
-        emit OwnershipTransferred(owner, nextOwner);
-        owner = nextOwner;
-    }
-
-    /// @notice Deploy one adapter for an existing official Vault V2.
-    /// @dev Native fee is transferred immediately to the configured recipient.
-    ///      This contract does not custody Vault V2 assets or approve markets.
-    function createAdapter(address vault) external payable returns (address deployed) {
-        uint256 fee = creationFee;
-        if(msg.value != fee) revert IncorrectFee(msg.value, fee);
-        if(adapterOf[vault] != address(0)) revert AlreadyCreated();
-        if(!ICYV8Factory(vaultFactory).isVaultV2(vault)) revert InvalidVault();
-        deployed = address(new CurveYieldOmniAdapterV8(vault));
-        adapterOf[vault] = deployed;
-        if(fee != 0) {
-            (bool sent,) = feeRecipient.call{value: fee}("");
-            if(!sent) revert NativeFeeTransferFailed();
-        }
-        emit OmniAdapterCreated(vault, deployed, fee, feeRecipient);
-    }
-}
-
 // Verified CurveYieldOmniRouter (Beefy-compatible OmniSwapper interface).
 interface ICYV8OmniSwapper {
     function routeLength(address tokenIn,address tokenOut) external view returns(uint256);
@@ -756,13 +670,35 @@ interface ICYV8OmniSwapper {
         address recipient,uint256 deadline) external returns(uint256);
 }
 
-/// @notice One multi-token converter per vault, using all inherited market modes.
-/// @dev Credit, cap deltas, positionAssets and realAssets remain denominated in the parent asset.
-///      Protocol shares and supply/withdraw amounts remain denominated in the market asset.
-contract CurveYieldOmniAdapterConverterV1 is CurveYieldOmniAdapterV8 {
+/**
+ * @title CurveYield System Component
+ * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.
+ *
+ * @dev CurveYield integrates specialized AMM infrastructure, tokenized yield strategies, credit
+ * markets, and protocol-owned liquidity into a unified, capital-efficient liquidity stack governed
+ * by an open, international DAO community.
+ *
+ * Protocol operations are enhanced by cross-chain bridging and messaging, MEV capture systems,
+ * off-chain to on-chain automation, and peer-to-peer data networks.
+ *
+ * This contract is one component of the CurveYield system.
+ *
+ * CurveYield uses proven DeFi primitives where possible and adds targeted coordination and
+ * capital-efficiency-enhancing contracts where needed. Users and integrators must review
+ * CurveYield documentation before use.
+ *
+ * Learn more:
+ * dApp: https://curveyield.com & https://curveyield.org
+ *
+ * Decentralized links may have limited or delayed availability during periods of high network activity:
+ * https://curveyield.eth.limo
+ * https://curveyield.dao -  may require a Brave Browser or an Unstoppable Domains browser plugin to use
+ *
+ */
+contract OmniAdapterConverter is OmniAdapterConverterCore {
     ICYV8OmniSwapper public immutable swapper;
 
-    constructor(address vault,address router) CurveYieldOmniAdapterV8(vault) {
+    constructor(address vault,address router) OmniAdapterConverterCore(vault) {
         if(router.code.length==0)revert InvalidMarket();
         swapper=ICYV8OmniSwapper(router);
     }
@@ -828,46 +764,109 @@ contract CurveYieldOmniAdapterConverterV1 is CurveYieldOmniAdapterV8 {
     }
 }
 
-interface ICYV8DeployerSettings {
-    function vaultFactory() external view returns(address);
-    function creationFee() external view returns(uint256);
-    function feeRecipient() external view returns(address payable);
-}
+/**
+ * @title CurveYield System Component
+ * @notice CurveYield is a decentralized NGO building optimized DeFi systems for the good of all.
+ *
+ * @dev CurveYield integrates specialized AMM infrastructure, tokenized yield strategies, credit
+ * markets, and protocol-owned liquidity into a unified, capital-efficient liquidity stack governed
+ * by an open, international DAO community.
+ *
+ * Protocol operations are enhanced by cross-chain bridging and messaging, MEV capture systems,
+ * off-chain to on-chain automation, and peer-to-peer data networks.
+ *
+ * This contract is one component of the CurveYield system.
+ *
+ * CurveYield uses proven DeFi primitives where possible and adds targeted coordination and
+ * capital-efficiency-enhancing contracts where needed. Users and integrators must review
+ * CurveYield documentation before use.
+ *
+ * Learn more:
+ * dApp: https://curveyield.com & https://curveyield.org
+ *
+ * Decentralized links may have limited or delayed availability during periods of high network activity:
+ * https://curveyield.eth.limo
+ * https://curveyield.dao -  may require a Brave Browser or an Unstoppable Domains browser plugin to use
+ *
+ */
+contract OmniAdapterConverterFactory {
+    address private constant INITIAL_CURVEYIELD_SAFE = 0x47623C62f281807D615eeb4A2CEee9d97F9D3C49;
 
-/// @notice Optional extension to the existing OmniAdapter factory.
-/// @dev Reuses its live fee policy and official vault factory; does not replace
-///      existing adapters, custody vault assets, or introduce a separate owner.
-contract CurveYieldOmniAdapterConverterFactoryV1 {
-    ICYV8DeployerSettings public immutable baseFactory;
+    address public immutable vaultFactory;
     address public immutable swapper;
-    mapping(address vault=>address adapter) public convertedAdapterOf;
+    uint256 public immutable maximumCreationFee;
+    address public owner;
+    address payable public feeRecipient;
+    uint256 public creationFee;
+    mapping(address vault => address adapter) public adapterOf;
 
+    error NotOwner();
     error InvalidAddress();
     error InvalidVault();
     error AlreadyCreated();
-    error IncorrectFee(uint256 supplied,uint256 required);
+    error FeeTooHigh();
+    error IncorrectFee(uint256 supplied, uint256 required);
     error NativeFeeTransferFailed();
-    event ConvertedAdapterCreated(address indexed parentVault,address indexed adapter,
-        uint256 nativeFee,address feeReceiver);
 
-    constructor(address existingFactory,address router) {
-        if(existingFactory.code.length==0||router.code.length==0)revert InvalidAddress();
-        baseFactory=ICYV8DeployerSettings(existingFactory);
-        swapper=router;
+    event FeeUpdated(uint256 oldFee, uint256 newFee);
+    event FeeRecipientUpdated(address indexed oldRecipient, address indexed newRecipient);
+    event OwnershipTransferred(address indexed oldOwner, address indexed newOwner);
+    event OmniAdapterCreated(address indexed parentVault, address indexed adapter, uint256 nativeFee, address indexed feeReceiver);
+
+    /// @param vaultFactory_ Existing native Morpho Vault V2 factory on the target chain.
+    /// @param router Existing OmniSwapper on the target chain.
+    /// @param maximumCreationFeeWei_ Absolute fee ceiling, in native gas-token wei.
+    ///        Fraxtal deployment parameter: 1 ether (1 native FRAX, 10**18 wei).
+    /// @dev Initial owner & fee recipient = CurveYield Safe. Fee starts at 0.
+    ///      The owner can set the fee to any amount <= immutable maximum.
+    constructor(address vaultFactory_, uint256 maximumCreationFeeWei_, address router) {
+        if(vaultFactory_.code.length == 0 || router.code.length == 0) revert InvalidAddress();
+        swapper = router;
+        vaultFactory = vaultFactory_;
+        maximumCreationFee = maximumCreationFeeWei_;
+        owner = INITIAL_CURVEYIELD_SAFE;
+        feeRecipient = payable(INITIAL_CURVEYIELD_SAFE);
     }
 
-    function createConvertedAdapter(address vault) external payable returns(address deployed) {
-        uint256 fee=baseFactory.creationFee();
-        if(msg.value!=fee)revert IncorrectFee(msg.value,fee);
-        if(convertedAdapterOf[vault]!=address(0))revert AlreadyCreated();
-        if(!ICYV8Factory(baseFactory.vaultFactory()).isVaultV2(vault))revert InvalidVault();
-        deployed=address(new CurveYieldOmniAdapterConverterV1(vault,swapper));
-        convertedAdapterOf[vault]=deployed;
-        address payable recipient=baseFactory.feeRecipient();
-        if(fee!=0) {
-            (bool sent,)=recipient.call{value:fee}("");
-            if(!sent)revert NativeFeeTransferFailed();
+    modifier onlyOwner() {
+        if(msg.sender != owner) revert NotOwner();
+        _;
+    }
+
+    function setCreationFee(uint256 newFee) external onlyOwner {
+        if(newFee > maximumCreationFee) revert FeeTooHigh();
+        emit FeeUpdated(creationFee, newFee);
+        creationFee = newFee;
+    }
+
+    function setFeeRecipient(address payable newRecipient) external onlyOwner {
+        if(newRecipient == address(0)) revert InvalidAddress();
+        emit FeeRecipientUpdated(feeRecipient, newRecipient);
+        feeRecipient = newRecipient;
+    }
+
+    /// @dev Ownership administration ONLY for fee/deployer settings.
+    ///      It does not confer any privileges over Vault V2 or deployed adapters.
+    function transferOwnership(address nextOwner) external onlyOwner {
+        if(nextOwner == address(0)) revert InvalidAddress();
+        emit OwnershipTransferred(owner, nextOwner);
+        owner = nextOwner;
+    }
+
+    /// @notice Deploy one adapter for an existing official Vault V2.
+    /// @dev Native fee is transferred immediately to the configured recipient.
+    ///      This contract does not custody Vault V2 assets or approve markets.
+    function createAdapter(address vault) external payable returns (address deployed) {
+        uint256 fee = creationFee;
+        if(msg.value != fee) revert IncorrectFee(msg.value, fee);
+        if(adapterOf[vault] != address(0)) revert AlreadyCreated();
+        if(!ICYV8Factory(vaultFactory).isVaultV2(vault)) revert InvalidVault();
+        deployed = address(new OmniAdapterConverter(vault,swapper));
+        adapterOf[vault] = deployed;
+        if(fee != 0) {
+            (bool sent,) = feeRecipient.call{value: fee}("");
+            if(!sent) revert NativeFeeTransferFailed();
         }
-        emit ConvertedAdapterCreated(vault,deployed,fee,recipient);
+        emit OmniAdapterCreated(vault, deployed, fee, feeRecipient);
     }
 }
