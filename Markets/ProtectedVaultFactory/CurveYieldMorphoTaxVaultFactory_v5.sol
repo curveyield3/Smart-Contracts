@@ -209,29 +209,21 @@ contract CurveYieldMorphoTaxVaultV5 is ERC20, ReentrancyGuard, Ownable {
         return gross - Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
     }
 
-    function maxDeposit(address receiver) public view returns (uint256) {
-        return receiver == address(0) ? 0 : morphoVault.maxDeposit(address(this));
+    function maxDeposit(address receiver) public pure returns (uint256) {
+        return receiver == address(0) ? 0 : type(uint256).max;
     }
 
-    function maxMint(address receiver) external view returns (uint256) {
-        uint256 limit = maxDeposit(receiver);
-        if (limit == 0) return 0;
-        // Avoid quoting a potentially overflowing/unbounded native limit.
-        return limit == type(uint256).max ? limit : previewDeposit(limit);
+    function maxMint(address receiver) external pure returns (uint256) {
+        return maxDeposit(receiver);
     }
 
     function maxRedeem(address owner) public view returns (uint256) {
-        uint256 shares = balanceOf(owner);
-        if (shares == 0) return 0;
-        uint256 liquid = available() + morphoVault.maxWithdraw(address(this));
-        uint256 gross = convertToAssets(shares);
-        uint256 fee = Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
-        if (gross - fee + fee / 10 <= liquid) return shares;
-        return Math.min(shares, convertToShares(liquid));
+        return balanceOf(owner);
     }
 
-    function maxWithdraw(address owner) external view returns (uint256) {
-        return previewRedeem(maxRedeem(owner));
+    /// @notice Advertised vault-wide withdrawal ceiling, not an owner-specific liquidity guarantee.
+    function maxWithdraw(address) external view returns (uint256) {
+        return balance();
     }
 
     /// @notice Permissionless vault-only PPS snapshot. Never more than once every 12 hours.
