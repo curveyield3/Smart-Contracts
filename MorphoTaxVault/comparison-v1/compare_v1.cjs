@@ -66,7 +66,7 @@ async function main(){
   assert.equal((await rpc.getCode(await f.getAddress())).slice(2).length/2,result.versions[v].factoryRuntime);
   await (await token.approve(await vault.getAddress(),ethers.MaxUint256)).wait();
   const metrics=result.versions[v];metrics.factoryDeployGas=fr.gasUsed.toString();metrics.createVaultGas=create.gasUsed.toString();metrics.scenarios={};
-  async function measure(name,fn){const r=await (await fn()).wait();assert.equal(r.status,1);metrics.scenarios[name]={gas:r.gasUsed.toString(),hash:r.hash};}
+  async function measure(name,fn){const r=await (await fn()).wait();assert.equal(r.status,1);metrics.scenarios[name]={gas:r.gasUsed.toString(),hash:r.hash}; console.log('GAS',v,name,r.gasUsed.toString()); fs.writeFileSync('morpho-tax-comparison.json',JSON.stringify(result,null,2));}
   const recipientBefore=await token.balanceOf(recipient);
   await measure('firstDeposit',()=>vault['deposit(uint256,address)'](amount,user,{gasLimit}));
   assert(await vault.balanceOf(user)>0n);assert.equal(await token.balanceOf(recipient)-recipientBefore,fee/10n);
@@ -82,7 +82,7 @@ async function main(){
   await measure('partialRedeem',()=>vault.redeem(half,user,user,{gasLimit}));
   assert(await token.balanceOf(user)>prior);
   assert((await token.balanceOf(user)-prior)>=quote-2n);
-  await measure('legacyDeposit',()=>vault['deposit(uint256)'](amount,user,{gasLimit}));
+  await measure('legacyDeposit',()=>vault['deposit(uint256)'](amount,{gasLimit}));
   await measure('legacyWithdraw',async()=>vault['withdraw(uint256)']((await vault.balanceOf(user))/4n,{gasLimit}));
   await measure('withdrawAll',()=>vault.withdrawAll({gasLimit}));
   assert.equal(await vault.totalSupply(),0n);
