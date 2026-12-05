@@ -60,3 +60,28 @@ jobs:
         with:
           name: markets-omni-irm-build
           path: omni-irm-build-output.json
+      - name: Compile unchanged Morpho source with deployment-size optimizer profiles
+        run: |
+          npm install --prefix "$RUNNER_TEMP/morpho-solc" --no-save --no-package-lock solc@0.8.19
+          node <<'NODE'
+          const fs=require('fs'), crypto=require('crypto');
+          const solc=require(process.env.RUNNER_TEMP+'/morpho-solc/node_modules/solc');
+          if(!solc.version().startsWith('0.8.19+commit.7dd6d404')) throw Error('Compiler mismatch');
+          const original=JSON.parse(fs.readFileSync('Markets/OmniIRM/Morpho_deploy_size_input.json','utf8'));
+          const result={};
+          for(const runs of [200,1]) {
+            const input=structuredClone(original); input.settings.optimizer.runs=runs;
+            const out=JSON.parse(solc.compile(JSON.stringify(input)));
+            if((out.errors||[]).some(e=>e.severity==='error')) throw Error(JSON.stringify(out.errors));
+            const file=Object.keys(out.contracts).find(k=>out.contracts[k].Morpho);
+            const art=out.contracts[file].Morpho, code=art.evm.bytecode.object;
+            console.log('MORPHO_RUNS_'+runs+' runtime='+art.evm.deployedBytecode.object.length/2+' creation='+code.length/2+' sha256='+crypto.createHash('sha256').update(Buffer.from(code,'hex')).digest('hex'));
+            for(let i=0;i<code.length;i+=2048) console.log('MORPHO_CODE_'+runs+'_'+i+'='+code.slice(i,i+2048));
+            result[runs]={input,artifact:art};
+          }
+          fs.writeFileSync('morpho-size-comparison.json',JSON.stringify(result));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: morpho-size-comparison
+          path: morpho-size-comparison.json
