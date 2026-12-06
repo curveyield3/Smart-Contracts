@@ -76,6 +76,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     error Unauthorized();
     error InvalidTarget();
     error NotReady();
+    error InvalidFlashCallback();
     error InsufficientLiquidity();
     error UnsupportedFuse();
     error TargetExceeded();
@@ -90,6 +91,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     uint256 private constant BPS = 10_000;
     bytes32 private constant POOL_ID = 0x6c25f6775e3c89341a08deee7c93ea8980a241760b88a69ab6320126adea0d36;
     IGoldPoolStateView private constant STATE_VIEW = IGoldPoolStateView(address(bytes20(hex"7ffe42c4a5deea5b0fec41c94c136cf115597227")));
+    bytes32 private constant FLASH_SLOT = keccak256("curveyield.gold.loop.flash.v1");
     IERC20 private constant PAXG = IERC20(0x45804880De22913dAFE09f4980848ECE6EcbAf78);
     IERC20 private constant PAXGY = IERC20(0x6c6494Fd9962eB98B94ffA48F6679058F820700e);
     IAaveV4Spoke private constant SPOKE = IAaveV4Spoke(0x115aF1C2db26cD8ECa3f29055E4E424AF4edF616);
@@ -273,6 +275,19 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         _checkTarget(target);
     }
 
+    /// @dev Only the exact armed Morpho callback, through the vault's executeInternal self-call.
+    function flashStep(Plan calldata p) external {
+        if (address(this) != address(VAULT) || msg.sender != address(VAULT) || !PlasmaVaultLib.isExecutionStarted()) {
+            revert Unauthorized();
+        }
+        bytes32 slot = FLASH_SLOT;
+        bytes32 expected;
+        assembly ("memory-safe") { expected := tload(slot) }
+        if (expected == bytes32(0) || expected != keccak256(abi.encode(p))) revert InvalidFlashCallback();
+        assembly ("memory-safe") { tstore(slot, 0) }
+        _apply(p);
+    }
+
     struct IncreaseInputs { uint256 free; uint256 debt; uint256 price; uint256 limit; }
 
     function _deployAvailable(uint16 target, uint256 capacity) private {
@@ -355,56 +370,52 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     }
 
     function _run(Plan memory p) private {
-        FuseAction[] memory actions;
-        if (p.increase) {
-            (bool enabled,) = SPOKE.getUserReserveStatus(0, address(this));
-            actions = new FuseAction[](2 + (enabled ? 0 : 1) + (p.flashAmount == 0 ? 0 : 1));
-            actions[0] = _swapAction(address(PAXG), address(PAXGY), p.swapAmount, 0);
-            actions[1] = FuseAction(SUPPLY, abi.encodeCall(AaveV4SupplyFuse.enter, (
-                AaveV4SupplyFuseEnterData(address(SPOKE), address(PAXGY), 0, type(uint256).max, 0)
-            )));
-            uint256 i = 2;
-            if (!enabled) actions[i++] = FuseAction(COLLATERAL, abi.encodeCall(AaveV4CollateralFuse.enter, (
-                AaveV4CollateralFuseEnterData(address(SPOKE), 0)
-            )));
-            if (p.flashAmount != 0) actions[i] = FuseAction(BORROW, abi.encodeCall(AaveV4BorrowFuse.enter, (
-                AaveV4BorrowFuseEnterData(address(SPOKE), address(PAXG), 1, p.flashAmount, 0)
-            )));
-        } else {
-            actions = new FuseAction[](p.flashAmount == 0 ? 2 : 3);
-            uint256 i;
-            if (p.flashAmount != 0) actions[i++] = FuseAction(BORROW, abi.encodeCall(AaveV4BorrowFuse.exit, (
-                AaveV4BorrowFuseExitData(address(SPOKE), address(PAXG), 1, p.flashAmount, 0)
-            )));
-            actions[i++] = FuseAction(SUPPLY, abi.encodeCall(AaveV4SupplyFuse.exit, (
-                AaveV4SupplyFuseExitData(address(SPOKE), address(PAXGY), 0, p.swapAmount, p.swapAmount)
-            )));
-            actions[i] = _swapAction(address(PAXGY), address(PAXG), p.swapAmount, p.minOut);
-        }
-
-        // Native executeInternal validates every action. Morpho calls back to its own caller
-        // and enforces repayment. Instant withdrawals need the native execution flag for callbacks.
-        bool alreadyExecuting = PlasmaVaultLib.isExecutionStarted();
         if (p.flashAmount == 0) {
-            VAULT.executeInternal(actions);
-        } else {
-            if (!alreadyExecuting) PlasmaVaultLib.executeStarted();
-            _call(FLASH, abi.encodeCall(MorphoFlashLoanFuse.enter, (MorphoFlashLoanFuseEnterData(
-                address(PAXG), p.flashAmount, abi.encode(actions)
-            ))));
-            if (!alreadyExecuting) PlasmaVaultLib.executeFinished();
+            _apply(p);
+            return;
         }
-        if (!alreadyExecuting) PlasmaVaultMarketsLib.takeCallbackMarkets(new uint256[](0));
+        // Instant withdrawal does not set IPOR's execution flag, unlike Alpha execute().
+        bool alreadyExecuting = PlasmaVaultLib.isExecutionStarted();
+        if (!alreadyExecuting) PlasmaVaultLib.executeStarted();
+        bytes32 slot = FLASH_SLOT;
+        bytes32 expected = keccak256(abi.encode(p));
+        assembly ("memory-safe") { tstore(slot, expected) }
+        _call(FLASH, abi.encodeCall(MorphoFlashLoanFuse.enter, (MorphoFlashLoanFuseEnterData(
+            address(PAXG), p.flashAmount, abi.encode(_action(abi.encodeCall(this.flashStep, (p))))
+        ))));
+        assembly ("memory-safe") { expected := tload(slot) }
+        if (expected != bytes32(0)) revert InvalidFlashCallback();
+        if (!alreadyExecuting) {
+            PlasmaVaultLib.executeFinished();
+            // Native withdrawal refreshes market 49 (+ dependency 7) after this fuse returns.
+            // Consume the callback-market transient record because no outer execute() will do so.
+            PlasmaVaultMarketsLib.takeCallbackMarkets(new uint256[](0));
+        }
     }
 
-    function _swapAction(address from, address to, uint256 amount, uint256 minimum) private view returns (FuseAction memory) {
+    function _apply(Plan memory p) private {
+        if (p.increase) {
+            _swap(address(PAXG), address(PAXGY), p.swapAmount, 0);
+            _supplyIdle(type(uint256).max);
+            if (p.flashAmount != 0) _debt(p.flashAmount, true);
+        } else {
+            if (p.flashAmount != 0) _debt(p.flashAmount, false);
+            _call(SUPPLY, abi.encodeCall(AaveV4SupplyFuse.exit, (AaveV4SupplyFuseExitData(
+                address(SPOKE), address(PAXGY), 0, p.swapAmount, p.swapAmount
+            ))));
+            _swap(address(PAXGY), address(PAXG), p.swapAmount, p.minOut);
+        }
+    }
+
+    function _swap(address from, address to, uint256 amount, uint256 minimum) private {
         address[] memory targets = new address[](2);
         bytes[] memory data = new bytes[](2);
+        // IPOR's SwapExecutor is the caller and receives the router's output.
         targets[0] = from;
         targets[1] = address(ROUTER);
         data[0] = abi.encodeCall(IERC20.approve, (address(ROUTER), amount));
         data[1] = abi.encodeCall(ICurveYieldGoldRouter.swap, (from, to, amount));
-        return FuseAction(SWAPPER, abi.encodeCall(UniversalTokenSwapperFuse.enter, (UniversalTokenSwapperEnterData(
+        _call(SWAPPER, abi.encodeCall(UniversalTokenSwapperFuse.enter, (UniversalTokenSwapperEnterData(
             from, to, amount, minimum, UniversalTokenSwapperData(targets, data, new address[](0))
         ))));
     }
@@ -420,6 +431,15 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         )));
     }
 
+    function _debt(uint256 amount, bool borrow) private {
+        if (borrow) _call(BORROW, abi.encodeCall(AaveV4BorrowFuse.enter, (AaveV4BorrowFuseEnterData(
+            address(SPOKE), address(PAXG), 1, amount, 0
+        ))));
+        else _call(BORROW, abi.encodeCall(AaveV4BorrowFuse.exit, (AaveV4BorrowFuseExitData(
+            address(SPOKE), address(PAXG), 1, amount, 0
+        ))));
+    }
+
     function _position() private view returns (uint256 quantity, uint256 debt, uint256 price) {
         quantity = SPOKE.getUserSuppliedAssets(0, address(this));
         debt = SPOKE.getUserTotalDebt(1, address(this));
@@ -428,10 +448,10 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     }
 
     function _checkTarget(uint16 target) private view {
-        IAaveV4Spoke.UserAccountData memory account = SPOKE.getUserAccountData(address(this));
-        // Aave collateral value and debt value share the same quote units; debt has an extra RAY scale.
-        uint256 ceiling = target == 0 ? 0 : Math.mulDiv(account.totalCollateralValue, (uint256(target) + 1) * 1e27, BPS);
-        if (account.totalDebtValueRay > ceiling) revert TargetExceeded();
+        (uint256 quantity, uint256 debt, uint256 price) = _position();
+        // A one-basis-point tolerance accommodates reserve-share rounding, not a second LTV policy.
+        uint256 ceiling = target == 0 ? 0 : Math.mulDiv(quantity, Math.mulDiv(price, uint256(target) + 1, BPS), WAD);
+        if (debt > ceiling) revert TargetExceeded();
     }
 
     function _action(bytes memory data) private view returns (FuseAction[] memory actions) {
