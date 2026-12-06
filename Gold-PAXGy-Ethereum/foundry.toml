@@ -1,0 +1,28 @@
+[profile.default]
+solc = "0.8.30"
+src = "contracts"
+script = "script"
+out = "out"
+libs = ["lib"]
+optimizer = true
+optimizer_runs = 2
+bytecode_hash = "none"
+evm_version = "cancun"
+isolate = false
+ffi = false
+remappings = [
+    "@openzeppelin/=lib/npm/@openzeppelin/",
+    "@morpho-org/=lib/npm/@morpho-org/",
+    "@chainlink/=lib/npm/@chainlink/",
+    "@uniswap/=lib/npm/@uniswap/",
+    "@pendle/=lib/npm/@pendle/",
+    "@ethereum-vault-connector/=lib/npm/ethereum-vault-connector/",
+    "forge-std/=lib/forge-std/src/",
+    "ds-test/=lib/forge-std/lib/ds-test/src/",
+    "@layerzerolabs/lz-evm-protocol-v2/contracts/=contracts/vendor/layerzero/protocol/contracts/",
+    "@layerzerolabs/lz-evm-oapp-v2/contracts/=contracts/vendor/layerzero/oapp/contracts/",
+    "@layerzerolabs/lz-evm-messagelib-v2/contracts/=contracts/vendor/layerzero/messagelib/contracts/",
+    "@stargatefinance/stg-evm-v2/=contracts/vendor/stargate/",
+    "solidity-bytes-utils/=contracts/vendor/solidity-bytes-utils/",
+    "solady/=contracts/vendor/solady/src/"
+]
