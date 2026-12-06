@@ -446,6 +446,11 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),ALPHA);
     }
 
+    function _nativeFeeShares() internal view returns (uint256) {
+        FeeManager manager=FeeManager(feeManager);
+        return vault.balanceOf(manager.PERFORMANCE_FEE_ACCOUNT())+vault.balanceOf(manager.MANAGEMENT_FEE_ACCOUNT());
+    }
+
     function test_qualification_native_mint_deposit_and_idle_fee_accounting() public {
         _setup();
         uint256 gross=vault.convertToShares(1e17);
@@ -469,14 +474,14 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertEq(vault.totalSupply()-supply,shares+fee);
         uint256 withdrawPreview=vault.previewWithdraw(1e16);
         uint256 userShares=vault.balanceOf(USER);
-        supply=vault.totalSupply();
+        supply=vault.totalSupply()-_nativeFeeShares();
         parked=vault.balanceOf(withdrawManager);
         vm.prank(USER); uint256 burned=vault.withdraw(1e16,USER,USER);
         // Native IPOR floors fee shares during execution; preview rounds gross shares up.
         assertLe(burned,withdrawPreview);
         assertLe(withdrawPreview-burned,1);
         assertEq(userShares-vault.balanceOf(USER),burned);
-        assertEq(supply-vault.totalSupply(),burned);
+        assertEq(supply-(vault.totalSupply()-_nativeFeeShares()),burned);
         assertEq(vault.balanceOf(withdrawManager),parked);
         _record("idle_fee_accounting",USER);
     }
