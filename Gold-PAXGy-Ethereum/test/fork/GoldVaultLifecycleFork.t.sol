@@ -327,6 +327,57 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         console2.log("GOLD_STAGE instant only and no automatic deleveraging verified");
     }
 
+    /// @dev Native executeInternal also supports allocation and withdrawal without a flash loan.
+    ///      A larger allocation must wait its own tier even after the previous smaller cooldown elapsed.
+    function test_native_zero_flash_and_larger_cooldown() public {
+        _setup();
+        vm.prank(OWNER); strategy.initiateTargetLTVAdjustment(0);
+        vm.warp(block.timestamp + 5 days);
+        FuseAction[] memory actions = new FuseAction[](1);
+        actions[0] = FuseAction(address(strategy), abi.encodeCall(strategy.executeLTVAdjustment, ()));
+        vm.prank(ALPHA); IPlasmaVault(address(vault)).execute(actions);
+        assertEq(strategy.targetLTV(),0);
+
+        _deposit("zero_flash_micro_deposit",USER,5e15);
+        State memory before = _state(USER);
+        strategy.updateSlippageGuardPrice();
+        vm.roll(block.number+5);
+        vm.prank(USER); strategy.deployVaultFunds();
+        State memory after_ = _record("zero_flash_micro_allocation",USER);
+        assertEq(after_.debt,0,"unleveraged allocation borrowed");
+        assertGt(after_.collateral,before.collateral);
+        assertEq(after_.morphoBalance,before.morphoBalance);
+        assertEq(vault.balanceOf(withdrawManager),0);
+        (,,,uint40 last,uint40 next) = strategy.allocationState();
+        assertEq(next,uint256(last)+1 minutes);
+        vm.warp(next);
+
+        _deposit("zero_flash_larger_deposit",USER,5e16);
+        strategy.updateSlippageGuardPrice();
+        vm.roll(block.number+5);
+        before = _state(USER);
+        (,,uint128 capacity,,) = strategy.allocationState();
+        uint256 parked = vault.balanceOf(withdrawManager);
+        vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+        vm.prank(USER); strategy.deployVaultFunds();
+        after_ = _state(USER);
+        assertEq(after_.idlePaxg,before.idlePaxg);
+        assertEq(after_.collateral,before.collateral);
+        assertEq(vault.balanceOf(withdrawManager),parked);
+        (,,uint128 unchanged,,) = strategy.allocationState();
+        assertEq(unchanged,capacity);
+        vm.warp(uint256(last)+5 minutes);
+        vm.prank(USER); strategy.deployVaultFunds();
+        after_ = _record("zero_flash_larger_allocation",USER);
+        assertEq(after_.debt,0);
+        assertGt(after_.collateral,before.collateral);
+        assertEq(after_.morphoBalance,before.morphoBalance);
+        assertEq(vault.balanceOf(withdrawManager),0);
+        _withdraw("zero_flash_withdraw",USER,2e15);
+        assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
+        console2.log("GOLD_STAGE native zero flash and cooldown rollback verified");
+    }
+
     function test_live_deployment_configuration_deposit_allocate_instant_withdraw_cycles() public {
         _setup();
         _deposit("deposit_micro",USER,5e15);
