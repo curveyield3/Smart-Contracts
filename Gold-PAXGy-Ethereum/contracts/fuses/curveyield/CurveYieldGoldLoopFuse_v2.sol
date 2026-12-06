@@ -280,9 +280,11 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         _apply(p);
     }
 
+    struct IncreaseInputs { uint256 free; uint256 debt; uint256 price; uint256 limit; }
+
     function _rebalance(uint16 target, bool force, uint256 capacity) private returns (uint256 principal, uint256 swapped) {
         uint256 reserved;
-        uint256 free;
+        IncreaseInputs memory state;
         {
             uint256 balance = PAXG.balanceOf(address(this));
             address manager = PlasmaVaultStorageLib.getWithdrawManager().manager;
@@ -290,57 +292,54 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
             reserved = manager == address(0) ? 0 : Math.mulDiv(
                 VAULT.convertToAssets(WithdrawManager(manager).getSharesToRelease()), 10001, BPS, Math.Rounding.Ceil
             );
-            free = balance > reserved ? balance - reserved : 0;
+            state.free = balance > reserved ? balance - reserved : 0;
         }
-        if (!force && free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
+        if (!force && state.free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
         _supplyIdle();
-        uint256 debt;
-        uint256 price;
-        uint256 limit;
         {
             uint256 quantity;
-            (quantity, debt, price) = _position();
-            limit = Math.mulDiv(quantity, Math.mulDiv(price, target, BPS), WAD);
+            (quantity, state.debt, state.price) = _position();
+            state.limit = Math.mulDiv(quantity, Math.mulDiv(state.price, target, BPS), WAD);
         }
-        if (debt > limit && free != 0) {
-            uint256 paid = Math.min(debt - limit, free);
+        if (state.debt > state.limit && state.free != 0) {
+            uint256 paid = Math.min(state.debt - state.limit, state.free);
             _debt(paid, false);
             uint256 remaining = PAXG.balanceOf(address(this));
             remaining = remaining > reserved ? remaining - reserved : 0;
-            principal = free - remaining;
-            free = remaining;
-            debt = SPOKE.getUserTotalDebt(1, address(this));
+            principal = state.free - remaining;
+            state.free = remaining;
+            state.debt = SPOKE.getUserTotalDebt(1, address(this));
         }
-        if (debt > limit && free == 0) {
+        if (state.debt > state.limit && state.free == 0) {
             _unwind(0, target);
-        } else if (free != 0 || debt < limit) {
-            (uint256 deployed, uint256 amount) = _increase(free, debt, price, limit, target, capacity);
+        } else if (state.free != 0 || state.debt < state.limit) {
+            (uint256 deployed, uint256 amount) = _increase(state, target, capacity);
             principal += deployed;
             swapped = amount;
         }
         _checkTarget(target);
     }
 
-    function _increase(uint256 free, uint256 debt, uint256 price, uint256 limit, uint16 target, uint256 capacity)
+    function _increase(IncreaseInputs memory state, uint16 target, uint256 capacity)
         private returns (uint256 principal, uint256 swapped)
     {
-        uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), price, WAD));
+        uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), state.price, WAD));
         if (rate == 0) revert InsufficientLiquidity();
-        uint256 baseLimit = limit + Math.mulDiv(Math.mulDiv(free, rate, WAD), target, BPS);
+        uint256 baseLimit = state.limit + Math.mulDiv(Math.mulDiv(state.free, rate, WAD), target, BPS);
         // New collateral can absorb residual debt-share rounding after a repayment.
-        if (baseLimit < debt) {
+        if (baseLimit < state.debt) {
             _unwind(0, target);
             return (0, 0);
         }
-        uint256 flashAmount = Math.mulDiv(baseLimit - debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
-        uint256 amount = free + flashAmount;
+        uint256 flashAmount = Math.mulDiv(baseLimit - state.debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
+        uint256 amount = state.free + flashAmount;
         if (capacity < amount) {
             if (capacity == 0) return (0, 0);
             flashAmount = Math.mulDiv(flashAmount, capacity, amount);
-            uint256 collateralLimit = limit + Math.mulDiv(capacity, Math.mulDiv(rate, target, BPS), WAD);
-            if (collateralLimit < debt) return (0, 0);
-            flashAmount = Math.min(flashAmount, collateralLimit - debt);
-            if (capacity - flashAmount > free) return (0, 0);
+            uint256 collateralLimit = state.limit + Math.mulDiv(capacity, Math.mulDiv(rate, target, BPS), WAD);
+            if (collateralLimit < state.debt) return (0, 0);
+            flashAmount = Math.min(flashAmount, collateralLimit - state.debt);
+            if (capacity - flashAmount > state.free) return (0, 0);
             amount = capacity;
         }
         if (amount != 0) _run(Plan(true, flashAmount, amount, 0));
