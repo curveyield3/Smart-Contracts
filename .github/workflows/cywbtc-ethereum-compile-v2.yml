@@ -1208,6 +1208,25 @@ jobs:
               /// @notice Fee shares are minted to IPOR's FeeManager account rather than
               /// directly to the DAO Safe. At full user exit this account can retain
               /// very small accrued management-fee shares against a few WBTC satoshis.
+              function _readFee(address target, string memory sig) private view returns (uint256) {
+                  (bool ok, bytes memory ret) = target.staticcall(abi.encodeWithSignature(sig));
+                  require(ok && ret.length == 32, "Fee read unavailable");
+                  return abi.decode(ret, (uint256));
+              }
+              function _requestWithFee(string memory label, uint256 shares) private returns (uint256 netUserShares) {
+                  uint256 userBefore = IERC20(VAULT).balanceOf(USER);
+                  uint256 feeBefore = IERC20(VAULT).balanceOf(WITHDRAW_MANAGER);
+                  uint256 supplyBefore = IERC20(VAULT).totalSupply();
+                  uint256 fee = Math.mulDiv(shares, _readFee(WITHDRAW_MANAGER, "getRequestFee()"), 1e18);
+                  _tx(label, USER, WITHDRAW_MANAGER, abi.encodeWithSignature("requestShares(uint256)", shares), true);
+                  netUserShares = userBefore - fee;
+                  require(IERC20(VAULT).balanceOf(USER) == netUserShares, "Request removed more than configured fee");
+                  require(IERC20(VAULT).balanceOf(WITHDRAW_MANAGER) == feeBefore + fee, "Request fee not credited exactly");
+                  require(IERC20(VAULT).totalSupply() == supplyBefore, "Request burned shares");
+                  (uint256 requested,,,) = IWithdrawalRequestFork(WITHDRAW_MANAGER).requestInfo(USER);
+                  require(requested == shares - fee, "Net request shares mismatch");
+              }
+          
               function _assertUserFullyExitedWithOnlyFeeAccountDust() private view {
                   require(IERC20(VAULT).balanceOf(USER) == 0, "User has unredeemed shares");
                   (bool okM, bytes memory managementRaw) =
@@ -1234,10 +1253,19 @@ jobs:
                   // performance-fee shares and keep the proportional WBTC in custody.
                   // This is fee-owned capital, NOT user shares or unowned collateral.
                   // Reject any unexpectedly large share allocation (1% initial user shares).
-                  require(sharesLeft <= 10_000_000, "Excessive fee share residue");
+                  // Retain the original 1% management/performance residue bound;
+                  // allow only the independently configured native entry/exit fee budget.
+                  uint256 depositFee = _readFee(FEE_MANAGER, "getDepositFee()");
+                  uint256 requestFee = _readFee(WITHDRAW_MANAGER, "getRequestFee()");
+                  uint256 withdrawFee = _readFee(WITHDRAW_MANAGER, "getWithdrawFee()");
+                  uint256 nativeRate = depositFee + (requestFee > withdrawFee ? requestFee : withdrawFee);
+                  uint256 nativeFeeShares = IERC20(VAULT).balanceOf(WITHDRAW_MANAGER);
+                  require(nativeFeeShares <= Math.mulDiv(1_000_000_000, nativeRate, 1e18), "Excessive native fee shares");
+                  require(sharesLeft <= 10_000_000 + nativeFeeShares, "Excessive non-native fee share residue");
                   State memory s = _state();
                   require(s.rawDebt == 0 && s.rawCollateral == 0 && s.gaugeStakedShares == 0 &&
-                      s.fxusdIdle == 0 && s.fxspIdle == 0 && s.usdcIdle == 0 && s.wbtcIdle <= 100_000,
+                      s.fxusdIdle == 0 && s.fxspIdle == 0 && s.usdcIdle == 0 &&
+                      s.wbtcIdle <= 100_000 + Math.mulDiv(10_000_000, nativeRate, 1e18),
                       "Residual leverage or unaccounted collateral after user exit");
               }
               /// @notice ERC4626 mint() must work as a distinct user entry point
@@ -1303,8 +1331,7 @@ jobs:
                   State memory original = _state();
                   uint256 partialShares = original.userShares / 4;
                   require(partialShares > 0 && partialShares < original.userShares, "Partial setup invalid");
-                  _tx("partial_user_requests_quarter_shares", USER, WITHDRAW_MANAGER,
-                      abi.encodeWithSignature("requestShares(uint256)", partialShares), true);
+                  uint256 netUserShares = _requestWithFee("partial_user_requests_quarter_shares", partialShares);
                   _tx("partial_user_authorizes_manager", USER, VAULT,
                       abi.encodeWithSignature("approve(address,uint256)", address(ltvManager), partialShares), true);
                   _tx("public_starts_partial_exit", PUBLIC_CALLER, address(dispatcher),
@@ -1312,7 +1339,7 @@ jobs:
                   uint256 unlockAt = _pendingUnlock();
                   require(unlockAt >= block.timestamp + 3600, "Missing partial cooldown");
                   State memory scheduled = _state();
-                  require(scheduled.userShares == original.userShares, "Request prematurely burned user shares");
+                  require(scheduled.userShares == netUserShares && scheduled.totalSupply == original.totalSupply, "Initialization prematurely burned user shares");
                   vm.warp(unlockAt + 2);
                   vm.roll(block.number + 20);
                   _snapshot("partial_matured_before_public_finalizations");
@@ -1616,11 +1643,11 @@ jobs:
                   _fundAndDeposit(10_000_000); _openNft(); _up();
                   uint256 shares=IERC20(VAULT).balanceOf(USER);
                   uint256 initialWBTC=IERC20(WBTC).balanceOf(USER);
-                  _tx("request_full_public_dispatch",USER,WITHDRAW_MANAGER,abi.encodeWithSignature("requestShares(uint256)",shares),true);
+                  uint256 netUserShares = _requestWithFee("request_full_public_dispatch", shares);
                   _tx("unauthorized_without_allowance",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
                   _tx("approve_manager_for_public_dispatch",USER,VAULT,abi.encodeWithSignature("approve(address,uint256)",address(ltvManager),shares),true);
                   _tx("public_dispatch_init",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
-                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==shares,"Premature burn");
+                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==netUserShares,"Premature burn after fee");
                   _tx("public_dispatch_early",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
                   vm.warp(_pendingUnlock()+2); vm.roll(block.number+20);
                   for(uint256 i;i<8 && _hasPending();++i){
@@ -1791,13 +1818,13 @@ jobs:
                   _fundAndDeposit(10_000_000); _openNft(); _up();
                   vm.warp(block.timestamp+1 hours); vm.roll(block.number+300);
                   uint256 shares=IERC20(VAULT).balanceOf(USER);
-                  _tx("pending_harvest_request",USER,WITHDRAW_MANAGER,abi.encodeWithSignature("requestShares(uint256)",shares),true);
+                  uint256 netUserShares = _requestWithFee("pending_harvest_request", shares);
                   _tx("pending_harvest_approve",USER,VAULT,abi.encodeWithSignature("approve(address,uint256)",address(ltvManager),shares),true);
                   _tx("pending_harvest_initialize",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
                   require(_hasPending(),"No pending request for harvest");
                   uint256 initialWBTC=IERC20(WBTC).balanceOf(USER);
                   _tx("public_harvest_during_pending_exit",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
-                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==shares,"Harvest changed pending ownership");
+                  require(_hasPending() && IERC20(VAULT).balanceOf(USER)==netUserShares,"Harvest changed pending ownership after fee");
                   vm.warp(_pendingUnlock()+2); vm.roll(block.number+20);
                   for(uint256 i;i<8 && _hasPending();++i){
                       _tx(string.concat("collect_after_pending_harvest_",vm.toString(i)),PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),true);
@@ -1847,7 +1874,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv69-live-fork-qualification-v1
+          name: cyBTCv69-live-fork-qualification-v2
           path: |
             ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
             ${{ runner.temp }}/cywbtc-ethereum/test/fork/
