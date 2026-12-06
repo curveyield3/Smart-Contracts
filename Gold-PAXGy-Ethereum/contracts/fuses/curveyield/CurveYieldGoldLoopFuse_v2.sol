@@ -270,7 +270,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         uint256 beforeBalance = PAXG.balanceOf(address(this));
         uint16 target = CurveYieldGoldLoopFuse(VERSION).targetLTV();
         _supplyIdle(PAXGY.balanceOf(address(this)));
-        _unwind(needed, target);
+        needed = _unwind(needed, target);
         if (PAXG.balanceOf(address(this)) < beforeBalance + needed) revert InsufficientLiquidity();
         _checkTarget(target);
     }
@@ -347,7 +347,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         rate = rate * (BPS - fee) / BPS;
     }
 
-    function _unwind(uint256 needed, uint16 target) private {
+    function _unwind(uint256 needed, uint16 target) private returns (uint256) {
         (uint256 quantity, uint256 debt, uint256 price) = _position();
         uint256 q = _sizingRate(true);
         if (q == 0) revert InsufficientLiquidity();
@@ -362,11 +362,19 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
                 : Math.mulDiv(debt + needed, WAD, q, Math.Rounding.Ceil);
             sale = Math.max(sale, required);
         }
-        if (sale > quantity) revert InsufficientLiquidity();
+        // IPOR requests a buffered amount and reprices redeem after the pull.
+        // On exhaustion, pull the available collateral, not more than exists.
+        bool capped = sale > quantity;
+        if (capped) sale = quantity;
         uint256 newLimit = Math.mulDiv(quantity - sale, targetPrice, WAD);
         uint256 repay = q <= targetPrice && debt + needed > limit ? debt : (debt > newLimit ? debt - newLimit : 0);
-        uint256 minimum = repay + needed;
-        if (sale != 0) _run(Plan(false, repay, sale, minimum));
+        if (capped) {
+            uint256 proceeds = Math.mulDiv(sale, q, WAD);
+            if (proceeds <= repay) revert InsufficientLiquidity();
+            needed = Math.min(needed, proceeds - repay);
+        }
+        if (sale != 0) _run(Plan(false, repay, sale, repay + needed));
+        return needed;
     }
 
     function _run(Plan memory p) private {

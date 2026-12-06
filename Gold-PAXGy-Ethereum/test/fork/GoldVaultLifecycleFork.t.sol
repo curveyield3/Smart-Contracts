@@ -472,7 +472,9 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         supply=vault.totalSupply();
         parked=vault.balanceOf(withdrawManager);
         vm.prank(USER); uint256 burned=vault.withdraw(1e16,USER,USER);
-        assertEq(burned,withdrawPreview);
+        // Native IPOR floors fee shares during execution; preview rounds gross shares up.
+        assertLe(burned,withdrawPreview);
+        assertLe(withdrawPreview-burned,1);
         assertEq(userShares-vault.balanceOf(USER),burned);
         assertEq(supply-vault.totalSupply(),burned);
         assertEq(vault.balanceOf(withdrawManager),parked);
@@ -606,6 +608,25 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertGt(received,0);
         assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
         _record("full_redemption",USER);
+    }
+
+    function test_qualification_full_leveraged_redemption() public {
+        _setup();
+        _deposit("full_leveraged_deposit",USER,1e16);
+        _ready();
+        strategy.deployVaultFunds();
+        assertGt(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
+        uint256 shares=vault.balanceOf(USER);
+        uint256 wallet=IERC20(PAXG).balanceOf(USER);
+        uint256 morphoBefore=IERC20(PAXG).balanceOf(MORPHO);
+        _ready();
+        vm.prank(USER); uint256 received=vault.redeem(shares,USER,USER);
+        assertEq(vault.balanceOf(USER),0);
+        assertEq(IERC20(PAXG).balanceOf(USER)-wallet,received);
+        assertGt(received,0);
+        assertEq(IERC20(PAXG).balanceOf(MORPHO),morphoBefore);
+        assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
+        _record("full_leveraged_redemption",USER);
     }
 
     function test_qualification_fee_burn_reuses_factory_fuse() public {
