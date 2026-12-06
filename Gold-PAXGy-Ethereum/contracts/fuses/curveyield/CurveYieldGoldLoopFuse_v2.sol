@@ -47,10 +47,16 @@ import {AaveV4CollateralFuse, AaveV4CollateralFuseEnterData} from "../aave_v4/Aa
 import {MorphoFlashLoanFuse, MorphoFlashLoanFuseEnterData} from "../morpho/MorphoFlashLoanFuse.sol";
 import {UniversalTokenSwapperFuse, UniversalTokenSwapperEnterData, UniversalTokenSwapperData} from "../universal_token_swapper/UniversalTokenSwapperFuse.sol";
 
+import {BurnRequestFeeFuse, BurnRequestFeeDataEnter} from "../burn_request_fee/BurnRequestFeeFuse.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {CurveYieldGoldSwapOracle} from "../../price_oracle/price_feed/CurveYieldGoldSwapOracle_v1.sol";
 
 interface IGoldPoolStateView {
     function getSlot0(bytes32 poolId) external view returns (uint160, int24, uint24, uint24);
+    function getLiquidity(bytes32 poolId) external view returns (uint128);
+    function getTickBitmap(bytes32 poolId, int16 word) external view returns (uint256);
+    function getTickLiquidity(bytes32 poolId, int24 tick) external view returns (uint128, int128);
 }
 
 interface IGoldReserveOracle {
@@ -59,6 +65,7 @@ interface IGoldReserveOracle {
 
 interface ICurveYieldGoldRouter {
     function guardedMinOut(address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256);
+    function routeConfig(address tokenIn, address tokenOut) external view returns (uint16 routeFeeBps, uint16 slippageBps, bool configured);
     function swap(address tokenIn, address tokenOut, uint256 amountIn) external returns (uint256);
 }
 
@@ -76,6 +83,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     error UnsupportedFuse();
     error TargetExceeded();
     error SlippageGuardTooRecent();
+    error DeploymentCooldown();
 
     event LTVAdjustmentInitiated(uint16 targetBps, uint40 executableAt);
     event LTVAdjustmentExecuted(uint16 targetBps);
@@ -83,6 +91,8 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     uint256 public constant override MARKET_ID = 49;
     uint256 private constant WAD = 1e18;
     uint256 private constant BPS = 10_000;
+    bytes32 private constant POOL_ID = 0x6c25f6775e3c89341a08deee7c93ea8980a241760b88a69ab6320126adea0d36;
+    IGoldPoolStateView private constant STATE_VIEW = IGoldPoolStateView(address(bytes20(hex"7ffe42c4a5deea5b0fec41c94c136cf115597227")));
     bytes32 private constant FLASH_SLOT = keccak256("curveyield.gold.loop.flash.v1");
     IERC20 public constant PAXG = IERC20(0x45804880De22913dAFE09f4980848ECE6EcbAf78);
     IERC20 public constant PAXGY = IERC20(0x6c6494Fd9962eB98B94ffA48F6679058F820700e);
@@ -97,12 +107,16 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     address public immutable SWAPPER;
     address public immutable FLASH;
     CurveYieldGoldSwapOracle public immutable SLIPPAGE_ORACLE;
+    address private immutable BURN;
 
     // These fields are accessed ONLY on the standalone implementation, never by delegatecall.
     uint16 public targetLTV = 8200;
     uint16 public pendingTargetLTV;
     uint40 public executeAfter;
     uint256 public lastUpdateBlock;
+    // One packed slot: remaining input capacity and the last/next allocation timestamps.
+    struct AllocationCache { uint128 capacity; uint40 last; uint40 next; }
+    AllocationCache private allocation;
 
     struct Plan {
         bool increase;
@@ -111,13 +125,14 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         uint256 minOut;
     }
 
-    constructor(address vault, address supply, address borrow, address collateral, address swapper, address flash) {
+    constructor(address vault, address supply, address borrow, address collateral, address swapper, address flash, address burn) {
         VAULT = PlasmaVault(vault);
         SUPPLY = supply;
         BORROW = borrow;
         COLLATERAL = collateral;
         SWAPPER = swapper;
         FLASH = flash;
+        BURN = burn;
         require(VAULT.asset() == address(PAXG));
         SLIPPAGE_ORACLE = new CurveYieldGoldSwapOracle(address(this));
     }
@@ -125,11 +140,57 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     /// @notice Permissionless snapshot of the V4 pool, in PAXGy per PAXG (18 decimals).
     function updateSlippageGuardPrice() external {
         if (address(this) != VERSION) revert Unauthorized();
-        (uint160 sqrtPrice,,,) = IGoldPoolStateView(address(bytes20(hex"7ffe42c4a5deea5b0fec41c94c136cf115597227"))).getSlot0(
-            0x6c25f6775e3c89341a08deee7c93ea8980a241760b88a69ab6320126adea0d36
-        );
+        (uint160 sqrtPrice, int24 tick, uint24 protocolFee,) = STATE_VIEW.getSlot0(POOL_ID);
         SLIPPAGE_ORACLE.updateRate(Math.mulDiv(uint256(sqrtPrice), uint256(sqrtPrice) * WAD, 1 << 192));
         lastUpdateBlock = block.number;
+        (, uint16 slippage,) = ROUTER.routeConfig(address(PAXG), address(PAXGY));
+        // V4's protocol fee is additional to the LP fee already credited by OmniSwapper.
+        // Bound the price window to five bps; a tighter router setting also tightens the cap.
+        uint256 budget = Math.min(slippage, 5) * 100;
+        uint256 protocolPpm = protocolFee & 0xfff;
+        uint128 capacity;
+        if (budget > protocolPpm + 1) {
+            uint160 floor = uint160(Math.mulDiv(sqrtPrice, 2_000_000 - (budget - protocolPpm - 1), 2_000_000, Math.Rounding.Ceil));
+            capacity = uint128(Math.min(_poolDepth(sqrtPrice, tick, floor), uint256(uint128(type(int128).max))));
+        }
+        uint128 old = allocation.capacity;
+        // Decreases are never ignored. Avoid a storage write for marginal capacity increases (<1%).
+        if (capacity < old || uint256(capacity) > uint256(old) + uint256(old) / 100) allocation.capacity = capacity;
+    }
+
+    /// @dev Exact V4 amount0 deltas, conservatively excluding fee gross-up. At most six ticks,
+    ///      two bitmap reads, and only initialized-tick liquidity reads; no simulated swaps.
+    function _poolDepth(uint160 sqrtPrice, int24 tick, uint160 floor) private view returns (uint256 amount) {
+        floor = uint160(Math.max(floor, TickMath.MIN_SQRT_PRICE + 1));
+        if (sqrtPrice <= floor) return 0;
+        uint128 liquidity = STATE_VIEW.getLiquidity(POOL_ID);
+        if (liquidity == 0) return 0;
+        int16 word = int16(tick >> 8);
+        uint256 bitmap = STATE_VIEW.getTickBitmap(POOL_ID, word);
+        for (int24 i; i < 6; ++i) {
+            int24 lower = tick - i;
+            if (lower < TickMath.MIN_TICK) break;
+            int16 nextWord = int16(lower >> 8);
+            if (nextWord != word) {
+                word = nextWord;
+                bitmap = STATE_VIEW.getTickBitmap(POOL_ID, word);
+            }
+            if ((bitmap & (uint256(1) << uint8(uint24(lower)))) == 0) continue;
+            uint160 boundary = TickMath.getSqrtPriceAtTick(lower);
+            if (boundary <= floor) break;
+            amount += SqrtPriceMath.getAmount0Delta(boundary, sqrtPrice, liquidity, false);
+            (, int128 net) = STATE_VIEW.getTickLiquidity(POOL_ID, lower);
+            liquidity = uint128(uint256(int256(uint256(liquidity)) - int256(net)));
+            sqrtPrice = boundary;
+            if (liquidity == 0) return amount;
+        }
+        amount += SqrtPriceMath.getAmount0Delta(floor, sqrtPrice, liquidity, false);
+    }
+
+    /// @notice Combined read of standalone allocation state; deployment never reads pool depth.
+    function allocationState() external view returns (uint16, uint256, uint128, uint40, uint40) {
+        AllocationCache memory cached = allocation;
+        return (targetLTV, lastUpdateBlock, cached.capacity, cached.last, cached.next);
     }
 
     /// @notice Anyone may deploy available vault funds through this contract's native ALPHA_ROLE.
@@ -138,10 +199,29 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
             VAULT.execute(_action(abi.encodeCall(this.deployVaultFunds, ())));
         } else {
             if (address(this) != address(VAULT) || !PlasmaVaultLib.isExecutionStarted()) revert Unauthorized();
-            uint256 updated = CurveYieldGoldLoopFuse(VERSION).lastUpdateBlock();
+            CurveYieldGoldLoopFuse strategy = CurveYieldGoldLoopFuse(VERSION);
+            (uint16 target, uint256 updated, uint128 capacity,, uint40 next) = strategy.allocationState();
             if (updated == 0 || block.number < updated + 5) revert SlippageGuardTooRecent();
-            _rebalance(CurveYieldGoldLoopFuse(VERSION).targetLTV(), false);
+            if (block.timestamp < next) revert DeploymentCooldown();
+            (uint256 principal, uint256 swapped) = _rebalance(target, false, capacity);
+            if (principal != 0 || swapped != 0) strategy.recordDeployment(principal, swapped);
         }
+    }
+
+    /// @dev Only the bound vault records successful allocations; revert rolls back the whole operation.
+    function recordDeployment(uint256 principal, uint256 swapped) external {
+        if (address(this) != VERSION || msg.sender != address(VAULT)) revert Unauthorized();
+        AllocationCache memory cached = allocation;
+        uint256 delay = principal > 1e17 ? 15 minutes : principal > 1e16 ? 5 minutes : 1 minutes;
+        if (block.timestamp < cached.next || (cached.last != 0 && block.timestamp < uint256(cached.last) + delay)) {
+            revert DeploymentCooldown();
+        }
+        allocation = AllocationCache(uint128(uint256(cached.capacity) - swapped), uint40(block.timestamp), uint40(block.timestamp + delay));
+    }
+
+    function _burnParkedDepositFees(address manager) private {
+        uint256 shares = VAULT.balanceOf(manager);
+        if (shares != 0) _call(BURN, abi.encodeCall(BurnRequestFeeFuse.enter, (BurnRequestFeeDataEnter(shares))));
     }
 
     /// @notice A new order always replaces the previous order, including its five-day waiting period.
@@ -169,7 +249,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         } else {
             if (address(this) != address(VAULT) || !PlasmaVaultLib.isExecutionStarted()) revert Unauthorized();
             next = CurveYieldGoldLoopFuse(VERSION).executeLTVAdjustment();
-            _rebalance(next, true);
+            _rebalance(next, true, type(uint256).max);
         }
     }
 
@@ -178,6 +258,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         if (address(this) != address(VAULT) || PlasmaVaultLib.isExecutionStarted()) revert Unauthorized();
         uint256 needed = uint256(params[0]);
         if (needed == 0) return;
+        _burnParkedDepositFees(PlasmaVaultStorageLib.getWithdrawManager().manager);
         uint256 beforeBalance = PAXG.balanceOf(address(this));
         uint16 target = CurveYieldGoldLoopFuse(VERSION).targetLTV();
         _supplyIdle();
@@ -199,14 +280,15 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         _apply(p);
     }
 
-    function _rebalance(uint16 target, bool force) private {
+    function _rebalance(uint16 target, bool force, uint256 capacity) private returns (uint256 principal, uint256 swapped) {
         uint256 balance = PAXG.balanceOf(address(this));
         address manager = PlasmaVaultStorageLib.getWithdrawManager().manager;
+        if (!force) _burnParkedDepositFees(manager);
         uint256 reserved = manager == address(0) ? 0 : Math.mulDiv(
             VAULT.convertToAssets(WithdrawManager(manager).getSharesToRelease()), 10001, BPS, Math.Rounding.Ceil
         );
         uint256 free = balance > reserved ? balance - reserved : 0;
-        if (!force && free == 0 && PAXGY.balanceOf(address(this)) == 0) return;
+        if (!force && free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
         _supplyIdle();
         (uint256 quantity, uint256 debt, uint256 price) = _position();
         uint256 targetPrice = Math.mulDiv(price, target, BPS);
@@ -214,29 +296,46 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         if (debt > limit && free != 0) {
             uint256 paid = Math.min(debt - limit, free);
             _debt(paid, false);
-            free = PAXG.balanceOf(address(this)) > reserved ? PAXG.balanceOf(address(this)) - reserved : 0;
+            uint256 remaining = PAXG.balanceOf(address(this));
+            remaining = remaining > reserved ? remaining - reserved : 0;
+            principal = free - remaining;
+            free = remaining;
             debt = SPOKE.getUserTotalDebt(1, address(this));
         }
         if (debt > limit && free == 0) {
             _unwind(0, target);
         } else if (free != 0 || debt < limit) {
-            _increase(free, debt, price, limit, target);
+            (uint256 deployed, uint256 amount) = _increase(free, debt, price, limit, target, capacity);
+            principal += deployed;
+            swapped = amount;
         }
         _checkTarget(target);
     }
 
-    function _increase(uint256 free, uint256 debt, uint256 price, uint256 limit, uint16 target) private {
+    function _increase(uint256 free, uint256 debt, uint256 price, uint256 limit, uint16 target, uint256 capacity)
+        private returns (uint256 principal, uint256 swapped)
+    {
         uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), price, WAD));
         if (rate == 0) revert InsufficientLiquidity();
         uint256 baseLimit = limit + Math.mulDiv(Math.mulDiv(free, rate, WAD), target, BPS);
         // New collateral can absorb residual debt-share rounding after a repayment.
         if (baseLimit < debt) {
             _unwind(0, target);
-            return;
+            return (0, 0);
         }
         uint256 flashAmount = Math.mulDiv(baseLimit - debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
         uint256 amount = free + flashAmount;
+        if (capacity < amount) {
+            if (capacity == 0) return (0, 0);
+            flashAmount = Math.mulDiv(flashAmount, capacity, amount);
+            uint256 collateralLimit = limit + Math.mulDiv(capacity, Math.mulDiv(rate, target, BPS), WAD);
+            if (collateralLimit < debt) return (0, 0);
+            flashAmount = Math.min(flashAmount, collateralLimit - debt);
+            if (capacity - flashAmount > free) return (0, 0);
+            amount = capacity;
+        }
         if (amount != 0) _run(Plan(true, flashAmount, amount, 0));
+        return (amount - flashAmount, amount);
     }
 
     function _unwind(uint256 needed, uint16 target) private {

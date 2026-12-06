@@ -29,11 +29,11 @@ contract ConfigureGoldRoutes is Script, GoldDeploymentConfig {
         IGoldOmniRouter.SimpleHop[] memory path = new IGoldOmniRouter.SimpleHop[](1);
         bytes memory poolData = abi.encode(key, vm.envBytes("GOLD_POOL_HOOK_DATA"));
         vm.startBroadcast(router.owner());
-        strategy.updateSlippageGuardPrice();
         path[0] = IGoldOmniRouter.SimpleHop(3, PAXGY, manager, POOL_ID, poolData, forward);
         router.setRouteConfig(PAXG, PAXGY, path, uint16(fee), uint16(slippage));
         path[0] = IGoldOmniRouter.SimpleHop(3, PAXG, manager, POOL_ID, poolData, reverse);
         router.setRouteConfig(PAXGY, PAXG, path, uint16(fee), uint16(slippage));
+        strategy.updateSlippageGuardPrice();
         vm.stopBroadcast();
         _checkRoutes();
     }

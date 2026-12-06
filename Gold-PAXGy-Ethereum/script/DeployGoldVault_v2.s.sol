@@ -28,6 +28,7 @@ import {ZeroBalanceFuse} from "../contracts/fuses/ZeroBalanceFuse.sol";
 import {MorphoFlashLoanFuse} from "../contracts/fuses/morpho/MorphoFlashLoanFuse.sol";
 import {CallbackHandlerMorpho} from "../contracts/handlers/callbacks/CallbackHandlerMorpho.sol";
 import {UpdateBalancesPreHook} from "../contracts/handlers/pre_hooks/pre_hooks/UpdateBalancesPreHook.sol";
+import {BurnRequestFeeFuse} from "../contracts/fuses/burn_request_fee/BurnRequestFeeFuse.sol";
 import {CurveYieldGoldLoopFuse} from "../contracts/fuses/curveyield/CurveYieldGoldLoopFuse_v2.sol";
 import {IGoldOmniRouter, GoldDeploymentConfig} from "./GoldDeploymentConfig_v1.sol";
 
@@ -78,6 +79,7 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
         require(FeeManager(instance.feeManager).getTotalManagementFee() == 100, "management fee mismatch");
         require(FeeManager(instance.feeManager).getTotalPerformanceFee() == 1000, "performance fee mismatch");
         require(WithdrawManager(instance.withdrawManager).getWithdrawFee() == WITHDRAW_FEE_WAD, "withdraw fee mismatch");
+        require(FeeManager(instance.feeManager).getDepositFee() == DEPOSIT_FEE_WAD, "deposit fee mismatch");
         require(gov.isFuseSupported(strategy) && gov.getInstantWithdrawalFuses()[0] == strategy, "strategy wiring");
     }
 
@@ -100,19 +102,22 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
         fees[0].feeValue = CURATOR_PERFORMANCE_BPS;
         FeeManager(manager).updatePerformanceFee(fees);
         WithdrawManager(withdraw).updateWithdrawFee(WITHDRAW_FEE_WAD);
-        // Native fee burns shares, not underlying. No fee transfer/recycling action is needed.
+        FeeManager(manager).setDepositFee(DEPOSIT_FEE_WAD);
+        require(WithdrawManager(withdraw).getRequestFee() == 0, "unexpected request fee");
+        // Native withdraw fee burns shares immediately; native deposit fee shares are recycled by the strategy.
     }
 
     function _fuses(IPlasmaVaultGovernance gov, IporFusionAccessManager access, uint256 slippage)
         private returns (address strategy)
     {
-        address[] memory fuses = new address[](6);
+        address[] memory fuses = new address[](7);
         fuses[0] = address(new AaveV4SupplyFuse(49));
         fuses[1] = address(new AaveV4BorrowFuse(49));
         fuses[2] = address(new AaveV4CollateralFuse(49));
         fuses[3] = address(new UniversalTokenSwapperFuse(12));
         fuses[4] = address(new MorphoFlashLoanFuse(19, MORPHO));
-        fuses[5] = address(new CurveYieldGoldLoopFuse(address(gov), fuses[0], fuses[1], fuses[2], fuses[3], fuses[4]));
+        fuses[6] = address(new BurnRequestFeeFuse(7));
+        fuses[5] = address(new CurveYieldGoldLoopFuse(address(gov), fuses[0], fuses[1], fuses[2], fuses[3], fuses[4], fuses[6]));
         strategy = fuses[5];
         gov.addFuses(fuses);
         gov.addBalanceFuse(49, address(new AaveV4BalanceFuse(49)));

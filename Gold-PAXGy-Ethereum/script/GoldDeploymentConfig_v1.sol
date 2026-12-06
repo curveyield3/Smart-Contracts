@@ -30,7 +30,8 @@ abstract contract GoldDeploymentConfig {
     uint256 internal constant DAO_MANAGEMENT_BPS = 50;
     uint256 internal constant CURATOR_MANAGEMENT_BPS = 50;
     uint256 internal constant CURATOR_PERFORMANCE_BPS = 1000;
-    uint256 internal constant WITHDRAW_FEE_WAD = 5e14;
+    uint256 internal constant WITHDRAW_FEE_WAD = 1e15;
+    uint256 internal constant DEPOSIT_FEE_WAD = 1e15;
     uint16 internal constant TARGET_LTV = 8200;
 
     function _checkPriceFeed(address feed) internal view {

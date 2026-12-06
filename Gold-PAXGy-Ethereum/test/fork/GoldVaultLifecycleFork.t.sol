@@ -150,7 +150,9 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertEq(strategy.targetLTV(),8200);
         assertEq(FeeManager(feeManager).getTotalManagementFee(),100);
         assertEq(FeeManager(feeManager).getTotalPerformanceFee(),1000);
-        assertEq(WithdrawManager(withdrawManager).getWithdrawFee(),5e14);
+        assertEq(WithdrawManager(withdrawManager).getWithdrawFee(),1e15);
+        assertEq(FeeManager(feeManager).getDepositFee(),1e15);
+        assertEq(WithdrawManager(withdrawManager).getRequestFee(),0);
         vm.setEnv("DEPLOYED_GOLD_VAULT",vm.toString(address(vault)));
         vm.setEnv("DEPLOYED_GOLD_STRATEGY",vm.toString(f));
         assertEq(strategy.SLIPPAGE_ORACLE().price(),0);
@@ -159,6 +161,8 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         new ConfigureGoldRoutes().run();
         _checkRoutes();
         assertEq(strategy.SLIPPAGE_ORACLE().price(),_spot());
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.recordDeployment(1,1);
         console2.log("GOLD_STAGE routes configured");
         new ActivateGoldVault().run();
         console2.log("GOLD_STAGE public activation");
@@ -181,20 +185,27 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertEq(after_.userShares-before.userShares,minted,"minted share delta");
         assertEq(after_.idlePaxg-before.idlePaxg,amount,"vault received deposit");
         assertGt(minted,0);
+        assertGt(vault.balanceOf(withdrawManager),0,"native deposit fee not parked");
         assertApproxEqAbs(after_.nav,before.nav+amount,1e12,"deposit NAV");
     }
 
-    function _allocate(string memory label,address user) internal {
+    function _allocate(string memory label,address user) internal returns (uint256 spent) {
+        (,,,uint40 last,) = strategy.allocationState();
+        vm.warp(Math.max(block.timestamp, uint256(last) + 15 minutes));
         State memory before=_record(string.concat(label," before"),user);
         vm.prank(user); strategy.updateSlippageGuardPrice();
         uint256 updated = strategy.lastUpdateBlock();
         uint256 price = strategy.SLIPPAGE_ORACLE().price();
+        (,,uint128 capacity,,) = strategy.allocationState();
+        assertGt(capacity,0,"cached pool depth");
         for (uint256 n; n < 5; ++n) {
             vm.roll(updated + n);
-            vm.prank(user); vm.expectRevert(); strategy.deployVaultFunds();
+            vm.prank(user); vm.expectRevert(CurveYieldGoldLoopFuse.SlippageGuardTooRecent.selector); strategy.deployVaultFunds();
         }
         vm.roll(updated + 5);
+        uint256 gasBefore = gasleft();
         vm.prank(user); strategy.deployVaultFunds();
+        console2.log("GOLD_ALLOCATE_GAS",gasBefore-gasleft());
         assertEq(strategy.lastUpdateBlock(),updated,"allocation refreshed block");
         assertEq(strategy.SLIPPAGE_ORACLE().price(),price,"allocation refreshed price");
         State memory after_=_record(string.concat(label," after"),user);
@@ -204,7 +215,22 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertGt(after_.collateral,before.collateral,"capital was not deployed");
         assertGt(after_.debt,0,"not leveraged");
         assertLe(after_.idlePaxgy,1e9,"idle collateral dust");
-        assertLe(after_.idlePaxg,1e9,"idle underlying after deployment");
+        assertLt(after_.idlePaxg,before.idlePaxg,"no principal deployed");
+        spent = before.idlePaxg-after_.idlePaxg;
+        assertEq(vault.balanceOf(withdrawManager),0,"parked deposit fee not burned");
+        uint256 delay = spent > 1e17 ? 15 minutes : spent > 1e16 ? 5 minutes : 1 minutes;
+        (,,uint128 remaining,,uint40 next) = strategy.allocationState();
+        assertLt(remaining,capacity,"cached depth not consumed");
+        assertEq(next,block.timestamp+delay,"cooldown tier");
+        vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+        strategy.deployVaultFunds();
+        vm.warp(uint256(next)-1);
+        vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+        strategy.deployVaultFunds();
+        vm.warp(next);
+        console2.log("GOLD_DEPTH_CAP_WEI",capacity);
+        console2.log("GOLD_DEPTH_REMAINING_WEI",remaining);
+        console2.log("GOLD_PRINCIPAL_DEPLOYED_WEI",spent);
         assertGt(after_.ltvBps,8000,"allocation materially below target");
         uint256 marked=after_.idlePaxg+after_.collateralPaxg-after_.debt;
         assertApproxEqAbs(after_.nav,marked,1e13,"independent Aave NAV");
@@ -212,7 +238,7 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
 
     function _withdraw(string memory label,address user,uint256 amount) internal {
         State memory before=_record(string.concat(label," before"),user);
-        assertLt(before.idlePaxg,amount,"must exercise instant withdrawal fuse");
+        bool mustUnwind = before.idlePaxg < amount;
         vm.prank(user); strategy.updateSlippageGuardPrice();
         vm.roll(block.number+5);
         vm.prank(user); uint256 burned=vault.withdraw(amount,user,user);
@@ -220,7 +246,10 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertEq(after_.userPaxg-before.userPaxg,amount,"exact assets paid");
         assertEq(before.userShares-after_.userShares,burned,"burned shares");
         assertGt(burned,0);
-        assertLt(after_.collateral,before.collateral,"collateral not unwound");
+        if (mustUnwind) {
+            assertLt(after_.collateral,before.collateral,"collateral not unwound");
+            assertEq(vault.balanceOf(withdrawManager),0,"instant fuse did not burn parked fee shares");
+        }
         assertEq(before.morphoBalance,after_.morphoBalance,"withdraw flash repayment");
         if(user!=SECOND) assertEq(before.secondShares,after_.secondShares,"other depositor shares altered");
         assertLe(after_.ltvBps,8201);
@@ -269,21 +298,27 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
 
     function test_live_deployment_configuration_deposit_allocate_instant_withdraw_cycles() public {
         _setup();
-        _deposit("deposit_small",USER,1e17);
-        _allocate("allocate_small",USER);
+        _deposit("deposit_micro",USER,5e15);
+        assertLe(_allocate("allocate_micro",USER),1e16);
+        // Leave native deposit-fee shares parked, then force the instant withdrawal fuse to burn them.
+        _deposit("deposit_before_instant_burn",USER,1e15);
+        _withdraw("withdraw_burn",USER,2e15);
+        _deposit("deposit_small",USER,5e16);
+        uint256 small = _allocate("allocate_small",USER);
+        assertGt(small,1e16); assertLe(small,1e17);
         _deposit("deposit_second",SECOND,4e17);
         _allocate("allocate_second",SECOND);
         _withdraw("withdraw_small",USER,2e16);
         _perturb(false,"pool_shift_forward");
         _deposit("deposit_medium",USER,1e18);
-        _allocate("allocate_medium",USER);
+        assertLt(_allocate("allocate_medium",USER),1e18,"medium allocation should be depth limited");
         _withdraw("withdraw_medium",USER,25e16);
         _perturb(true,"pool_shift_reverse");
         _deposit("deposit_large",USER,2e18);
-        _allocate("allocate_large",USER);
+        assertLt(_allocate("allocate_large",USER),2e18,"large allocation should be depth limited");
         _withdraw("withdraw_large",USER,1e18);
         _withdraw("withdraw_second",SECOND,2e17);
-        _withdraw("withdraw_final_partial",USER,5e17);
+        _withdraw("withdraw_final_partial",USER,4e17);
         _record("final_state",USER);
     }
 }
