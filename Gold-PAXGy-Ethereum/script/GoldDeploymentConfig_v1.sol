@@ -6,7 +6,6 @@ interface IGoldOmniRouter {
     struct SimpleHop { uint16 poolType; address tokenOut; address swapContract; bytes32 poolId; bytes poolData; SimpleOracle oracle; }
     function routeLength(address tokenIn, address tokenOut) external view returns (uint256);
     function routeHop(address tokenIn, address tokenOut, uint256 index) external view returns (SimpleHop memory);
-    function guardedMinOut(address tokenIn, address tokenOut, uint256 amountIn) external view returns (uint256);
     function setRouteConfig(address tokenIn, address tokenOut, SimpleHop[] calldata pathway, uint16 fee, uint16 slippage) external;
     function owner() external view returns (address);
 }
@@ -47,6 +46,5 @@ abstract contract GoldDeploymentConfig {
         IGoldOmniRouter.SimpleHop memory reverse = router.routeHop(PAXGY, PAXG, 0);
         require(forward.poolType == 3 && reverse.poolType == 3 && forward.poolId == POOL_ID && reverse.poolId == POOL_ID, "wrong pool");
         require(forward.tokenOut == PAXGY && reverse.tokenOut == PAXG, "wrong output");
-        require(router.guardedMinOut(PAXG, PAXGY, 1e18) > 0 && router.guardedMinOut(PAXGY, PAXG, 1e18) > 0, "route price");
     }
 }
