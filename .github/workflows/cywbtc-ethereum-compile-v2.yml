@@ -1,4 +1,4 @@
-name: cyWBTC Ethereum IPOR source compile v2 (v68 balance precision qualification)
+name: cyWBTC deployed v69 live-fork qualification
 on:
   push:
     paths:
@@ -552,28 +552,31 @@ jobs:
               }
           
               function _deploy() private {
-                  _snapshot("deploy_before");
-                  balanceFuse = new FXMintBalanceFuse(VAULT, FXMINT_POOL, WBTC, FXUSD);
-                  actionFuse = new FXMintActionFuse(FXMINT_POOL, POOL_MANAGER, WBTC, VAULT);
-                  fxspFuse = new FxSPSupplyFuse(16, FXSP, FXUSD);
-                  fxspBalance = new FxSPCurveBalanceFuse(16);
-                  convexFuse = new ConvexFXGaugeSupplyFuse(17, BOOSTER, REGISTRY);
-                  convexBalance = new ConvexFXGaugeBalanceFuse(17, REGISTRY);
-                  fxnFeed = new FXNPriceFeedEthereum();
-                  FXMintLTVManager.Addresses memory a = FXMintLTVManager.Addresses({
-                      vault: VAULT, owner: OWNER, positionRegistry: address(balanceFuse), fxMintPool: FXMINT_POOL,
-                      poolManager: POOL_MANAGER, wbtc: WBTC, fxusd: FXUSD, fxsp: FXSP,
-                      fxMintActionFuse: address(actionFuse),
-                      convexStakeFuse: address(convexFuse), fxspSupplyFuse: address(fxspFuse),
-                      convexGauge: GAUGE, omniSwapFuse: OMNI_FUSE, omniRouter: OMNI,
-                      usdc: USDC, withdrawManager: WITHDRAW_MANAGER
-                  });
-                  ltvManager = new FXMintLTVManager(a, TARGET);
-                  harvestFuse = new cyWBTCHarvestFuse(address(ltvManager), address(convexFuse), OMNI_FUSE, FXN);
-                  migrateFuse = new cyWBTCMigrateFuse(address(ltvManager), address(harvestFuse), address(convexFuse), USDC, OWNER, OMNI_FUSE);
-                  dispatcher = new cyWBTCPublicActionFuse(address(ltvManager), address(harvestFuse));
-                  require(ltvManager.targetLtvWad() == TARGET, "60% LTV constructor failed");
-                  _snapshot("deploy_after");
+                  // Bind to the deployed v69 contracts. Never redeploy or overwrite fork code.
+                  balanceFuse = FXMintBalanceFuse(address(bytes20(hex"2fb9dc217595957309c1d9a3ae277ad4bea15a92")));
+                  actionFuse = FXMintActionFuse(address(bytes20(hex"c50ecef96d6ffe39c9424b364418a00e8f87080c")));
+                  fxspFuse = FxSPSupplyFuse(address(bytes20(hex"1ab18e86582ba37f52365023526093efd381dd8a")));
+                  fxspBalance = FxSPCurveBalanceFuse(address(bytes20(hex"482dbddfe30c0fe610cab2a45ad269f0092592cd")));
+                  convexFuse = ConvexFXGaugeSupplyFuse(address(bytes20(hex"5b27faf11abbbb814160364690177c7be6b1a9e0")));
+                  convexBalance = ConvexFXGaugeBalanceFuse(address(bytes20(hex"e704c12a2eb8e0dc383af728b6163bdb0b7dd1f9")));
+                  fxnFeed = FXNPriceFeedEthereum(address(bytes20(hex"fce9a44b09fc4d8865f5c35fb512b4e12725cd7e")));
+                  ltvManager = FXMintLTVManager(address(bytes20(hex"4cc90788595992917f2c0177a8f83ba90f911fc8")));
+                  harvestFuse = cyWBTCHarvestFuse(address(bytes20(hex"817fbed2548b2ec7c01d8976dd32b7a88372eca6")));
+                  migrateFuse = cyWBTCMigrateFuse(address(bytes20(hex"8131a05c7480d80092feb847c911b230dfb39d33")));
+                  dispatcher = cyWBTCPublicActionFuse(address(bytes20(hex"40ba4c7004f6c6e92ce26cc6d59b3ed97463b292")));
+                  require(address(balanceFuse).code.length > 0, "Missing live balanceFuse");
+                  require(address(actionFuse).code.length > 0, "Missing live actionFuse");
+                  require(address(fxspFuse).code.length > 0, "Missing live fxspFuse");
+                  require(address(fxspBalance).code.length > 0, "Missing live fxspBalance");
+                  require(address(convexFuse).code.length > 0, "Missing live convexFuse");
+                  require(address(convexBalance).code.length > 0, "Missing live convexBalance");
+                  require(address(fxnFeed).code.length > 0, "Missing live fxnFeed");
+                  require(address(ltvManager).code.length > 0, "Missing live ltvManager");
+                  require(address(harvestFuse).code.length > 0, "Missing live harvestFuse");
+                  require(address(migrateFuse).code.length > 0, "Missing live migrateFuse");
+                  require(address(dispatcher).code.length > 0, "Missing live dispatcher");
+                  require(ltvManager.targetLtvWad() == TARGET, "Unexpected live LTV target");
+                  _snapshot("live_deployed_baseline");
               }
           
               function _grant(uint64 role, address actor, string memory label) private {
@@ -582,85 +585,8 @@ jobs:
               }
           
               function _configure() private {
-                  _grant(100, OWNER, "grant_atomist_safe");
-                  // Production currently gates deposit/mint with DEPOSITOR_ROLE=800.
-                  // Grant only the fork test depositor; do not silently open the vault globally.
+                  // Only fund/authorize the test actor locally; do not replay production configuration.
                   _grant(800, USER, "grant_depositor_role_to_test_user");
-                  _grant(200, OWNER, "grant_alpha_safe");
-                  _grant(200, address(ltvManager), "grant_alpha_ltv_manager");
-                  _grant(200, address(dispatcher), "grant_alpha_public_dispatcher");
-                  // Only the already-validating scheduled-withdraw manager may refresh
-                  // balances before pricing a real user's authorized withdrawal request.
-                  _grant(1000, address(ltvManager), "grant_nav_refresh_ltv_manager");
-                  _grant(300, OWNER, "grant_fuse_manager_safe");
-                  _grant(900, OWNER, "grant_instant_config_safe");
-                  _grant(901, OWNER, "grant_request_fee_safe");
-                  _grant(902, OWNER, "grant_withdraw_fee_safe");
-                  _grant(1200, OWNER, "grant_oracle_config_safe");
-          
-                  address[] memory assets = new address[](2);
-                  address[] memory feeds = new address[](2);
-                  assets[0] = FXUSD; assets[1] = FXN;
-                  feeds[0] = USD_FEED; feeds[1] = address(fxnFeed);
-                  _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
-                      abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
-          
-                  address[] memory fuses = new address[](8);
-                  fuses[0] = address(balanceFuse);
-                  fuses[1] = address(actionFuse);
-                  fuses[2] = address(harvestFuse);
-                  fuses[3] = address(fxspFuse);
-                  fuses[4] = address(convexFuse);
-                  fuses[5] = address(ltvManager);
-                  fuses[6] = OMNI_FUSE;
-                  fuses[7] = address(migrateFuse);
-                  _tx("register_action_fuses", OWNER, VAULT,
-                      abi.encodeWithSignature("addFuses(address[])", fuses), true);
-          
-                  _tx("balance_fxmint", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 49, address(balanceFuse)), true);
-                  _tx("balance_convex", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 17, address(convexBalance)), true);
-                  _tx("balance_fxsp", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 16, address(fxspBalance)), true);
-                  _tx("balance_erc20", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 7, ERC20_BALANCE_FUSE), true);
-                  _tx("balance_swap", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 12, ZERO_BALANCE_FUSE), true);
-          
-                  bytes32[] memory g = new bytes32[](1);
-                  g[0] = bytes32(uint256(uint160(GAUGE)));
-                  _tx("substrates_convex", OWNER, VAULT,
-                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 17, g), true);
-                  bytes32[] memory p = new bytes32[](1);
-                  p[0] = bytes32(uint256(uint160(FXSP)));
-                  _tx("substrates_fxsp", OWNER, VAULT,
-                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 16, p), true);
-                  bytes32[] memory ts = new bytes32[](3);
-                  ts[0] = bytes32(uint256(uint160(FXUSD)));
-                  ts[1] = bytes32(uint256(uint160(USDC)));
-                  ts[2] = bytes32(uint256(uint160(FXN)));
-                  _tx("substrates_idle_erc20", OWNER, VAULT,
-                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 7, ts), true);
-          
-                  uint256[] memory ids = new uint256[](5);
-                  ids[0] = 49; ids[1] = 17; ids[2] = 16; ids[3] = 12; ids[4] = 7;
-                  uint256[][] memory deps = new uint256[][](5);
-                  deps[0] = new uint256[](1); deps[0][0] = 7;
-                  deps[1] = new uint256[](2); deps[1][0] = 16; deps[1][1] = 7;
-                  deps[2] = new uint256[](1); deps[2][0] = 7;
-                  deps[3] = new uint256[](1); deps[3][0] = 7;
-                  deps[4] = new uint256[](0);
-                  _tx("configure_dependency_graph", OWNER, VAULT,
-                      abi.encodeWithSignature("updateDependencyBalanceGraphs(uint256[],uint256[][])", ids, deps), true);
-          
-                  structDummy(); // no-op, keep all configuration in this test, not production changes
-                  InstantFuse[] memory q = new InstantFuse[](1);
-                  q[0].fuse = address(ltvManager);
-                  q[0].params = new bytes32[](1);
-                  q[0].params[0] = bytes32(0);
-                  _tx("configure_only_ltv_instant_withdraw", OWNER, VAULT,
-                      abi.encodeWithSignature("configureInstantWithdrawalFuses((address,bytes32[])[])", q), true);
               }
           
               struct InstantFuse { address fuse; bytes32[] params; }
@@ -668,8 +594,11 @@ jobs:
           
               /// @dev Only the existing required redemption route is installed. No swap benchmarking.
               function _configureScheduledRedeemSwap() private {
-                  _configureSwapSubstrates(0);
-                  _configureSwapRoutes();
+                  // Use the routes already present at the pinned post-deployment block.
+                  require(ICurveYieldRouterFork(OMNI).routeLength(USDC, FXUSD) == 1, "Missing live USDC/fxUSD route");
+                  require(ICurveYieldRouterFork(OMNI).routeLength(WBTC, FXUSD) == 2, "Missing live WBTC/fxUSD route");
+                  require(ICurveYieldRouterFork(OMNI).routeLength(FXUSD, WBTC) == 2, "Missing live fxUSD/WBTC route");
+                  require(ICurveYieldRouterFork(OMNI).routeLength(FXN, WBTC) == 2, "Missing live harvest route");
               }
               function _configureSwapSubstrates(uint256 toleranceWad) private {
                   bytes32[] memory x = new bytes32[](toleranceWad == 0 ? 9 : 10);
@@ -1644,6 +1573,7 @@ jobs:
                   require(beforeState.gaugeStakedShares>0,"Missing real Convex stake");
                   vm.warp(block.timestamp+1 hours);
                   vm.roll(block.number+300);
+                  _configureSwapSubstrates(0); // Explicit historical default-guard scenario, fork only.
                   _tx("public_harvest_default_guard_rejects_real_route",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
                   // Separate fork-only scenario with a configured 3% IPOR tolerance; production unchanged.
                   _configureSwapSubstrates(3e16);
@@ -1672,6 +1602,7 @@ jobs:
                   _tx("public_allocate_and_stake",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
                   State memory beforeState=_state();
                   _tx("fund_idle_real_fxn",fxnFeed.FXN_WETH_POOL(),FXN,abi.encodeWithSignature("transfer(address,uint256)",VAULT,1e18),true);
+                  _configureSwapSubstrates(0); // Explicit historical default-guard scenario, fork only.
                   _tx("public_harvest_donated_default_guard_rejects_real_route",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
                   _configureSwapSubstrates(3e16);
                   _tx("public_harvest_donated_fxn",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
@@ -1907,7 +1838,7 @@ jobs:
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26568640 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
@@ -1916,7 +1847,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv68-fork-qualification-v1
+          name: cyBTCv69-live-fork-qualification-v1
           path: |
             ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
             ${{ runner.temp }}/cywbtc-ethereum/test/fork/
