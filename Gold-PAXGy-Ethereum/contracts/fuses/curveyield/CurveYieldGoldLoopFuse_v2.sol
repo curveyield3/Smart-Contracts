@@ -47,6 +47,12 @@ import {AaveV4CollateralFuse, AaveV4CollateralFuseEnterData} from "../aave_v4/Aa
 import {MorphoFlashLoanFuse, MorphoFlashLoanFuseEnterData} from "../morpho/MorphoFlashLoanFuse.sol";
 import {UniversalTokenSwapperFuse, UniversalTokenSwapperEnterData, UniversalTokenSwapperData} from "../universal_token_swapper/UniversalTokenSwapperFuse.sol";
 
+import {CurveYieldGoldSwapOracle} from "../../price_oracle/price_feed/CurveYieldGoldSwapOracle_v1.sol";
+
+interface IGoldPoolStateView {
+    function getSlot0(bytes32 poolId) external view returns (uint160, int24, uint24, uint24);
+}
+
 interface IGoldReserveOracle {
     function getReservePrice(uint256 reserveId) external view returns (uint256);
 }
@@ -69,6 +75,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     error InsufficientLiquidity();
     error UnsupportedFuse();
     error TargetExceeded();
+    error SlippageGuardTooRecent();
 
     event LTVAdjustmentInitiated(uint16 targetBps, uint40 executableAt);
     event LTVAdjustmentExecuted(uint16 targetBps);
@@ -89,11 +96,13 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     address public immutable COLLATERAL;
     address public immutable SWAPPER;
     address public immutable FLASH;
+    CurveYieldGoldSwapOracle public immutable SLIPPAGE_ORACLE;
 
     // These fields are accessed ONLY on the standalone implementation, never by delegatecall.
     uint16 public targetLTV = 8200;
     uint16 public pendingTargetLTV;
     uint40 public executeAfter;
+    uint256 public lastUpdateBlock;
 
     struct Plan {
         bool increase;
@@ -110,6 +119,17 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         SWAPPER = swapper;
         FLASH = flash;
         require(VAULT.asset() == address(PAXG));
+        SLIPPAGE_ORACLE = new CurveYieldGoldSwapOracle(address(this));
+    }
+
+    /// @notice Permissionless snapshot of the V4 pool, in PAXGy per PAXG (18 decimals).
+    function updateSlippageGuardPrice() external {
+        if (address(this) != VERSION) revert Unauthorized();
+        (uint160 sqrtPrice,,,) = IGoldPoolStateView(address(bytes20(hex"7ffe42c4a5deea5b0fec41c94c136cf115597227"))).getSlot0(
+            0x6c25f6775e3c89341a08deee7c93ea8980a241760b88a69ab6320126adea0d36
+        );
+        SLIPPAGE_ORACLE.updateRate(Math.mulDiv(uint256(sqrtPrice), uint256(sqrtPrice) * WAD, 1 << 192));
+        lastUpdateBlock = block.number;
     }
 
     /// @notice Anyone may deploy available vault funds through this contract's native ALPHA_ROLE.
@@ -118,6 +138,8 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
             VAULT.execute(_action(abi.encodeCall(this.deployVaultFunds, ())));
         } else {
             if (address(this) != address(VAULT) || !PlasmaVaultLib.isExecutionStarted()) revert Unauthorized();
+            uint256 updated = CurveYieldGoldLoopFuse(VERSION).lastUpdateBlock();
+            if (updated == 0 || block.number < updated + 5) revert SlippageGuardTooRecent();
             _rebalance(CurveYieldGoldLoopFuse(VERSION).targetLTV(), false);
         }
     }

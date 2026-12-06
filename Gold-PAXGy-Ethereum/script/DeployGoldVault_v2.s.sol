@@ -41,11 +41,10 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
         address alpha = vm.envAddress("VAULT_ALPHA");
         address recipient = vm.envAddress("CURVEYIELD_FEE_RECIPIENT");
         uint256 cap = vm.envUint("VAULT_SHARE_CAP");
-        uint256 swapSlippage = vm.envUint("SWAPPER_SLIPPAGE_WAD");
+        uint256 swapSlippage = vm.envOr("SWAPPER_SLIPPAGE_WAD", uint256(5e15));
         require(owner != address(0) && atomist != address(0) && alpha != address(0) && recipient != address(0), "role/recipient");
         require(cap != 0 && swapSlippage > 0 && swapSlippage < 1e18, "cap/slippage");
         _checkPriceFeed(PAXG_USD_FEED);
-        _checkRoutes();
         IAaveV4Spoke spoke = IAaveV4Spoke(SPOKE);
         require(spoke.getReserve(0).underlying == PAXGY && spoke.getReserve(1).underlying == PAXG, "reserve identity");
         require(spoke.getDynamicReserveConfig(0, spoke.getReserve(0).dynamicConfigKey).collateralFactor > TARGET_LTV, "collateral factor");
@@ -135,7 +134,7 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
         substrates[2] = UniversalTokenSwapperSubstrateLib.encodeTargetSubstrate(PAXG);
         substrates[3] = UniversalTokenSwapperSubstrateLib.encodeTargetSubstrate(PAXGY);
         substrates[4] = UniversalTokenSwapperSubstrateLib.encodeTargetSubstrate(ROUTER);
-        // Separate slippage substrate; the router has its own guarded historical-rate checks.
+        // Separate slippage substrate; the router has its own guarded rate checks.
         bytes32[] memory swapSubstrates = new bytes32[](6);
         for (uint256 i; i < substrates.length; ++i) swapSubstrates[i] = substrates[i];
         swapSubstrates[5] = UniversalTokenSwapperSubstrateLib.encodeSlippageSubstrate(slippage);

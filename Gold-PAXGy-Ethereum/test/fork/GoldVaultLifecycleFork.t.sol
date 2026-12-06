@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity 0.8.30;
 
+import {CurveYieldGoldSwapOracle} from "../../contracts/price_oracle/price_feed/CurveYieldGoldSwapOracle_v1.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
@@ -122,26 +123,17 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         console2.log("FORK_BLOCK",block.number);
         ConfigureGoldRoutes.PoolKey memory key=ConfigureGoldRoutes.PoolKey(PAXG,PAXGY,25,1,address(0));
         assertEq(keccak256(abi.encode(key)),POOL_ID);
-        // Aave's existing capped accounting ratio is the fork route's reference;
-        // it is not a Uniswap TWAP. No mock price source is used.
-        IGoldOmniRouter.SimpleOracle memory forward=IGoldOmniRouter.SimpleOracle(CAP,bytes4(keccak256("getRatio()")),"",true,18);
-        IGoldOmniRouter.SimpleOracle memory reverse=IGoldOmniRouter.SimpleOracle(CAP,bytes4(keccak256("getRatio()")),"",false,18);
         vm.setEnv("UNISWAP_V4_POOL_MANAGER",vm.toString(MANAGER));
         vm.setEnv("GOLD_POOL_KEY_ABI",vm.toString(abi.encode(key)));
-        vm.setEnv("GOLD_FORWARD_ORACLE_ABI",vm.toString(abi.encode(forward)));
-        vm.setEnv("GOLD_REVERSE_ORACLE_ABI",vm.toString(abi.encode(reverse)));
         vm.setEnv("GOLD_POOL_HOOK_DATA","0x");
         vm.setEnv("OMNI_ROUTE_FEE_BPS","0");
-        vm.setEnv("OMNI_ROUTE_SLIPPAGE_BPS","60");
-        new ConfigureGoldRoutes().run();
-        _checkRoutes();
-        console2.log("GOLD_STAGE routes configured");
+        vm.setEnv("OMNI_ROUTE_SLIPPAGE_BPS","5");
         vm.setEnv("VAULT_OWNER",vm.toString(OWNER));
         vm.setEnv("VAULT_ATOMIST",vm.toString(ATOMIST));
         vm.setEnv("VAULT_ALPHA",vm.toString(ALPHA));
         vm.setEnv("CURVEYIELD_FEE_RECIPIENT",vm.toString(RECIPIENT));
         vm.setEnv("VAULT_SHARE_CAP",vm.toString(uint256(1e27)));
-        vm.setEnv("SWAPPER_SLIPPAGE_WAD",vm.toString(uint256(75e14)));
+        vm.setEnv("SWAPPER_SLIPPAGE_WAD",vm.toString(uint256(5e15)));
         vm.setEnv("VAULT_NAME","CurveYield Gold Loop Fork");
         vm.setEnv("VAULT_SYMBOL","cyPAXG-FORK");
         vm.setEnv("REDEMPTION_DELAY_SECONDS","0");
@@ -161,6 +153,13 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertEq(WithdrawManager(withdrawManager).getWithdrawFee(),5e14);
         vm.setEnv("DEPLOYED_GOLD_VAULT",vm.toString(address(vault)));
         vm.setEnv("DEPLOYED_GOLD_STRATEGY",vm.toString(f));
+        assertEq(strategy.SLIPPAGE_ORACLE().price(),0);
+        address swapOracle = address(strategy.SLIPPAGE_ORACLE());
+        vm.prank(USER); vm.expectRevert(); CurveYieldGoldSwapOracle(swapOracle).updateRate(1);
+        new ConfigureGoldRoutes().run();
+        _checkRoutes();
+        assertEq(strategy.SLIPPAGE_ORACLE().price(),_spot());
+        console2.log("GOLD_STAGE routes configured");
         new ActivateGoldVault().run();
         console2.log("GOLD_STAGE public activation");
         assertEq(IPlasmaVaultGovernance(address(vault)).getInstantWithdrawalFuses()[0],f);
@@ -187,7 +186,17 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
 
     function _allocate(string memory label,address user) internal {
         State memory before=_record(string.concat(label," before"),user);
+        vm.prank(user); strategy.updateSlippageGuardPrice();
+        uint256 updated = strategy.lastUpdateBlock();
+        uint256 price = strategy.SLIPPAGE_ORACLE().price();
+        for (uint256 n; n < 5; ++n) {
+            vm.roll(updated + n);
+            vm.prank(user); vm.expectRevert(); strategy.deployVaultFunds();
+        }
+        vm.roll(updated + 5);
         vm.prank(user); strategy.deployVaultFunds();
+        assertEq(strategy.lastUpdateBlock(),updated,"allocation refreshed block");
+        assertEq(strategy.SLIPPAGE_ORACLE().price(),price,"allocation refreshed price");
         State memory after_=_record(string.concat(label," after"),user);
         assertEq(before.userPaxg,after_.userPaxg,"allocation changed user wallet");
         assertEq(before.userShares,after_.userShares,"allocation changed user shares");
@@ -204,6 +213,8 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
     function _withdraw(string memory label,address user,uint256 amount) internal {
         State memory before=_record(string.concat(label," before"),user);
         assertLt(before.idlePaxg,amount,"must exercise instant withdrawal fuse");
+        vm.prank(user); strategy.updateSlippageGuardPrice();
+        vm.roll(block.number+5);
         vm.prank(user); uint256 burned=vault.withdraw(amount,user,user);
         State memory after_=_record(string.concat(label," after"),user);
         assertEq(after_.userPaxg-before.userPaxg,amount,"exact assets paid");
@@ -229,10 +240,12 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         if(reverse && IERC20(PAXGY).balanceOf(TRADER)<1e17) {
             vm.startPrank(TRADER);
             IERC20(PAXG).approve(ROUTER,type(uint256).max);
+            strategy.updateSlippageGuardPrice();
             ICurveYieldGoldRouter(ROUTER).swap(PAXG,PAXGY,2e18);
             vm.stopPrank();
             before=_record(string.concat(label," funded trader"),USER);
         }
+        strategy.updateSlippageGuardPrice();
         vm.prank(TRADER); IERC20(from).approve(ROUTER,type(uint256).max);
         uint256 amount=1e15;
         for(uint256 n;n<16;n++){
