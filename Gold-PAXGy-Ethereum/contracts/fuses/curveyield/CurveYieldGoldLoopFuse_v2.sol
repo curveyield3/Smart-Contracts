@@ -281,18 +281,27 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     }
 
     function _rebalance(uint16 target, bool force, uint256 capacity) private returns (uint256 principal, uint256 swapped) {
-        uint256 balance = PAXG.balanceOf(address(this));
-        address manager = PlasmaVaultStorageLib.getWithdrawManager().manager;
-        if (!force) _burnParkedDepositFees(manager);
-        uint256 reserved = manager == address(0) ? 0 : Math.mulDiv(
-            VAULT.convertToAssets(WithdrawManager(manager).getSharesToRelease()), 10001, BPS, Math.Rounding.Ceil
-        );
-        uint256 free = balance > reserved ? balance - reserved : 0;
+        uint256 reserved;
+        uint256 free;
+        {
+            uint256 balance = PAXG.balanceOf(address(this));
+            address manager = PlasmaVaultStorageLib.getWithdrawManager().manager;
+            if (!force) _burnParkedDepositFees(manager);
+            reserved = manager == address(0) ? 0 : Math.mulDiv(
+                VAULT.convertToAssets(WithdrawManager(manager).getSharesToRelease()), 10001, BPS, Math.Rounding.Ceil
+            );
+            free = balance > reserved ? balance - reserved : 0;
+        }
         if (!force && free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
         _supplyIdle();
-        (uint256 quantity, uint256 debt, uint256 price) = _position();
-        uint256 targetPrice = Math.mulDiv(price, target, BPS);
-        uint256 limit = Math.mulDiv(quantity, targetPrice, WAD);
+        uint256 debt;
+        uint256 price;
+        uint256 limit;
+        {
+            uint256 quantity;
+            (quantity, debt, price) = _position();
+            limit = Math.mulDiv(quantity, Math.mulDiv(price, target, BPS), WAD);
+        }
         if (debt > limit && free != 0) {
             uint256 paid = Math.min(debt - limit, free);
             _debt(paid, false);
