@@ -66,7 +66,43 @@ jobs:
                       target=max(matches,key=lambda x:len(x[0]))[1]+imp[len(max(matches,key=lambda x:len(x[0]))[0]):] if matches else imp
                   queue.append(target)
           print('Resolved sources',len(seen))
+          # Export the exact restored source closure; no installed tree, binaries or build outputs.
+          import zipfile, hashlib, json
+          package=root.parent/'IPOR_AaveV4_PAXG_Loop_Fuses_v11.zip'
+          entries=set(seen)|{'foundry.toml','PACKAGE_V2_SHA256.txt'}
+          entries.update(str(x.relative_to(root)) for x in (root/'contracts').rglob('*.sol'))
+          entries.update(str(x.relative_to(root)) for x in (root/'script').rglob('*.sol'))
+          entries.update(str(x.relative_to(root)) for x in (root/'test').rglob('*.sol'))
+          for name in list(entries):
+              if not name.startswith('lib/npm/'): continue
+              parts=name.split('/')
+              pkg=root.joinpath(*parts[:4 if parts[2].startswith('@') else 3])
+              for meta in ('package.json','LICENSE','LICENSE.md','LICENSE.txt','COPYING'):
+                  x=pkg/meta
+                  if x.is_file(): entries.add(str(x.relative_to(root)))
+          for meta in ('LICENSE','LICENSE.md','LICENSE.txt','COPYING'):
+              x=root/'lib/forge-std'/meta
+              if x.is_file(): entries.add(str(x.relative_to(root)))
+          assert len(entries)<10000
+          identities={n:hashlib.sha256((root/n).read_bytes()).hexdigest() for n in sorted(entries)}
+          provenance={'sourceCommit':__import__('os').environ['GITHUB_SHA'],'iporCommit':'4c880218ce363033d52d0544d51cb4308f84a67f','forgeStdCommit':'81df7a1a97ab719d65013ab6e6369a58835b882c','phase0WorkflowReviewed':'e73e5bef2fb03eb811ededcfdce22fb58a5914fc','files':identities}
+          with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
+              for n in sorted(entries):
+                  assert (root/n).is_file() and not (root/n).is_symlink(),n
+                  z.write(root/n,n)
+              z.writestr('SOURCE_PROVENANCE_v11.json',json.dumps(provenance,indent=2)+'\n')
+              if (up/'package-lock.json').is_file(): z.write(up/'package-lock.json','provenance/IPOR-upstream-package-lock.json')
+          with zipfile.ZipFile(package) as z:
+              assert z.testzip() is None
+              assert all(hashlib.sha256(z.read(n)).hexdigest()==h for n,h in identities.items())
+          print('SOURCE_ZIP_SHA256',hashlib.sha256(package.read_bytes()).hexdigest())
           PY
+          # The compiler and lifecycle tests consume the extracted delivery, not the staging tree.
+          cd "$RUNNER_TEMP"
+          mv "$ROOT" "$ROOT-restored"
+          mkdir "$ROOT"
+          python3 -m zipfile -e "$RUNNER_TEMP/IPOR_AaveV4_PAXG_Loop_Fuses_v11.zip" "$ROOT"
+          cd "$ROOT"
           sha256sum -c PACKAGE_V2_SHA256.txt
           mkdir -p simulation-output
           printf '%s\n' "$GITHUB_SHA" > simulation-output/source-commit.txt
@@ -74,11 +110,18 @@ jobs:
           forge --version
           cat foundry.toml
           set +e
-          forge build --sizes --skip test --skip script > simulation-output/build.log 2>&1
+          forge build --sizes --build-info --skip test --skip script > simulation-output/build.log 2>&1
           EXIT_CODE=$?
           set -e
           tail -100 simulation-output/build.log
           exit "$EXIT_CODE"
+      - name: Retain complete portable source package
+        uses: actions/upload-artifact@v4
+        with:
+          name: gold-paxgy-source-v11
+          path: ${{ runner.temp }}/IPOR_AaveV4_PAXG_Loop_Fuses_v11.zip
+          if-no-files-found: error
+          retention-days: 90
       - name: Retain exact compiler artifacts
         uses: actions/upload-artifact@v4
         with:

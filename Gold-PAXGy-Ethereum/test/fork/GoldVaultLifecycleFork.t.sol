@@ -378,6 +378,256 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         console2.log("GOLD_STAGE native zero flash and cooldown rollback verified");
     }
 
+    function _executeStrategy(bytes memory data, address actor) internal {
+        FuseAction[] memory actions = new FuseAction[](1);
+        actions[0] = FuseAction(address(strategy), data);
+        vm.prank(actor); IPlasmaVault(address(vault)).execute(actions);
+    }
+
+    function _setTarget(uint16 target) internal {
+        vm.prank(OWNER); strategy.initiateTargetLTVAdjustment(target);
+        vm.warp(strategy.executeAfter());
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()), ALPHA);
+        assertEq(strategy.targetLTV(),target);
+    }
+
+    function _ready() internal {
+        strategy.updateSlippageGuardPrice();
+        vm.roll(block.number+5);
+    }
+
+    function test_qualification_authority_and_unarmed_callback() public {
+        _setup();
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.initiateTargetLTVAdjustment(7500);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.executeLTVAdjustment();
+        bytes32[] memory params = new bytes32[](1);
+        params[0]=bytes32(uint256(1e18));
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.instantWithdraw(params);
+        CurveYieldGoldLoopFuse.Plan memory plan=CurveYieldGoldLoopFuse.Plan(true,1e18,1e18,0);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.flashStep(plan);
+        vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        _executeStrategy(abi.encodeCall(strategy.flashStep,(plan)),ALPHA);
+        vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        _executeStrategy(abi.encodeCall(strategy.instantWithdraw,(params)),ALPHA);
+        vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        _executeStrategy(abi.encodeCall(strategy.updateSlippageGuardPrice,()),ALPHA);
+        vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        _executeStrategy(abi.encodeCall(strategy.recordDeployment,(1,1)),ALPHA);
+        assertEq(vault.totalAssets(),0);
+    }
+
+    function test_qualification_timelock_replacement_and_exact_boundary() public {
+        _setup();
+        vm.prank(OWNER); vm.expectRevert(CurveYieldGoldLoopFuse.InvalidTarget.selector);
+        strategy.initiateTargetLTVAdjustment(10000);
+        vm.prank(OWNER); strategy.initiateTargetLTVAdjustment(7100);
+        uint256 first=strategy.executeAfter();
+        vm.warp(block.timestamp+2 days);
+        vm.prank(OWNER); strategy.initiateTargetLTVAdjustment(7500);
+        uint256 second=strategy.executeAfter();
+        assertEq(second,first+2 days);
+        assertEq(strategy.pendingTargetLTV(),7500);
+        vm.warp(first);
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),ALPHA);
+        vm.warp(second-1);
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),ALPHA);
+        vm.warp(second);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),ALPHA);
+        assertEq(strategy.targetLTV(),7500);
+        assertEq(strategy.pendingTargetLTV(),0);
+        assertEq(strategy.executeAfter(),0);
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),ALPHA);
+    }
+
+    function test_qualification_native_mint_deposit_and_idle_fee_accounting() public {
+        _setup();
+        uint256 gross=vault.convertToShares(1e17);
+        uint256 expectedFee=Math.mulDiv(gross,1e15,1e18);
+        uint256 preview=vault.previewDeposit(1e17);
+        vm.prank(USER); uint256 minted=vault.deposit(1e17,USER);
+        assertEq(minted,preview);
+        assertEq(minted+vault.balanceOf(withdrawManager),gross);
+        assertEq(vault.balanceOf(withdrawManager),expectedFee);
+        uint256 supply=vault.totalSupply();
+        uint256 parked=vault.balanceOf(withdrawManager);
+        uint256 shares=1e18;
+        uint256 fee=Math.mulDiv(shares,1e15,1e18-1e15,Math.Rounding.Ceil);
+        uint256 mintCost=vault.previewMint(shares);
+        uint256 wallet=IERC20(PAXG).balanceOf(SECOND);
+        vm.prank(SECOND); uint256 paid=vault.mint(shares,SECOND);
+        assertEq(paid,mintCost);
+        assertEq(wallet-IERC20(PAXG).balanceOf(SECOND),paid);
+        assertEq(vault.balanceOf(SECOND),shares);
+        assertEq(vault.balanceOf(withdrawManager)-parked,fee);
+        assertEq(vault.totalSupply()-supply,shares+fee);
+        uint256 withdrawPreview=vault.previewWithdraw(1e16);
+        uint256 userShares=vault.balanceOf(USER);
+        supply=vault.totalSupply();
+        parked=vault.balanceOf(withdrawManager);
+        vm.prank(USER); uint256 burned=vault.withdraw(1e16,USER,USER);
+        assertEq(burned,withdrawPreview);
+        assertEq(userShares-vault.balanceOf(USER),burned);
+        assertEq(supply-vault.totalSupply(),burned);
+        assertEq(vault.balanceOf(withdrawManager),parked);
+        _record("idle_fee_accounting",USER);
+    }
+
+    function test_qualification_redeem_and_delegated_withdrawal() public {
+        _setup();
+        _deposit("delegated_deposit",USER,2e17);
+        uint256 shares=vault.balanceOf(USER)/4;
+        uint256 assets=vault.previewRedeem(shares);
+        vm.prank(USER); vault.approve(SECOND,shares);
+        uint256 wallet=IERC20(PAXG).balanceOf(SECOND);
+        vm.prank(SECOND); uint256 received=vault.redeem(shares,SECOND,USER);
+        assertEq(received,assets);
+        assertEq(IERC20(PAXG).balanceOf(SECOND)-wallet,assets);
+        assertEq(vault.allowance(USER,SECOND),0);
+        vm.prank(SECOND); vm.expectRevert();
+        vault.withdraw(1e15,SECOND,USER);
+        _record("delegated_redeem",USER);
+    }
+
+    function test_qualification_empty_allocation_and_oracle_refresh() public {
+        _setup();
+        _ready();
+        bytes32 before=keccak256(abi.encode(_state(USER)));
+        (,,uint128 cap,uint40 last,uint40 next)=strategy.allocationState();
+        uint256 blockBefore=strategy.lastUpdateBlock();
+        vm.prank(SECOND); strategy.deployVaultFunds();
+        assertEq(keccak256(abi.encode(_state(USER))),before);
+        (,,uint128 capAfter,uint40 lastAfter,uint40 nextAfter)=strategy.allocationState();
+        assertEq(capAfter,cap); assertEq(lastAfter,last); assertEq(nextAfter,next);
+        assertEq(strategy.lastUpdateBlock(),blockBefore);
+        vm.roll(block.number+1);
+        vm.prank(SECOND); strategy.updateSlippageGuardPrice();
+        assertEq(strategy.lastUpdateBlock(),block.number);
+        assertEq(strategy.SLIPPAGE_ORACLE().price(),_spot());
+        vm.expectRevert(CurveYieldGoldLoopFuse.SlippageGuardTooRecent.selector);
+        strategy.deployVaultFunds();
+    }
+
+    function test_qualification_exact_cooldown_thresholds() public {
+        _setup();
+        _setTarget(0);
+        uint256[4] memory amounts=[uint256(1e16),uint256(1e16+1),uint256(1e17),uint256(1e17+1)];
+        uint256[4] memory delays=[uint256(60),uint256(300),uint256(300),uint256(900)];
+        for(uint256 i;i<amounts.length;i++){
+            (,,,uint40 last,)=strategy.allocationState();
+            vm.warp(Math.max(block.timestamp,uint256(last)+15 minutes));
+            _deposit("boundary_deposit",USER,amounts[i]);
+            _ready();
+            vm.prank(USER); strategy.deployVaultFunds();
+            (,,,uint40 newLast,uint40 next)=strategy.allocationState();
+            assertEq(next-newLast,delays[i]);
+            assertEq(IERC20(PAXG).balanceOf(address(vault)),0);
+            assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
+            vm.warp(uint256(next)-1);
+            vm.prank(SECOND); vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+            strategy.deployVaultFunds();
+            vm.warp(next);
+            _record("boundary_allocation",USER);
+        }
+    }
+
+    function test_qualification_direct_alpha_cannot_bypass_delay() public {
+        _setup();
+        _deposit("alpha_deposit",USER,5e16);
+        strategy.updateSlippageGuardPrice();
+        vm.expectRevert(CurveYieldGoldLoopFuse.SlippageGuardTooRecent.selector);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),ALPHA);
+        vm.roll(block.number+5);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),ALPHA);
+        vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),ALPHA);
+        _record("alpha_allocation",USER);
+    }
+
+    function test_qualification_partial_depth_multiple_deployments() public {
+        _setup();
+        _deposit("depth_deposit",USER,2e18);
+        uint256 total;
+        for(uint256 i;i<5;i++){
+            uint256 idle=IERC20(PAXG).balanceOf(address(vault));
+            if(idle==0)break;
+            uint256 spent=_allocate("depth_allocation",USER);
+            assertLe(spent,idle);
+            total+=spent;
+        }
+        assertGt(total,0);
+        assertEq(total+IERC20(PAXG).balanceOf(address(vault)),2e18);
+        _record("depth_final",USER);
+    }
+
+    function test_qualification_instant_withdrawal_during_allocation_cooldown() public {
+        _setup();
+        _deposit("cooldown_withdraw_deposit",USER,1e17);
+        _ready();
+        strategy.deployVaultFunds();
+        (,,,,uint40 next)=strategy.allocationState();
+        assertLt(block.timestamp,next);
+        _withdraw("withdraw_during_cooldown",USER,1e16);
+        (,,,,uint40 nextAfter)=strategy.allocationState();
+        assertEq(nextAfter,next);
+    }
+
+    function test_qualification_oversized_withdrawal_rolls_back() public {
+        _setup();
+        _deposit("oversized_deposit",USER,1e17);
+        _allocate("oversized_allocate",USER);
+        _ready();
+        bytes32 before=keccak256(abi.encode(_state(USER)));
+        uint256 parked=vault.balanceOf(withdrawManager);
+        vm.prank(USER); vm.expectRevert();
+        vault.withdraw(10e18,USER,USER);
+        assertEq(keccak256(abi.encode(_state(USER))),before);
+        assertEq(vault.balanceOf(withdrawManager),parked);
+    }
+
+    function test_qualification_full_unleveraged_redemption() public {
+        _setup();
+        _setTarget(0);
+        _deposit("full_redeem_deposit",USER,5e16);
+        _ready();
+        strategy.deployVaultFunds();
+        uint256 shares=vault.balanceOf(USER);
+        uint256 wallet=IERC20(PAXG).balanceOf(USER);
+        _ready();
+        vm.prank(USER); uint256 received=vault.redeem(shares,USER,USER);
+        assertEq(vault.balanceOf(USER),0);
+        assertEq(IERC20(PAXG).balanceOf(USER)-wallet,received);
+        assertGt(received,0);
+        assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),0);
+        _record("full_redemption",USER);
+    }
+
+    function test_qualification_fee_burn_reuses_factory_fuse() public {
+        _setup();
+        _deposit("fee_burn_user",USER,1e17);
+        _deposit("fee_burn_second",SECOND,1e17);
+        uint256 parked=vault.balanceOf(withdrawManager);
+        uint256 first=vault.balanceOf(USER);
+        uint256 second=vault.balanceOf(SECOND);
+        assertGt(parked,0);
+        uint256 supply=vault.totalSupply();
+        _ready();
+        strategy.deployVaultFunds();
+        assertEq(vault.balanceOf(withdrawManager),0);
+        assertEq(vault.balanceOf(USER),first);
+        assertEq(vault.balanceOf(SECOND),second);
+        // Management/performance fee minting may add other shares; isolate the actual
+        // fee manager balance and verify neither depositor is debited.
+        assertGt(supply,parked);
+        _record("fee_burn_complete",USER);
+    }
+
     function test_live_deployment_configuration_deposit_allocate_instant_withdraw_cycles() public {
         _setup();
         _deposit("deposit_micro",USER,5e15);
