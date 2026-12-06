@@ -97,7 +97,7 @@ jobs:
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           BLOCK=26571980
           test "$(cast chain-id --rpc-url "$RPC")" = 1
-          cast block "$BLOCK" --json --rpc-url "$RPC" | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["hash"].lower()=="0x3857ee363210fff337b602bfb34d4d810d15a12fdaec4a08392b0b3345ea1a25";print(b["hash"])' > simulation-output/fork-block-hash.txt
+          cast rpc --rpc-url "$RPC" eth_getBlockByNumber "$(printf '0x%x' "$BLOCK")" false | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["hash"].lower()=="0x3857ee363210fff337b602bfb34d4d810d15a12fdaec4a08392b0b3345ea1a25";print(b["hash"])' > simulation-output/fork-block-hash.txt
           set +e
           forge test --isolate --fork-url "$RPC" --fork-block-number "$BLOCK" --match-path test/fork/GoldVaultLifecycleFork.t.sol -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
