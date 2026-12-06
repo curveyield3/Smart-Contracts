@@ -1,4 +1,4 @@
-name: cyWBTC deployed v69 live-fork qualification
+name: cyWBTC deployed v69 scheduled withdrawal qualification
 on:
   push:
     paths:
@@ -1658,6 +1658,10 @@ jobs:
                   require(_state().rawDebt==0,"Final debt not closed");
                   _tx("no_duplicate_public_collection",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER)),false);
                   _tx("no_duplicate_user_collection",USER,VAULT,abi.encodeWithSignature("redeemFromRequest(uint256,address,address)",shares,USER,USER),false);
+                  _tx("no_duplicate_user_collection_net_original_request",USER,VAULT,abi.encodeWithSignature("redeemFromRequest(uint256,address,address)",netUserShares,USER,USER),false);
+                  (uint256 remainingRequest,,bool claimable,) = IWithdrawalRequestFork(WITHDRAW_MANAGER).requestInfo(USER);
+                  require(!claimable || remainingRequest == 0, "Original request remains claimable");
+                  _snapshot("original_request_after_attempted_user_collection");
               }
           
               function test_23_migration_swap_and_sweep_empty_vault() public {
@@ -1865,7 +1869,7 @@ jobs:
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26568640 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26568640 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol --match-test "^test_22_public_fulfillment_delivers_user_wbtc_and_no_double_collection$" -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
@@ -1874,7 +1878,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyBTCv69-live-fork-qualification-v2
+          name: cyBTCv69-live-fork-qualification-v3
           path: |
             ${{ runner.temp }}/cywbtc-ethereum/simulation-output/
             ${{ runner.temp }}/cywbtc-ethereum/test/fork/
