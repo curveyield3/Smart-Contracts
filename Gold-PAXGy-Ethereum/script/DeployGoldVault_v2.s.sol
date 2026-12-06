@@ -28,6 +28,7 @@ import {ZeroBalanceFuse} from "../contracts/fuses/ZeroBalanceFuse.sol";
 import {MorphoFlashLoanFuse} from "../contracts/fuses/morpho/MorphoFlashLoanFuse.sol";
 import {CallbackHandlerMorpho} from "../contracts/handlers/callbacks/CallbackHandlerMorpho.sol";
 import {UpdateBalancesPreHook} from "../contracts/handlers/pre_hooks/pre_hooks/UpdateBalancesPreHook.sol";
+import {PauseFunctionPreHook} from "../contracts/handlers/pre_hooks/pre_hooks/PauseFunctionPreHook.sol";
 import {BurnRequestFeeFuse} from "../contracts/fuses/burn_request_fee/BurnRequestFeeFuse.sol";
 import {CurveYieldGoldLoopFuse} from "../contracts/fuses/curveyield/CurveYieldGoldLoopFuse_v2.sol";
 import {IGoldOmniRouter, GoldDeploymentConfig} from "./GoldDeploymentConfig_v1.sol";
@@ -52,7 +53,7 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
         vm.startBroadcast(owner);
         instance = FusionFactory(FACTORY).cloneWithExpectedFees(
             vm.envString("VAULT_NAME"), vm.envString("VAULT_SYMBOL"), PAXG,
-            vm.envUint("REDEMPTION_DELAY_SECONDS"), owner, DAO_PACKAGE_INDEX,
+            0, owner, DAO_PACKAGE_INDEX,
             FusionFactoryStorageLib.FeePackage(DAO_MANAGEMENT_BPS, 0, DAO_FEE_RECIPIENT)
         );
         IporFusionAccessManager access = IporFusionAccessManager(instance.accessManager);
@@ -174,6 +175,7 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
             implementations[i] = hook;
             substrates[i] = new bytes32[](0);
         }
+        implementations[4] = address(new PauseFunctionPreHook());
         PlasmaVaultGovernance(vault).setPreHookImplementations(selectors, implementations, substrates);
     }
 }

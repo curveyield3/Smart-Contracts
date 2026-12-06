@@ -37,7 +37,6 @@ import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
 import {PlasmaVaultStorageLib} from "../../libraries/PlasmaVaultStorageLib.sol";
 import {PlasmaVaultMarketsLib} from "../../vaults/lib/PlasmaVaultMarketsLib.sol";
 import {FusesLib} from "../../libraries/FusesLib.sol";
-import {WithdrawManager} from "../../managers/withdraw/WithdrawManager.sol";
 import {IFuseCommon} from "../IFuseCommon.sol";
 import {IFuseInstantWithdraw} from "../IFuseInstantWithdraw.sol";
 import {IAaveV4Spoke} from "../aave_v4/ext/IAaveV4Spoke.sol";
@@ -203,7 +202,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
             (uint16 target, uint256 updated, uint128 capacity,, uint40 next) = strategy.allocationState();
             if (updated == 0 || block.number < updated + 5) revert SlippageGuardTooRecent();
             if (block.timestamp < next) revert DeploymentCooldown();
-            (uint256 principal, uint256 swapped) = _rebalance(target, false, capacity);
+            (uint256 principal, uint256 swapped) = _deployAvailable(target, capacity);
             if (principal != 0 || swapped != 0) strategy.recordDeployment(principal, swapped);
         }
     }
@@ -236,7 +235,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
     }
 
     /// @notice Execute via an ALPHA-authorized vault fuse action after the waiting period.
-    /// @dev The vault self-call to VERSION updates standalone storage atomically with rebalancing.
+    /// @dev The vault self-call updates the target only; it never trades or repays debt.
     function executeLTVAdjustment() external returns (uint16 next) {
         if (address(this) == VERSION) {
             if (msg.sender != address(VAULT)) revert Unauthorized();
@@ -249,7 +248,6 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         } else {
             if (address(this) != address(VAULT) || !PlasmaVaultLib.isExecutionStarted()) revert Unauthorized();
             next = CurveYieldGoldLoopFuse(VERSION).executeLTVAdjustment();
-            _rebalance(next, true, type(uint256).max);
         }
     }
 
@@ -282,41 +280,18 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
 
     struct IncreaseInputs { uint256 free; uint256 debt; uint256 price; uint256 limit; }
 
-    function _rebalance(uint16 target, bool force, uint256 capacity) private returns (uint256 principal, uint256 swapped) {
-        uint256 reserved;
+    function _deployAvailable(uint16 target, uint256 capacity) private returns (uint256 principal, uint256 swapped) {
+        _burnParkedDepositFees(PlasmaVaultStorageLib.getWithdrawManager().manager);
         IncreaseInputs memory state;
-        {
-            uint256 balance = PAXG.balanceOf(address(this));
-            address manager = PlasmaVaultStorageLib.getWithdrawManager().manager;
-            if (!force) _burnParkedDepositFees(manager);
-            reserved = manager == address(0) ? 0 : Math.mulDiv(
-                VAULT.convertToAssets(WithdrawManager(manager).getSharesToRelease()), 10001, BPS, Math.Rounding.Ceil
-            );
-            state.free = balance > reserved ? balance - reserved : 0;
-        }
-        if (!force && state.free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
+        state.free = PAXG.balanceOf(address(this));
+        if (state.free == 0 && PAXGY.balanceOf(address(this)) == 0) return (0, 0);
         _supplyIdle();
         {
             uint256 quantity;
             (quantity, state.debt, state.price) = _position();
             state.limit = Math.mulDiv(quantity, Math.mulDiv(state.price, target, BPS), WAD);
         }
-        if (state.debt > state.limit && state.free != 0) {
-            uint256 paid = Math.min(state.debt - state.limit, state.free);
-            _debt(paid, false);
-            uint256 remaining = PAXG.balanceOf(address(this));
-            remaining = remaining > reserved ? remaining - reserved : 0;
-            principal = state.free - remaining;
-            state.free = remaining;
-            state.debt = SPOKE.getUserTotalDebt(1, address(this));
-        }
-        if (state.debt > state.limit && state.free == 0) {
-            _unwind(0, target);
-        } else if (state.free != 0 || state.debt < state.limit) {
-            (uint256 deployed, uint256 amount) = _increase(state, target, capacity);
-            principal += deployed;
-            swapped = amount;
-        }
+        (principal, swapped) = _increase(state, target, capacity);
         _checkTarget(target);
     }
 
@@ -326,11 +301,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), state.price, WAD));
         if (rate == 0) revert InsufficientLiquidity();
         uint256 baseLimit = state.limit + Math.mulDiv(Math.mulDiv(state.free, rate, WAD), target, BPS);
-        // New collateral can absorb residual debt-share rounding after a repayment.
-        if (baseLimit < state.debt) {
-            _unwind(0, target);
-            return (0, 0);
-        }
+        if (baseLimit < state.debt) revert TargetExceeded();
         uint256 flashAmount = Math.mulDiv(baseLimit - state.debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
         uint256 amount = state.free + flashAmount;
         if (capacity < amount) {

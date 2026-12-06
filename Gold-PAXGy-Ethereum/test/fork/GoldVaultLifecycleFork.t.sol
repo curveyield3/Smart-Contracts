@@ -9,7 +9,8 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {FusionFactoryLogicLib} from "../../contracts/factory/lib/FusionFactoryLogicLib.sol";
 import {IAaveV4Spoke} from "../../contracts/fuses/aave_v4/ext/IAaveV4Spoke.sol";
 import {CurveYieldGoldLoopFuse, IGoldReserveOracle, ICurveYieldGoldRouter} from "../../contracts/fuses/curveyield/CurveYieldGoldLoopFuse_v2.sol";
-import {IPlasmaVault} from "../../contracts/interfaces/IPlasmaVault.sol";
+import {IPlasmaVault, FuseAction} from "../../contracts/interfaces/IPlasmaVault.sol";
+import {PauseFunctionPreHook} from "../../contracts/handlers/pre_hooks/pre_hooks/PauseFunctionPreHook.sol";
 import {IPlasmaVaultGovernance} from "../../contracts/interfaces/IPlasmaVaultGovernance.sol";
 import {FeeManager} from "../../contracts/managers/fee/FeeManager.sol";
 import {WithdrawManager} from "../../contracts/managers/withdraw/WithdrawManager.sol";
@@ -136,7 +137,6 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         vm.setEnv("SWAPPER_SLIPPAGE_WAD",vm.toString(uint256(5e15)));
         vm.setEnv("VAULT_NAME","CurveYield Gold Loop Fork");
         vm.setEnv("VAULT_SYMBOL","cyPAXG-FORK");
-        vm.setEnv("REDEMPTION_DELAY_SECONDS","0");
         // Run the packaged deploy + configuration script itself, not a substitute harness.
         (FusionFactoryLogicLib.FusionInstance memory i,address f)=new DeployGoldVault().run();
         vault=IERC4626(i.plasmaVault);
@@ -296,6 +296,37 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         assertTrue(false,"no actual measured sub-0.2% rate shift");
     }
 
+    function _checkInstantOnlyAndTargetChange() internal {
+        // The native request submission remains present; the scheduled redemption is disabled.
+        vm.prank(USER); WithdrawManager(withdrawManager).requestShares(1);
+        vm.expectRevert(abi.encodeWithSelector(PauseFunctionPreHook.FunctionPaused.selector, IPlasmaVault.redeemFromRequest.selector));
+        vm.prank(USER); IPlasmaVault(address(vault)).redeemFromRequest(1, USER, USER);
+
+        State memory before;
+        vm.prank(OWNER); strategy.initiateTargetLTVAdjustment(1000);
+        FuseAction[] memory actions = new FuseAction[](1);
+        actions[0] = FuseAction(address(strategy), abi.encodeCall(strategy.executeLTVAdjustment, ()));
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        vm.prank(ALPHA); IPlasmaVault(address(vault)).execute(actions);
+        vm.warp(block.timestamp + 5 days);
+        // Interest accrues over the timelock; compare within the same timestamp.
+        before = _state(USER);
+        vm.prank(ALPHA); IPlasmaVault(address(vault)).execute(actions);
+        assertEq(strategy.targetLTV(),1000);
+        State memory after_ = _state(USER);
+        assertEq(after_.debt,before.debt,"target adjustment repaid debt");
+        assertEq(after_.collateral,before.collateral,"target adjustment sold collateral");
+        assertEq(after_.idlePaxg,before.idlePaxg,"target adjustment spent idle assets");
+
+        strategy.updateSlippageGuardPrice();
+        vm.roll(block.number+5);
+        vm.expectRevert(CurveYieldGoldLoopFuse.TargetExceeded.selector);
+        strategy.deployVaultFunds();
+        assertEq(IAaveV4Spoke(SPOKE).getUserTotalDebt(1,address(vault)),after_.debt,"allocation repaid debt");
+        assertEq(IAaveV4Spoke(SPOKE).getUserSuppliedAssets(0,address(vault)),after_.collateral,"allocation sold collateral");
+        console2.log("GOLD_STAGE instant only and no automatic deleveraging verified");
+    }
+
     function test_live_deployment_configuration_deposit_allocate_instant_withdraw_cycles() public {
         _setup();
         _deposit("deposit_micro",USER,5e15);
@@ -320,5 +351,6 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         _withdraw("withdraw_second",SECOND,2e17);
         _withdraw("withdraw_final_partial",USER,4e17);
         _record("final_state",USER);
+        _checkInstantOnlyAndTargetChange();
     }
 }
