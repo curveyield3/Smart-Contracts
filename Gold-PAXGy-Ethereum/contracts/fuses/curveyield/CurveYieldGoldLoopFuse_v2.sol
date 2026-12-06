@@ -195,7 +195,7 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
             free = PAXG.balanceOf(address(this)) > reserved ? PAXG.balanceOf(address(this)) - reserved : 0;
             debt = SPOKE.getUserTotalDebt(1, address(this));
         }
-        if (debt > limit) {
+        if (debt > limit && free == 0) {
             _unwind(0, target);
         } else if (free != 0 || debt < limit) {
             _increase(free, debt, price, limit, target);
@@ -207,6 +207,11 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), price, WAD));
         if (rate == 0) revert InsufficientLiquidity();
         uint256 baseLimit = limit + Math.mulDiv(Math.mulDiv(free, rate, WAD), target, BPS);
+        // New collateral can absorb residual debt-share rounding after a repayment.
+        if (baseLimit < debt) {
+            _unwind(0, target);
+            return;
+        }
         uint256 flashAmount = Math.mulDiv(baseLimit - debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
         uint256 amount = free + flashAmount;
         if (amount != 0) _run(Plan(true, flashAmount, amount, 0));
