@@ -198,14 +198,18 @@ contract CurveYieldGoldLoopFuse is IFuseCommon, IFuseInstantWithdraw {
         if (debt > limit) {
             _unwind(0, target);
         } else if (free != 0 || debt < limit) {
-            uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), price, WAD));
-            if (rate == 0) revert InsufficientLiquidity();
-            uint256 baseLimit = limit + Math.mulDiv(Math.mulDiv(free, rate, WAD), target, BPS);
-            uint256 flashAmount = Math.mulDiv(baseLimit - debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
-            uint256 amount = free + flashAmount;
-            if (amount != 0) _run(Plan(true, flashAmount, amount, 0));
+            _increase(free, debt, price, limit, target);
         }
         _checkTarget(target);
+    }
+
+    function _increase(uint256 free, uint256 debt, uint256 price, uint256 limit, uint16 target) private {
+        uint256 rate = Math.min(WAD, Math.mulDiv(ROUTER.guardedMinOut(address(PAXG), address(PAXGY), WAD), price, WAD));
+        if (rate == 0) revert InsufficientLiquidity();
+        uint256 baseLimit = limit + Math.mulDiv(Math.mulDiv(free, rate, WAD), target, BPS);
+        uint256 flashAmount = Math.mulDiv(baseLimit - debt, WAD, WAD - Math.mulDiv(rate, target, BPS));
+        uint256 amount = free + flashAmount;
+        if (amount != 0) _run(Plan(true, flashAmount, amount, 0));
     }
 
     function _unwind(uint256 needed, uint16 target) private {
