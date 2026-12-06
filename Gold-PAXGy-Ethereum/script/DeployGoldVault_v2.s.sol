@@ -29,7 +29,6 @@ import {MorphoFlashLoanFuse} from "../contracts/fuses/morpho/MorphoFlashLoanFuse
 import {CallbackHandlerMorpho} from "../contracts/handlers/callbacks/CallbackHandlerMorpho.sol";
 import {UpdateBalancesPreHook} from "../contracts/handlers/pre_hooks/pre_hooks/UpdateBalancesPreHook.sol";
 import {PauseFunctionPreHook} from "../contracts/handlers/pre_hooks/pre_hooks/PauseFunctionPreHook.sol";
-import {BurnRequestFeeFuse} from "../contracts/fuses/burn_request_fee/BurnRequestFeeFuse.sol";
 import {CurveYieldGoldLoopFuse} from "../contracts/fuses/curveyield/CurveYieldGoldLoopFuse_v2.sol";
 import {IGoldOmniRouter, GoldDeploymentConfig} from "./GoldDeploymentConfig_v1.sol";
 
@@ -111,14 +110,15 @@ contract DeployGoldVault is Script, GoldDeploymentConfig {
     function _fuses(IPlasmaVaultGovernance gov, IporFusionAccessManager access, uint256 slippage)
         private returns (address strategy)
     {
-        address[] memory fuses = new address[](7);
+        address[] memory fuses = new address[](6);
         fuses[0] = address(new AaveV4SupplyFuse(49));
         fuses[1] = address(new AaveV4BorrowFuse(49));
         fuses[2] = address(new AaveV4CollateralFuse(49));
         fuses[3] = address(new UniversalTokenSwapperFuse(12));
         fuses[4] = address(new MorphoFlashLoanFuse(19, MORPHO));
-        fuses[6] = address(new BurnRequestFeeFuse(7));
-        fuses[5] = address(new CurveYieldGoldLoopFuse(address(gov), fuses[0], fuses[1], fuses[2], fuses[3], fuses[4], fuses[6]));
+        address burn = FusionFactory(FACTORY).getBurnRequestFeeFuseAddress();
+        require(gov.isFuseSupported(burn), "factory burn fuse not registered");
+        fuses[5] = address(new CurveYieldGoldLoopFuse(address(gov), fuses[0], fuses[1], fuses[2], fuses[3], fuses[4], burn));
         strategy = fuses[5];
         gov.addFuses(fuses);
         gov.addBalanceFuse(49, address(new AaveV4BalanceFuse(49)));
