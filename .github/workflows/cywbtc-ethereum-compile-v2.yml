@@ -605,6 +605,11 @@ jobs:
                   _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
                       abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
           
+                  // Fork fixture only: remove previous registered actions before re-registering the rebuilt suite.
+                  (bool gotFuses, bytes memory existingFuses) = VAULT.staticcall(abi.encodeWithSignature("getFuses()"));
+                  require(gotFuses, "Read existing action fuses");
+                  address[] memory registeredFuses = abi.decode(existingFuses,(address[]));
+                  if (registeredFuses.length != 0) _tx("remove_fork_existing_action_fuses", OWNER, VAULT, abi.encodeWithSignature("removeFuses(address[])", registeredFuses), true);
                   address[] memory fuses = new address[](8);
                   fuses[0] = address(balanceFuse);
                   fuses[1] = address(actionFuse);
