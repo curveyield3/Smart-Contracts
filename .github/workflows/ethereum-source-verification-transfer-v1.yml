@@ -1,0 +1,140 @@
+name: Ethereum exact source verification input recovery v1
+on:
+  push:
+    branches: [ethereum-source-verification-transfer-v1]
+    paths:
+      - '.github/workflows/ethereum-source-verification-transfer-v1.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e9bdc1bcf0059366dba8a71a47e21bf27fc476b
+          path: btc-restore
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: gold-paxgy-compiler-artifacts
+          run-id: 47715418234
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/gold-artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: cyBTCv68-compiler-artifacts
+          run-id: 47093176716
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/btc-artifacts
+      - name: Restore the exact retained WBTC sources without qualification tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,pathlib,textwrap,subprocess
+          checkout=pathlib.Path('btc-restore').resolve()
+          original=(checkout/'.github/workflows/cywbtc-ethereum-compile-v2.yml').read_text()
+          begin=original.index('      - name: Reconstruct v64 and compile v68 balance precision qualification')
+          begin=original.index('          set -euo pipefail',begin)
+          end=original.index('          forge --version',begin)
+          script=textwrap.dedent(original[begin:end])
+          assert 'forge test' not in script
+          env=dict(os.environ,GITHUB_WORKSPACE=str(checkout))
+          subprocess.run(['bash','-e'],input=script,text=True,cwd=checkout,env=env,check=True)
+          PY
+      - name: Export exact compiler inputs and bind them to executed CREATE2 init code
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,pathlib,json,hashlib,subprocess,copy
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          btc_root=root/'cywbtc-ethereum'
+          btc_art=root/'btc-artifacts'
+          gold_art=root/'gold-artifacts'
+          out=pathlib.Path('source-verification-v1')
+          out.mkdir(exist_ok=True)
+          rows=json.loads(r'''[{"group":"btc","name":"FXMintBalanceFuse","address":"0x2fb9dc217595957309c1d9a3ae277ad4bea15a92","initHash":"0xa3e98fdc510d4804e201c621854056c322a673053cee39aeb92802390e2ad96f","constructorArguments":"00000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de000000000000000000000000ab709e26fa6b0a30c119d8c55b887ded249524730000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6","creationBytes":3309,"nonce":49},{"group":"btc","name":"FxSPSupplyFuse","address":"0x1ab18e86582ba37f52365023526093efd381dd8a","initHash":"0x70de6286629ed06c500fcbf71e5921f4e238697c8d83bb116bfd58c31ffa86e3","constructorArguments":"000000000000000000000000000000000000000000000000000000000000001000000000000000000000000065c9a641afceb9c0e6034e558a319488fa0fa3be000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6","creationBytes":3994,"nonce":49},{"group":"btc","name":"FxSPCurveBalanceFuse","address":"0x482dbddfe30c0fe610cab2a45ad269f0092592cd","initHash":"0xbc557f35a961607a41100d23d9cad3bbab2f45984a9d44af07544a7874de068c","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000010","creationBytes":991,"nonce":49},{"group":"btc","name":"ConvexFXGaugeSupplyFuse","address":"0x5b27faf11abbbb814160364690177c7be6b1a9e0","initHash":"0x7df3213d3a6d7b527a735a6dc392c45ec38cf9d5f1b1a0239830f7a55aeb1d99","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000011000000000000000000000000affe966b27ba3e4ebb8a0ec124c7b7019cc762f8000000000000000000000000db95d646012bb87ac2e6cd63eab2c42323c1f5af","creationBytes":4795,"nonce":49},{"group":"btc","name":"ConvexFXGaugeBalanceFuse","address":"0xe704c12a2eb8e0dc383af728b6163bdb0b7dd1f9","initHash":"0x2ed30c06087977d37ba1e1a655a934335967c691ddf672237c04dbb4ae2d3d82","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000011000000000000000000000000db95d646012bb87ac2e6cd63eab2c42323c1f5af","creationBytes":1627,"nonce":49},{"group":"btc","name":"FXNPriceFeedEthereum","address":"0xfce9a44b09fc4d8865f5c35fb512b4e12725cd7e","initHash":"0x0f938a03d01b2092c3cfed033bc3a2d6595c84d274ddc9982d162c415fad22f5","constructorArguments":"","creationBytes":1699,"nonce":49},{"group":"btc","name":"FXMintActionFuse","address":"0xc50ecef96d6ffe39c9424b364418a00e8f87080c","initHash":"0x0fb86a7fe3d3287c7b3e6ba8889f585e5bd7527def6ed5780c0b121d0e3ef124","constructorArguments":"000000000000000000000000ab709e26fa6b0a30c119d8c55b887ded24952473000000000000000000000000250893ca4ba5d05626c785e8da758026928fcd240000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c59900000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de","creationBytes":10034,"nonce":50},{"group":"btc","name":"FXMintLTVManager","address":"0x4cc90788595992917f2c0177a8f83ba90f911fc8","initHash":"0x80ceed787f85bc7d7d79c95161050407d32a7933f6d78c43d100f067c3e70ad6","constructorArguments":"00000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de00000000000000000000000047623c62f281807d615eeb4a2ceee9d97f9d3c490000000000000000000000002fb9dc217595957309c1d9a3ae277ad4bea15a92000000000000000000000000ab709e26fa6b0a30c119d8c55b887ded24952473000000000000000000000000250893ca4ba5d05626c785e8da758026928fcd240000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6000000000000000000000000c50ecef96d6ffe39c9424b364418a00e8f87080c0000000000000000000000001ab18e86582ba37f52365023526093efd381dd8a00000000000000000000000065c9a641afceb9c0e6034e558a319488fa0fa3be0000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e0000000000000000000000000215d87bd3c7482e2348338815e059de07daf798a000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f1584000000000000000000000000a4a533025fef8d3446e7cb8a434824e1ee865b00000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b80000000000000000000000000000000000000000000000000853a0d2313c0000","creationBytes":22564,"nonce":50},{"group":"btc","name":"cyWBTCHarvestFuse","address":"0x817fbed2548b2ec7c01d8976dd32b7a88372eca6","initHash":"0xbecb930534f4df0ecb27c1afd3ba8d6bbe1236c7262775e472132c7cbd283de0","constructorArguments":"0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc80000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e0000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f1584000000000000000000000000365accfca291e7d3914637abf1f7635db165bb09","creationBytes":2505,"nonce":50},{"group":"btc","name":"cyWBTCMigrateFuse","address":"0x8131a05c7480d80092feb847c911b230dfb39d33","initHash":"0xb7b0ab16e030b8d4742bff25967badee1267535efa492c137b6f8cbb79bfb226","constructorArguments":"0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8000000000000000000000000817fbed2548b2ec7c01d8976dd32b7a88372eca60000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e0000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000000000000000000000047623c62f281807d615eeb4a2ceee9d97f9d3c49000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f1584","creationBytes":4683,"nonce":50},{"group":"btc","name":"cyWBTCPublicActionFuse","address":"0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292","initHash":"0xffb6ee5c05f1c27b82837fbb725b0cb86e412d2d3dbd512a37da5b041a147cfa","constructorArguments":"0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8000000000000000000000000817fbed2548b2ec7c01d8976dd32b7a88372eca6","creationBytes":1680,"nonce":50},{"group":"gold","name":"AaveV4SupplyFuse","address":"0xb909e3cea8ec60bd6396efd3bc81a6879ab939fb","initHash":"0xd4524486e03032c81471a68fc689531959426613e1512fc174857f2628800768","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000031","creationBytes":6905,"nonce":52},{"group":"gold","name":"AaveV4BorrowFuse","address":"0xa7fc5276b38ef0c5b0fb9828393f4be4dc98c3c8","initHash":"0x1b618f0d547435062b274c0b6f2c3e9630aecc07f474749a5f2de21fbe00825f","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000031","creationBytes":5324,"nonce":52},{"group":"gold","name":"PlasmaVaultMarketsLib","address":"0x54ec874a23f37e3cdfd6b5ec493b848f51a97617","initHash":"0xc4c23a596b62d24a06d3d6ba9d29b20888c9bb331c477868642e0457df1ea380","constructorArguments":"","creationBytes":6902,"nonce":53},{"group":"gold","name":"CurveYieldGoldLoopFuse","address":"0x94d8515005e4ccd41b8b19ee7c394f970dbabb7f","initHash":"0x1fa6d9490367659079bbe976f9443e52942716964e3427b5b1ecc2e40563307c","constructorArguments":"0000000000000000000000006db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6000000000000000000000000b909e3cea8ec60bd6396efd3bc81a6879ab939fb000000000000000000000000a7fc5276b38ef0c5b0fb9828393f4be4dc98c3c80000000000000000000000002d6dad80b878aa7396eed8203941e5b417e6ce5c000000000000000000000000b23b8c5e1ce611c922c64813dac13025d48769fe000000000000000000000000e379d3188a09f66d6f49b7aad65567537bb06af4000000000000000000000000415ec245a02b1bcf39db342d3e4693c60a2b6027","creationBytes":16727,"nonce":53},{"group":"gold","name":"CallbackHandlerMorpho","address":"0x1a81632a1a5958dfbd29b602bc70479750542a81","initHash":"0x45de72ed7e40ce951789edc0ac1507ab72da046135ac5e3df7b54f357b25d400","constructorArguments":"","creationBytes":794,"nonce":53},{"group":"gold","name":"UpdateBalancesPreHook","address":"0x243d8402e44a54f0281777f18adb58680b18a9a4","initHash":"0x7091a6fff52d8873ccdf4ddc9df05a1865cdc429f934515c97efc8ce5b49775a","constructorArguments":"","creationBytes":489,"nonce":53},{"group":"replacement","name":"cyWBTCPublicActionFuse","address":"0x664a6f84d2e7d96be3713031a119d3467356f8ad","initHash":"0x501998227aae39cdba86647f550f99802ae8971e5fe433fcf63471324097f105","constructorArguments":"0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8000000000000000000000000817fbed2548b2ec7c01d8976dd32b7a88372eca6","creationBytes":1673,"nonce":53},{"group":"gold","name":"UniversalTokenSwapperFuse","address":"0xb23b8c5e1ce611c922c64813dac13025d48769fe","initHash":"0x0779c973935236cf09cd3c0aaee0999e8700c9aa57122ac8d12004a17c77920c","constructorArguments":"000000000000000000000000000000000000000000000000000000000000000c","creationBytes":10298,"nonce":54},{"group":"gold","name":"MorphoFlashLoanFuse","address":"0xe379d3188a09f66d6f49b7aad65567537bb06af4","initHash":"0x341b9269b907d1d6a3d226b21841e5fe26c0674659bbfde22c3d209bb46426bb","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000013000000000000000000000000bbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb","creationBytes":3873,"nonce":54},{"group":"gold","name":"AaveV4BalanceFuse","address":"0xf0346a29cb2ecd27e977e287a03aa9e39756c851","initHash":"0x2fb4d6a2b9bd0d544c2133c1e851743c59318bd88b960e4768e4174fd73c4f67","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000031","creationBytes":3559,"nonce":54},{"group":"gold","name":"ERC20BalanceFuse","address":"0x354d55708ed3bdd8f000abcc3fabab86cbaff265","initHash":"0xb8a2b9675958c497dcad1f7d5908ae97f0a0560efc9126ee8ad37f4e8fc813b7","constructorArguments":"0000000000000000000000000000000000000000000000000000000000000007","creationBytes":1801,"nonce":54}]''')
+          def kh(raw):
+              return subprocess.run(['cast','keccak'],input='0x'+raw.hex()+'\n',text=True,capture_output=True,check=True).stdout.strip().lower()
+          assert kh(b'')=='0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470'
+          def artifact(base,name):
+              matches=list(base.rglob(name+'.json'))
+              assert len(matches)==1,(name,matches)
+              return json.loads(matches[0].read_text())
+          info=list(gold_art.rglob('build-info/*.json'))
+          assert len(info)==1,info
+          gold_input=json.loads(info[0].read_text())['input']
+          index=[]
+          def export(row,a,source_provider,settings):
+              meta=a['metadata']
+              if isinstance(meta,str): meta=json.loads(meta)
+              target,name=next(iter(meta['settings']['compilationTarget'].items()))
+              assert name==row['name']
+              code=a['bytecode']['object'].removeprefix('0x')
+              settings=copy.deepcopy(settings)
+              settings.pop('compilationTarget',None)
+              settings['outputSelection']={'*':{'*':['abi','evm.bytecode','evm.deployedBytecode']}}
+              for file,libs in a['bytecode'].get('linkReferences',{}).items():
+                  for lib,refs in libs.items():
+                      assert lib=='PlasmaVaultMarketsLib',lib
+                      address='54ec874a23f37e3cdfd6b5ec493b848f51a97617'
+                      settings.setdefault('libraries',{}).setdefault(file,{})[lib]='0x'+address
+                      for ref in refs:
+                          start=ref['start']*2
+                          assert ref['length']==20
+                          code=code[:start]+address+code[start+40:]
+              assert len(code)==row['creationBytes']*2,(row['name'],len(code)//2)
+              assert kh(bytes.fromhex(code+row['constructorArguments']))==row['initHash'],row['address']
+              sources={}
+              for path,m in meta['sources'].items():
+                  content=source_provider(path)
+                  assert kh(content.encode())==m['keccak256'].lower(),(name,path)
+                  sources[path]={'content':content}
+              input_text=json.dumps({'language':'Solidity','sources':sources,'settings':settings},ensure_ascii=False,separators=(',',':'))
+              d=out/row['address']
+              d.mkdir(exist_ok=True)
+              chunks=[input_text[i:i+180000] for i in range(0,len(input_text),180000)]
+              for i,chunk in enumerate(chunks): (d/f'part-{i:02d}.txt').write_text(chunk,encoding='utf-8')
+              rec={**row,'contractName':target+':'+name,'compilerVersion':'v'+meta['compiler']['version'],'chunks':len(chunks),'sourceBytes':len(input_text.encode()),'sourceSha256':hashlib.sha256(input_text.encode()).hexdigest()}
+              index.append(rec)
+              print('BOUND',row['address'],name,len(sources),len(chunks),rec['sourceBytes'])
+          def gold_source(path): return gold_input['sources'][path]['content']
+          def btc_source(path): return (btc_root/path).read_bytes().decode('utf-8')
+          for row in rows:
+              if row['group']=='gold':
+                  export(row,artifact(gold_art,row['name']),gold_source,gold_input['settings'])
+              elif row['group']=='btc':
+                  a=artifact(btc_art,row['name'])
+                  export(row,a,btc_source,a['metadata']['settings'])
+          # Replacement dispatcher is the exact restored pre-dust-threshold source.
+          p=btc_root/'contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol'
+          s=p.read_text()
+          old='        // Do not re-open positions when the vault is eligible for dust-share migration.\n        if (IERC20(address(VAULT)).totalSupply() < 2_000_000) revert MaintenanceUnavailable();'
+          new='        // Do not re-open positions when the vault has no outstanding shares.\n        if (IERC20(address(VAULT)).totalSupply() == 0) revert MaintenanceUnavailable();'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='8603881e526c9a65a95f8cfd87d969dd2339a3c50bfd5829f05aef41a78b31d9'
+          subprocess.run(['forge','build','--skip','test','--skip','script'],cwd=btc_root,check=True)
+          row=next(r for r in rows if r['group']=='replacement')
+          a=artifact(btc_root/'out',row['name'])
+          export(row,a,btc_source,a['metadata']['settings'])
+          assert len(index)==22
+          (out/'index.json').write_text(json.dumps(index,indent=2)+'\n')
+          PY
+      - name: Publish transport inputs only to this isolated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add source-verification-v1
+          git diff --cached --stat
+          git commit -m 'Retain exact source verification inputs bound to executed Ethereum CREATE2 deployments'
+          git push origin HEAD:ethereum-source-verification-transfer-v1
