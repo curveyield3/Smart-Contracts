@@ -85,3 +85,29 @@ jobs:
         with:
           name: morpho-size-comparison
           path: morpho-size-comparison.json
+      - name: Compile Arbitrum protected factory and Omni Router
+        run: |
+          npm install --prefix "$RUNNER_TEMP/arbitrum-solc" --no-save --no-package-lock solc@0.8.28
+          node <<'NODE'
+          const fs=require('fs'), crypto=require('crypto');
+          const solc=require(process.env.RUNNER_TEMP+'/arbitrum-solc/node_modules/solc');
+          if(!solc.version().startsWith('0.8.28+commit.7893614a')) throw Error('Compiler mismatch');
+          const result={};
+          for(const [key,name,source] of [['protected','CurveYieldProtectedVaultFactory','CurveYieldProtectedVaultFactory-v8.sol'],['router','CurveYieldOmniRouter','contracts/CurveYieldOmniRouter.sol']]) {
+            const input=JSON.parse(fs.readFileSync('Markets/OmniIRM/Arbitrum_'+key+'_input_v1.json','utf8'));
+            const out=JSON.parse(solc.compile(JSON.stringify(input)));
+            for(const e of out.errors||[]) console.log(e.formattedMessage||e.message);
+            if((out.errors||[]).some(e=>e.severity==='error')) throw Error('Compilation failed: '+key);
+            const art=out.contracts[source][name], code=art.evm.bytecode.object;
+            if(!/^(?:[0-9a-fA-F]{2})+$/.test(code)||art.evm.deployedBytecode.object.length/2>24576||code.length/2+(art.abi.find(x=>x.type==='constructor')?.inputs.length||0)*32>49152) throw Error('Bytecode limit: '+name);
+            if(key==='protected'&&out.contracts[source].CurveYieldProtectedVaultController.evm.deployedBytecode.object.length/2>24576) throw Error('Controller runtime limit');
+            console.log('ARB_'+key+'_runtime='+art.evm.deployedBytecode.object.length/2+' creation='+code.length/2+' sha256='+crypto.createHash('sha256').update(Buffer.from(code,'hex')).digest('hex'));
+            for(let i=0;i<code.length;i+=2048) console.log('ARB_CODE_'+key+'_'+i+'='+code.slice(i,i+2048));
+            result[key]={input,output:out};
+          }
+          fs.writeFileSync('arbitrum-vault-router-build.json',JSON.stringify(result));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arbitrum-vault-router-build
+          path: arbitrum-vault-router-build.json
