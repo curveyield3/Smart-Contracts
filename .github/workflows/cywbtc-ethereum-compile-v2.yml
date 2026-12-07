@@ -1911,7 +1911,7 @@ jobs:
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26546100 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26576386 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
