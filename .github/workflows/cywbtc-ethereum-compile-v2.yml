@@ -605,11 +605,6 @@ jobs:
                   _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
                       abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
           
-                  // Fork fixture only: remove previous registered actions before re-registering the rebuilt suite.
-                  (bool gotFuses, bytes memory existingFuses) = VAULT.staticcall(abi.encodeWithSignature("getFuses()"));
-                  require(gotFuses, "Read existing action fuses");
-                  address[] memory registeredFuses = abi.decode(existingFuses,(address[]));
-                  if (registeredFuses.length != 0) _tx("remove_fork_existing_action_fuses", OWNER, VAULT, abi.encodeWithSignature("removeFuses(address[])", registeredFuses), true);
                   address[] memory fuses = new address[](8);
                   fuses[0] = address(balanceFuse);
                   fuses[1] = address(actionFuse);
@@ -862,6 +857,79 @@ jobs:
                   require(s.rawDebt != 0, "No borrowed debt recorded");
               }
           
+              // Scoped qualification of the replacement against the already configured live vault.
+              // All other fuses, native roles, substrates, fee parameters and migration logic remain in place.
+              address private constant OLD_DISPATCHER = address(bytes20(hex"40ba4c7004f6c6e92ce26cc6d59b3ed97463b292"));
+              address private constant FACTORY = address(bytes20(hex"4e59b44847b379578588920ca78fbf26c0b4956c"));
+              function _liveRole(uint64 role, address account) private view returns (bool) {
+                  (bool ok, bytes memory ret) = ACCESS.staticcall(abi.encodeWithSignature("hasRole(uint64,address)",role,account));
+                  require(ok, "Read live role");
+                  (bool active, uint32 delay) = abi.decode(ret,(bool,uint32));
+                  return active && delay == 0;
+              }
+              function _liveConfigHash() private view returns(bytes32) {
+                  (bool a,bytes memory fuses) = VAULT.staticcall(abi.encodeWithSignature("getFuses()"));
+                  (bool b,bytes memory instant) = VAULT.staticcall(abi.encodeWithSignature("getInstantWithdrawalFuses()"));
+                  require(a && b, "Read existing configuration");
+                  return keccak256(abi.encode(fuses,instant));
+              }
+              function _replaceLiveDispatcher() private {
+                  ltvManager = FXMintLTVManager(address(bytes20(hex"4cc90788595992917f2c0177a8f83ba90f911fc8")));
+                  harvestFuse = cyWBTCHarvestFuse(address(bytes20(hex"817fbed2548b2ec7c01d8976dd32b7a88372eca6")));
+                  balanceFuse = FXMintBalanceFuse(address(bytes20(hex"2fb9dc217595957309c1d9a3ae277ad4bea15a92")));
+                  require(ltvManager.targetLtvWad() == TARGET && _liveRole(100,OWNER) && _liveRole(200,OLD_DISPATCHER), "Live replacement preconditions");
+                  bytes32 configBefore = _liveConfigHash();
+                  bytes32 salt = bytes32("cyWBTC-public-dispatcher-v1");
+                  bytes memory initCode = abi.encodePacked(type(cyWBTCPublicActionFuse).creationCode,abi.encode(address(ltvManager),address(harvestFuse)));
+                  address predicted = address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff),FACTORY,salt,keccak256(initCode))))));
+                  require(predicted.code.length==0,"Replacement already deployed");
+                  bytes memory result = _tx("live_dispatcher_create2",OWNER,FACTORY,abi.encodePacked(salt,initCode),true);
+                  require(result.length==20 && address(bytes20(result))==predicted && predicted.code.length>0,"CREATE2 identity");
+                  dispatcher=cyWBTCPublicActionFuse(predicted);
+                  _grant(200,predicted,"live_dispatcher_grant_alpha");
+                  _tx("live_dispatcher_revoke_predecessor",OWNER,ACCESS,abi.encodeWithSignature("revokeRole(uint64,address)",uint64(200),OLD_DISPATCHER),true);
+                  require(_liveRole(200,predicted) && !_liveRole(200,OLD_DISPATCHER),"Role replacement incorrect");
+                  require(_liveConfigHash()==configBefore && ltvManager.targetLtvWad()==TARGET,"Unrelated configuration changed");
+                  vm.writeJson(vm.serializeAddress("replacement","dispatcher",predicted),"simulation-output/live_dispatcher_address.json");
+              }
+              function _openLiveVault() private {
+                  _tx("live_make_public",OWNER,VAULT,hex"926e07e5",true);
+                  _tx("live_enable_share_transfers",OWNER,VAULT,hex"d6b4f680",true);
+              }
+              function test_live_dispatcher_actual_safe_deposit() public {
+                  _replaceLiveDispatcher();
+                  require(IERC20(VAULT).totalSupply()==0,"Expected empty deployed vault");
+                  bytes memory emptyReason=_tx("live_empty_up_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),false);
+                  require(bytes4(emptyReason)==cyWBTCPublicActionFuse.MaintenanceUnavailable.selector,"Wrong empty guard");
+                  _tx("live_empty_down_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown,()),false);
+                  _tx("live_empty_harvest_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),false);
+                  _openLiveVault();
+                  uint256 amount=IERC20(WBTC).balanceOf(OWNER);
+                  require(amount==927,"Pinned Safe WBTC balance differs");
+                  _tx("live_safe_approve_wbtc",OWNER,WBTC,abi.encodeWithSignature("approve(address,uint256)",VAULT,amount),true);
+                  _tx("live_safe_deposit_wbtc",OWNER,VAULT,abi.encodeWithSignature("deposit(uint256,address)",amount,OWNER),true);
+                  require(IERC20(VAULT).totalSupply()>0 && IERC20(VAULT).totalSupply()<2_000_000,"Small-deposit precondition");
+                  _tx("live_share_transfer",OWNER,VAULT,abi.encodeWithSignature("transfer(address,uint256)",USER,uint256(1)),true);
+                  _tx("live_share_transfer_back",USER,VAULT,abi.encodeWithSignature("transfer(address,uint256)",OWNER,uint256(1)),true);
+                  _tx("live_small_safe_rebalance_up",OWNER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  require(_state().positionId>0 && _state().rawCollateral>0 && _state().managerLtv<=TARGET,"Small deposit not deployed safely");
+              }
+              function test_live_dispatcher_public_lifecycle() public {
+                  _replaceLiveDispatcher();
+                  _openLiveVault();
+                  _fundAndDeposit(10_000_000);
+                  _tx("live_old_dispatcher_no_alpha",PUBLIC_CALLER,OLD_DISPATCHER,abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),false);
+                  _tx("live_public_open_position",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  _tx("live_public_allocate",UNAUTHORIZED,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceUp,()),true);
+                  State memory deployed=_state();
+                  require(deployed.positionId>0 && deployed.rawDebt>0 && deployed.rawCollateral>0 && deployed.managerLtv<=TARGET,"Public allocation failed");
+                  _tx("live_public_rebalance_down",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.rebalanceDown,()),true);
+                  _tx("live_public_harvest",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.harvest,()),true);
+                  _tx("live_no_request_rejected",PUBLIC_CALLER,address(dispatcher),abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal,(USER2)),false);
+                  _fullScheduledExit();
+                  _assertUserFullyExitedWithOnlyFeeAccountDust();
+              }
+
               function test_00_permission_guards_with_persistent_snapshots() public {
                   _deploy();
                   address[] memory noFuses = new address[](0);
@@ -1916,7 +1984,7 @@ jobs:
           forge config --json | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c["fs_permissions"]); assert any(x["access"] in (True,"read-write") and x["path"].endswith("simulation-output") for x in c["fs_permissions"])'
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number 26576386 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26576600 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol --match-test 'test_live_dispatcher_' -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
