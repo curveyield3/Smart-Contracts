@@ -183,15 +183,17 @@ jobs:
           settings['outputSelection']={'*':{'':['ast'],'*':['abi','metadata','evm.bytecode.object','evm.deployedBytecode.object','evm.deployedBytecode.immutableReferences']}}
           data={'language':'Solidity','sources':sources,'settings':settings}
           version='0.8.30'
-          base='https://binaries.soliditylang.org/linux-amd64/'
-          catalog=json.load(urllib.request.urlopen(base+'list.json',timeout=30))
-          filename=catalog['releases'][version]
-          release=next(x for x in catalog['builds'] if x['path']==filename)
-          assert release['longVersion']=='0.8.30+commit.73712a01'
-          binary=root/'solc-0.8.30'
-          binary.write_bytes(urllib.request.urlopen(base+filename,timeout=60).read())
-          assert '0x'+hashlib.sha256(binary.read_bytes()).hexdigest()==release['sha256']
-          binary.chmod(0o755)
+          compiler_dir=root/'fee-compiler-bootstrap'
+          compiler_dir.mkdir(exist_ok=True)
+          (compiler_dir/'foundry.toml').write_text('[profile.default]\nsolc_version = "0.8.30"\n')
+          (compiler_dir/'src').mkdir(exist_ok=True)
+          (compiler_dir/'src'/'CompilerBootstrap.sol').write_text('// SPDX-License-Identifier: MIT\npragma solidity 0.8.30;\ncontract CompilerBootstrap {}\n')
+          subprocess.run(['forge','build','--use',version,'--skip','test','--skip','script'],cwd=compiler_dir,check=True)
+          svm=pathlib.Path(os.environ.get('SVM_HOME',str(pathlib.Path.home()/'.svm')))
+          candidates=[p for p in (svm/version).glob('solc*') if p.is_file() and os.access(p,os.X_OK)]
+          assert len(candidates)==1,candidates
+          binary=candidates[0]
+          assert '0.8.30+commit.73712a01' in subprocess.run([str(binary),'--version'],text=True,capture_output=True,check=True).stdout
           source_text=json.dumps(data,ensure_ascii=False,separators=(',',':'))
           result=subprocess.run([str(binary),'--standard-json'],input=source_text,text=True,capture_output=True,check=True)
           compiled=json.loads(result.stdout)
