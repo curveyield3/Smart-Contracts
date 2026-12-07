@@ -9,6 +9,7 @@ permissions:
   actions: read
 jobs:
   recover:
+    if: ${{ !contains(github.event.head_commit.message, '[fee-only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,4 +138,111 @@ jobs:
           git add source-verification-v1
           git diff --cached --stat
           git commit -m 'Retain exact source verification inputs bound to executed Ethereum CREATE2 deployments'
+          git push origin HEAD:ethereum-source-verification-transfer-v1
+  fee-manager:
+    if: ${{ contains(github.event.head_commit.message, '[fee-only]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: gold-paxgy-compiler-artifacts
+          run-id: 47715418234
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/fee-source-artifacts
+      - name: Reconstruct factory FeeManager exact compiler inputs and prove live bytecode identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,pathlib,json,hashlib,subprocess,copy,urllib.request
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          art=root/'fee-source-artifacts'
+          info=list(art.rglob('build-info/*.json'))
+          assert len(info)==1,info
+          original=json.loads(info[0].read_text())['input']
+          artifacts=list(art.rglob('FeeManager.json'))
+          assert len(artifacts)==1,artifacts
+          meta=json.loads(artifacts[0].read_text())['metadata']
+          if isinstance(meta,str): meta=json.loads(meta)
+          def kh(raw): return subprocess.run(['cast','keccak'],input='0x'+raw.hex()+'\n',text=True,capture_output=True,check=True).stdout.strip().lower()
+          def renamed(path):
+              if path.startswith('contracts/'): return 'lib/ipor-fusion/'+path
+              if path.startswith('lib/npm/'): return 'lib/ipor-fusion/node_modules/'+path.removeprefix('lib/npm/')
+              raise ValueError(path)
+          sources={}
+          for p,m in meta['sources'].items():
+              content=original['sources'][p]['content']
+              assert kh(content.encode())==m['keccak256'].lower(),p
+              sources[renamed(p)]={'content':content}
+          settings=json.loads(r'''{"remappings":["@openzeppelin/=lib/ipor-fusion/node_modules/@openzeppelin/","@chainlink/=lib/ipor-fusion/node_modules/@chainlink/","@uniswap/v4-core/=lib/ipor-fusion/node_modules/@uniswap/v4-core/","eth-gas-reporter/=node_modules/eth-gas-reporter/","ds-test/=lib/forge-std/lib/ds-test/src/","forge-std/=lib/forge-std/src/","@ipor-protocol-deploy/=contracts/","@ipor-fusion/=lib/ipor-fusion/","@ipor-protocol/=lib/ipor-protocol/","scripts/=scripts/","@eth-optimism/=lib/ipor-fusion/node_modules/@eth-optimism/","@ethereum-vault-connector/=lib/ipor-fusion/node_modules/ethereum-vault-connector/","@layerzerolabs/lz-evm-messagelib-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/messagelib/contracts/","@layerzerolabs/lz-evm-oapp-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/oapp/contracts/","@layerzerolabs/lz-evm-protocol-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/protocol/contracts/","@morpho-org/=lib/ipor-fusion/node_modules/@morpho-org/","@pendle/=lib/ipor-fusion/node_modules/@pendle/","@prb/test/=lib/ipor-fusion/lib/foundry-random/lib/prb-test/src/","@scroll-tech/=lib/ipor-fusion/node_modules/@scroll-tech/","@stargatefinance/stg-evm-v2/=lib/ipor-fusion/contracts/vendor/stargate/","@uniswap/v3-core/=lib/ipor-fusion/node_modules/@uniswap/v3-core/","CramBit/=lib/ipor-fusion/lib/foundry-random/lib/CramBit/","abdk-libraries-solidity/=node_modules/abdk-libraries-solidity/","base64-sol/=lib/ipor-fusion/node_modules/base64-sol/","crambit/=lib/ipor-fusion/lib/foundry-random/lib/CramBit/src/","erc4626-tests/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/openzeppelin-contracts/lib/erc4626-tests/","ethereum-vault-connector/=lib/ipor-fusion/node_modules/ethereum-vault-connector/","foundry-random/=lib/ipor-fusion/lib/foundry-random/src/","hardhat-deploy/=node_modules/hardhat-deploy/","hardhat/=node_modules/hardhat/","ipor-fusion/=lib/ipor-fusion/node_modules/@openzeppelin/contracts/proxy/ERC1967/","openzeppelin-contracts/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/openzeppelin-contracts/","openzeppelin/=lib/ipor-fusion/node_modules/ethereum-vault-connector/lib/openzeppelin-contracts/contracts/","prb-test/=lib/ipor-fusion/lib/foundry-random/lib/prb-test/src/","solady/=lib/ipor-fusion/contracts/vendor/solady/src/","solidity-bytes-utils/=lib/ipor-fusion/contracts/vendor/solidity-bytes-utils/","solmate/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/solmate/","src/=lib/ipor-fusion/lib/foundry-random/src/","test/=lib/ipor-fusion/test/fuses/hypercore/simulation/src/"],"optimizer":{"enabled":true,"runs":1000000},"metadata":{"useLiteralContent":false,"bytecodeHash":"ipfs","appendCBOR":true},"outputSelection":{"*":{"*":["evm.bytecode","evm.deployedBytecode","devdoc","userdoc","metadata","abi"]}},"evmVersion":"cancun","viaIR":false}''')
+          settings['outputSelection']={'*':{'':['ast'],'*':['abi','metadata','evm.bytecode.object','evm.deployedBytecode.object','evm.deployedBytecode.immutableReferences']}}
+          data={'language':'Solidity','sources':sources,'settings':settings}
+          version='0.8.30'
+          base='https://binaries.soliditylang.org/linux-amd64/'
+          catalog=json.load(urllib.request.urlopen(base+'list.json',timeout=30))
+          filename=catalog['releases'][version]
+          release=next(x for x in catalog['builds'] if x['path']==filename)
+          assert release['longVersion']=='0.8.30+commit.73712a01'
+          binary=root/'solc-0.8.30'
+          binary.write_bytes(urllib.request.urlopen(base+filename,timeout=60).read())
+          assert '0x'+hashlib.sha256(binary.read_bytes()).hexdigest()==release['sha256']
+          binary.chmod(0o755)
+          source_text=json.dumps(data,ensure_ascii=False,separators=(',',':'))
+          result=subprocess.run([str(binary),'--standard-json'],input=source_text,text=True,capture_output=True,check=True)
+          compiled=json.loads(result.stdout)
+          for error in compiled.get('errors',[]):
+              if error.get('severity')=='error': print(error.get('formattedMessage',error))
+          assert not any(e.get('severity')=='error' for e in compiled.get('errors',[]))
+          p='lib/ipor-fusion/contracts/managers/fee/'
+          factory=compiled['contracts'][p+'FeeManagerFactory.sol']['FeeManagerFactory']['evm']['deployedBytecode']['object']
+          manager=compiled['contracts'][p+'FeeManager.sol']['FeeManager']
+          deployed=manager['evm']['deployedBytecode']
+          code=bytearray.fromhex(deployed['object'])
+          print('FACTORY_RUNTIME',len(factory)//2,kh(bytes.fromhex(factory)))
+          print('MANAGER_RUNTIME',len(code),'METADATA',code[-53:].hex())
+          assert kh(bytes.fromhex(factory))=='0x00f230f52c3c9a8a696f42733c52f8dd5268a780f93dba55e45b09bb3ead5b50', 'Factory runtime does not match exact deployed factory'
+          assert manager['evm']['bytecode']['object'] in factory,'Factory does not embed exact manager creation code'
+          assert len(code)==16649
+          values={'PLASMA_VAULT':int('6db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6',16),'PERFORMANCE_FEE_ACCOUNT':int('04aa77d5add4807d667ce8c84a99445066d19eaa',16),'MANAGEMENT_FEE_ACCOUNT':int('ffe9c769581acde4dd9f16ba49bc17d0462714a1',16),'IPOR_DAO_MANAGEMENT_FEE':50,'IPOR_DAO_PERFORMANCE_FEE':0}
+          vars_by_id={}
+          def visit(node):
+              if isinstance(node,dict):
+                  if node.get('nodeType')=='VariableDeclaration' and node.get('mutability')=='immutable': vars_by_id[str(node['id'])]=node['name']
+                  for v in node.values(): visit(v)
+              elif isinstance(node,list):
+                  for v in node: visit(v)
+          visit(compiled['sources'][p+'FeeManager.sol']['ast'])
+          for id,refs in deployed['immutableReferences'].items():
+              val=values[vars_by_id[id]]
+              for ref in refs:
+                  code[ref['start']:ref['start']+ref['length']]=val.to_bytes(ref['length'],'big')
+          print('MANAGER_PATCHED_RUNTIME_HASH',kh(code))
+          assert kh(code)=='0xe5b9a3bdf2e03bf5dcd4f546842ee7552540a05586206182da2ea40872d5c332','FeeManager exact live runtime mismatch'
+          # Factory's initialization source creates both recipient arrays empty. Actual clone call specified DAO 50/0.
+          words=[32,int('f3eb62777889a48e4fb69eae2f254c8f3c65d197',16),int('6db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6',16),50,0,int('f6a9bd8f6dc537675d499ac1ca14f2c55d8b5569',16),224,256,0,0]
+          ctor=''.join(format(x,'064x') for x in words)
+          out=pathlib.Path('source-verification-v1')
+          address='0xe1a265a19233cf09fd91926020b61171a6690deb'
+          folder=out/address
+          folder.mkdir(exist_ok=True)
+          chunks=[source_text[i:i+180000] for i in range(0,len(source_text),180000)]
+          for i,chunk in enumerate(chunks): (folder/f'part-{i:02d}.txt').write_text(chunk,encoding='utf-8')
+          rec={'address':address,'name':'FeeManager','contractName':p+'FeeManager.sol:FeeManager','compilerVersion':'v0.8.30+commit.73712a01','constructorArguments':ctor,'chunks':len(chunks),'sourceBytes':len(source_text.encode()),'sourceSha256':hashlib.sha256(source_text.encode()).hexdigest(),'factoryCodeHash':'0x00f230f52c3c9a8a696f42733c52f8dd5268a780f93dba55e45b09bb3ead5b50','runtimeCodeHash':'0xe5b9a3bdf2e03bf5dcd4f546842ee7552540a05586206182da2ea40872d5c332'}
+          (folder/'index.json').write_text(json.dumps(rec,indent=2)+'\n')
+          print('FEE_MANAGER_BOUND',json.dumps(rec))
+          PY
+      - name: Retain exact FeeManager verification inputs on this recovery branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add source-verification-v1/0xe1a265a19233cf09fd91926020b61171a6690deb
+          git diff --cached --stat
+          git commit -m 'Retain exact factory FeeManager compiler inputs'
           git push origin HEAD:ethereum-source-verification-transfer-v1
