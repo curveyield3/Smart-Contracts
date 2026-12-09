@@ -655,6 +655,11 @@ jobs:
                       abi.encodeWithSignature("addBalanceFuse(uint256,address)", 16, address(fxspBalance)), true);
                   // Standard market 7 and 12 balance fuses are already registered on this fork.
           
+                  bytes32[] memory fxmint = new bytes32[](1);
+                  fxmint[0] = bytes32(uint256(uint160(FXMINT_POOL)));
+                  _tx("substrates_fxmint", OWNER, VAULT,
+                      abi.encodeWithSignature("grantMarketSubstrates(uint256,bytes32[])", 49, fxmint), true);
+
                   bytes32[] memory g = new bytes32[](1);
                   g[0] = bytes32(uint256(uint160(GAUGE)));
                   _tx("substrates_convex", OWNER, VAULT,
@@ -1810,9 +1815,9 @@ jobs:
                   _tx("fxsp_exit_transient_positive",OWNER,VAULT,_fuseAction(address(fxspHarness),abi.encodeCall(QualificationTransientHarness.exercise,(address(fxspFuse),FxSPSupplyFuse.exitTransient.selector,b,out1))),true);
                   (uint128 requested,uint128 unlockAt)=IFxSPNavForManager(FXSP).redeemRequests(VAULT);
                   require(requested==shares && unlockAt>block.timestamp,"Transient request missing");
-                  _tx("fxsp_finalize_before_cooldown_rejected",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),false);
+                  _tx("fxsp_finalize_before_cooldown_rejected",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256,uint256,uint256))",FXSP,shares,uint256(0),uint256(0))),false);
                   vm.warp(uint256(unlockAt)+2);vm.roll(block.number+20);
-                  _tx("fxsp_finalize_after_transient_request",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)),true);
+                  _tx("fxsp_finalize_after_transient_request",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("finalizeExit((address,uint256,uint256,uint256))",FXSP,shares,uint256(0),uint256(0))),true);
                   require(IERC20(FXSP).balanceOf(VAULT)==0 && (IERC20(FXUSD).balanceOf(VAULT)>0 || IERC20(USDC).balanceOf(VAULT)>0),"Native redemption missing");
                   _tx("fxsp_enter_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("enterTransient()")),false);
                   _tx("fxsp_exit_transient_missing_input",OWNER,VAULT,_fuseAction(address(fxspFuse),abi.encodeWithSignature("exitTransient()")),false);
