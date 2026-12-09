@@ -59,3 +59,16 @@ Official source guidance:
 - https://ipor.io/docs/build-on-fusion/integrating-a-new-market/coding-standard
 - https://ipor.io/docs/build-on-fusion/integrating-a-new-market/security-requirements
 - https://ipor.io/docs/build-on-fusion/integrating-a-new-market/whitelist-review
+
+
+## Current qualification evidence (2026-12-09)
+
+- Source revision: the isolated branch `ethereum-custom-fuse-compliance-v1`; no mainnet deployment.
+- Seven-contract baseline-versus-candidate build: successful under the pinned Foundry toolchain. Aggregate deployed runtime length **42,505 → 43,171 bytes (+666)**, so the strict no-runtime-growth goal is **NOT ACCEPTED**. This is necessary code under the official approval/substrate/slippage rules, but must not be called a byte saving or gas reduction.
+- [Live-fork comparison at block 26,590,000](https://github.com/curveyield3/Smart-Contracts/actions/runs/48417272683): deployed source **17 passed, 19 failed**; corrected source **17 passed, 19 failed**; no corrected-only failing scenario names. This is *not* a passing qualification. Several historical scenarios assume an empty vault, unlike the already-populated 2026-12-09 vault; underlying production defects remain possible.
+- Runtime gas per transaction has not been accepted/benchmarked on like-for-like passing scenarios.
+- The official Ethereum IPOR FuseWhitelistProxy `0xF3d8785F351251f715c142132860dF53318C2867` returns an unregistered entry for each of the six original custom fuses. The same registry also does not list certain working standard Aave V4 fuses from another live vault, so **registry absence alone does not prove the frontend failure**. Official recognition/review is a separate process.
+- Recovered, unedited companion source: `cyWBTCHarvestFuse`, `cyWBTCMigrateFuse`, `cyWBTCPublicActionFuse`, and `FXNPriceFeedEthereum`; the manager's two fxSP finalize selector call sites were updated in the proposed source.
+- `CurveYieldGoldLoopFuse_v2.sol` in `Gold-PAXGy-Ethereum` on branch `gold-paxgy-live-fork-v1` was checked separately against its deployed Ethereum source and is character-for-character equal. It has **not** been independently certified against all current third-party fuse standards.
+
+**Final state:** Source candidates exist, full IPOR compliance and bytecode/gas requirements are not established, current on-chain market-49 substrate remains unset, and production source/registry/frontends are unchanged. A complete verified replacement still requires targeted compatible qualification, a safe deployment/migration ordering, on-chain substrate grant and fuse configuration, and where applicable official IPOR review. Do not sign or execute deployment intents based solely on this source package.
