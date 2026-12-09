@@ -25,6 +25,12 @@ struct FxSPSupplyFuseExitData {
     address vault;
     uint256 shares;
 }
+struct FxSPSupplyFuseFinalizeExitData {
+    address vault;
+    uint256 shares;
+    uint256 minFxusdOut;
+    uint256 minUsdcOut;
+}
 
 /// @dev Minimal protocol-specific adaptation of IPOR-Labs/ipor-fusion/contracts/fuses/erc4626/Erc4626SupplyFuse.sol
 ///      at commit 636bb4c2b78826586a0c0c8c9083c5c285692657. IPOR's delegatecall, substrate and market ID model is retained.
@@ -41,6 +47,7 @@ contract FxSPSupplyFuse is IFuseCommon {
     event FxSPSupplyFuseExitRequested(address version,address vault,uint256 shares);
     event FxSPSupplyFuseExit(address version,address vault,uint256 shares,uint256 fxusdOut,uint256 usdcOut);
     error FxSPSupplyFuseUnsupportedVault(address vault);
+    error FxSPSupplyFuseInsufficientRedeemOutput();
         error FxSPSupplyFuseInvalidMarketId();
 constructor(uint256 marketId_,address fxsp_,address fxusd_){
         if(marketId_==0) revert FxSPSupplyFuseInvalidMarketId();
@@ -82,9 +89,10 @@ constructor(uint256 marketId_,address fxsp_,address fxusd_){
         TransientStorageLib.setOutputs(VERSION,outputs);
     }
     /// @notice Complete f(x)'s already-unlocked request. USDC swapping uses the existing IPOR swap fuse.
-    function finalizeExit(FxSPSupplyFuseExitData memory data_) external returns(uint256 fxusdOut,uint256 usdcOut){
+    function finalizeExit(FxSPSupplyFuseFinalizeExitData memory data_) external returns(uint256 fxusdOut,uint256 usdcOut){
         _check(data_.vault);
         (fxusdOut,usdcOut)=IFxSPBasePool(FXSP).redeem(address(this),data_.shares);
+        if(fxusdOut<data_.minFxusdOut || usdcOut<data_.minUsdcOut) revert FxSPSupplyFuseInsufficientRedeemOutput();
         emit FxSPSupplyFuseExit(VERSION,FXSP,data_.shares,fxusdOut,usdcOut);
     }
     function _check(address vault_) private view {
