@@ -251,6 +251,8 @@ jobs:
             contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol \
             contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol \
             contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol; do
+            mkdir -p "$RUNNER_TEMP/cybtc-baseline/$(dirname "$file")"
+            cp "$file" "$RUNNER_TEMP/cybtc-baseline/$file"
             cp "$GITHUB_WORKSPACE/cyWBTC-Ethereum/repair-v1/$file" "$file"
           done
           forge build --sizes
@@ -1942,8 +1944,48 @@ jobs:
           forge test --isolate --fork-url "$RPC" --fork-block-number 26590000 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
-          grep -E '^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
-          exit "$EXIT_CODE"
+          grep -E '^\\[PASS\\]|^\\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
+          # Qualify against the unmodified deployed source at the SAME fork block/state.
+          for file in \\
+            contracts/fuses/fxmint/FXMintBalanceFuse.sol \\
+            contracts/fuses/fxmint/FXMintActionFuse.sol \\
+            contracts/fuses/fxmint/FXMintLTVManager.sol \\
+            contracts/fuses/fxsp/FxSPSupplyFuse.sol \\
+            contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol \\
+            contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol \\
+            contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol; do
+            cp "$RUNNER_TEMP/cybtc-baseline/$file" "$file"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("test/fork/CyWBTCSafetyFork_v1.t.sol")
+          s=p.read_text()
+          new='abi.encodeWithSignature("finalizeExit((address,uint256,uint256,uint256))",FXSP,shares,uint256(0),uint256(0))'
+          old='abi.encodeWithSignature("finalizeExit((address,uint256))",FXSP,shares)'
+          assert s.count(new)==2, s.count(new)
+          p.write_text(s.replace(new,old))
+          PY
+          forge build --skip script > simulation-output/baseline-build.log 2>&1
+          set +e
+          forge test --isolate --fork-url "$RPC" --fork-block-number 26590000 --match-path test/fork/CyWBTCSafetyFork_v1.t.sol -vvv > simulation-output/baseline-fork-test.log 2>&1
+          BASELINE_RC=$?
+          set -e
+          echo "CORRECTED_SUITE_SUMMARY"
+          grep '^Suite result:' simulation-output/fork-test.log || true
+          echo "RECOVERED_SOURCE_SUITE_SUMMARY"
+          grep '^Suite result:' simulation-output/baseline-fork-test.log || true
+          python3 - <<'PY'
+          from pathlib import Path
+          def failures(name):
+              s=Path(name).read_text(errors='replace')
+              return sorted(set(line.split(']')[1].strip() for line in s.splitlines() if line.startswith('[FAIL:') and ' (block:' in line))
+          old=set(failures('simulation-output/baseline-fork-test.log'))
+          new=set(failures('simulation-output/fork-test.log'))
+          print('FAILURE_COUNTS baseline=',len(old),'corrected=',len(new))
+          print('CORRECTED_ONLY_FAILURES:',sorted(new-old))
+          print('BASELINE_ONLY_FAILURES:',sorted(old-new))
+          PY
+          test "$EXIT_CODE" = "0" && test "$BASELINE_RC" = "0"
       - name: Retain v68 fork evidence
         if: always()
         uses: actions/upload-artifact@v4
