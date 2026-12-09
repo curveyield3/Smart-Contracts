@@ -236,7 +236,7 @@ jobs:
           forge build --sizes
           python3 - <<'PY'
           import pathlib,json
-          names=('FXMintBalanceFuse','FXMintActionFuse','FxSPSupplyFuse','FxSPCurveBalanceFuse','ConvexFXGaugeSupplyFuse','ConvexFXGaugeBalanceFuse')
+          names=('FXMintLTVManager','FXMintBalanceFuse','FXMintActionFuse','FxSPSupplyFuse','FxSPCurveBalanceFuse','ConvexFXGaugeSupplyFuse','ConvexFXGaugeBalanceFuse')
           def runtime(name):
               arts=list(pathlib.Path('out').rglob(name+'.json'))
               assert len(arts)==1,(name,arts)
@@ -246,6 +246,7 @@ jobs:
           for file in \
             contracts/fuses/fxmint/FXMintBalanceFuse.sol \
             contracts/fuses/fxmint/FXMintActionFuse.sol \
+            contracts/fuses/fxmint/FXMintLTVManager.sol \
             contracts/fuses/fxsp/FxSPSupplyFuse.sol \
             contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol \
             contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol \
