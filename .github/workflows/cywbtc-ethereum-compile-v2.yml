@@ -280,7 +280,6 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Expanded v68 live mainnet fork qualification
-        if: github.ref != 'refs/heads/ethereum-custom-fuse-compliance-v1'
         shell: bash
         env:
           MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
