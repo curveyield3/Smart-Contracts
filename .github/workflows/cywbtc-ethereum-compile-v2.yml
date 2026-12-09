@@ -636,15 +636,14 @@ jobs:
                   _tx("configure_fxusd_and_fxn_prices", OWNER, PRICE_MANAGER,
                       abi.encodeWithSignature("setAssetsPriceSources(address[],address[])", assets, feeds), true);
           
-                  address[] memory fuses = new address[](8);
+                  address[] memory fuses = new address[](7);
                   fuses[0] = address(balanceFuse);
                   fuses[1] = address(actionFuse);
                   fuses[2] = address(harvestFuse);
                   fuses[3] = address(fxspFuse);
                   fuses[4] = address(convexFuse);
                   fuses[5] = address(ltvManager);
-                  fuses[6] = OMNI_FUSE;
-                  fuses[7] = address(migrateFuse);
+                  fuses[6] = address(migrateFuse);
                   _tx("register_action_fuses", OWNER, VAULT,
                       abi.encodeWithSignature("addFuses(address[])", fuses), true);
           
@@ -654,10 +653,7 @@ jobs:
                       abi.encodeWithSignature("addBalanceFuse(uint256,address)", 17, address(convexBalance)), true);
                   _tx("balance_fxsp", OWNER, VAULT,
                       abi.encodeWithSignature("addBalanceFuse(uint256,address)", 16, address(fxspBalance)), true);
-                  _tx("balance_erc20", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 7, ERC20_BALANCE_FUSE), true);
-                  _tx("balance_swap", OWNER, VAULT,
-                      abi.encodeWithSignature("addBalanceFuse(uint256,address)", 12, ZERO_BALANCE_FUSE), true);
+                  // Standard market 7 and 12 balance fuses are already registered on this fork.
           
                   bytes32[] memory g = new bytes32[](1);
                   g[0] = bytes32(uint256(uint160(GAUGE)));
