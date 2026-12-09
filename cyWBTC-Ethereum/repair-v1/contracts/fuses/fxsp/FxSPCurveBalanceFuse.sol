@@ -16,7 +16,9 @@ interface IFxSPNav {
 /// @dev Only the canonical f(x) fxSP pool's USD NAV is used; fxSP is not a StableSwap-NG token.
 contract FxSPCurveBalanceFuse is IMarketBalanceFuse {
     uint256 public immutable MARKET_ID;
-    constructor(uint256 marketId_){MARKET_ID=marketId_;}
+        error FxSPCurveBalanceFuseInvalidMarketId();
+constructor(uint256 marketId_){
+        if(marketId_==0) revert FxSPCurveBalanceFuseInvalidMarketId();MARKET_ID=marketId_;}
     function balanceOf() external view override returns(uint256){
         bytes32[] memory substrates=PlasmaVaultConfigLib.getMarketSubstrates(MARKET_ID);
         uint256 balance;

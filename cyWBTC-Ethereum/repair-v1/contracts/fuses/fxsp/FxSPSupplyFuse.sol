@@ -41,7 +41,9 @@ contract FxSPSupplyFuse is IFuseCommon {
     event FxSPSupplyFuseExitRequested(address version,address vault,uint256 shares);
     event FxSPSupplyFuseExit(address version,address vault,uint256 shares,uint256 fxusdOut,uint256 usdcOut);
     error FxSPSupplyFuseUnsupportedVault(address vault);
-    constructor(uint256 marketId_,address fxsp_,address fxusd_){
+        error FxSPSupplyFuseInvalidMarketId();
+constructor(uint256 marketId_,address fxsp_,address fxusd_){
+        if(marketId_==0) revert FxSPSupplyFuseInvalidMarketId();
         VERSION=address(this);
         MARKET_ID=marketId_;
         FXSP=fxsp_;

@@ -43,7 +43,9 @@ contract ConvexFXGaugeSupplyFuse is IFuseCommon {
     address public immutable GAUGE;
     address public immutable FXSP;
     uint256 public constant PID=37;
-    constructor(uint256 marketId_,address booster_,address registry_){
+        error ConvexFXGaugeSupplyFuseInvalidMarketId();
+constructor(uint256 marketId_,address booster_,address registry_){
+        if(marketId_==0) revert ConvexFXGaugeSupplyFuseInvalidMarketId();
         VERSION=address(this); MARKET_ID=marketId_; BOOSTER=booster_; REGISTRY=registry_;
         (,address gauge,address stakingToken,,uint8 active)=IConvexFXPoolRegistry(registry_).poolInfo(PID);
         require(active==1,"INACTIVE_POOL");

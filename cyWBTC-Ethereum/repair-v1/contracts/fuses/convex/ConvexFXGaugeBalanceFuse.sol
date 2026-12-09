@@ -18,7 +18,9 @@ contract ConvexFXGaugeBalanceFuse is IMarketBalanceFuse {
     uint256 public immutable MARKET_ID;
     address public immutable REGISTRY;
     uint256 public constant PID=37;
-    constructor(uint256 marketId_,address registry_){MARKET_ID=marketId_;REGISTRY=registry_;}
+        error ConvexFXGaugeBalanceFuseInvalidMarketId();
+constructor(uint256 marketId_,address registry_){
+        if(marketId_==0) revert ConvexFXGaugeBalanceFuseInvalidMarketId();MARKET_ID=marketId_;REGISTRY=registry_;}
     function balanceOf() external view override returns(uint256){
         bytes32[] memory substrates=PlasmaVaultConfigLib.getMarketSubstrates(MARKET_ID);
         address personal=IConvexFXPoolRegistry(REGISTRY).vaultMap(PID,address(this));
