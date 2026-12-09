@@ -54,6 +54,7 @@ contract FxSPSupplyFuse is IFuseCommon {
         if(finalVaultAssetAmount==0) return 0;
         IERC20(FXUSD).forceApprove(FXSP,finalVaultAssetAmount);
         IFxSPBasePool(FXSP).deposit(address(this),FXUSD,finalVaultAssetAmount,data_.minSharesOut);
+        IERC20(FXUSD).forceApprove(FXSP,0);
         emit FxSPSupplyFuseEnter(VERSION,FXUSD,FXSP,finalVaultAssetAmount);
     }
     function enterTransient() external {

@@ -59,6 +59,7 @@ contract ConvexFXGaugeSupplyFuse is IFuseCommon {
         address personal=_personal();
         IERC20(FXSP).forceApprove(personal,lpTokenAmount);
         IConvexFXPersonalVault(personal).deposit(lpTokenAmount);
+        IERC20(FXSP).forceApprove(personal,0);
         emit ConvexFXGaugeSupplyFuseEnter(VERSION,GAUGE,lpTokenAmount);
     }
     function enterTransient() external {

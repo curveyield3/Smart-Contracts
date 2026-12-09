@@ -5,6 +5,7 @@ import {IFuseCommon} from "../IFuseCommon.sol";
 import {IMarketBalanceFuse} from "../IMarketBalanceFuse.sol";
 import {IPriceOracleMiddleware} from "../../price_oracle/IPriceOracleMiddleware.sol";
 import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
+import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
 import {IporMath} from "../../libraries/math/IporMath.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
@@ -53,6 +54,8 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
     error NetPositionInsolvent(uint256 collateralUsd,uint256 debtUsd);
     error ZeroScalingFactor();
     error MustExecuteThroughPlasmaVault();
+    error UnapprovedMarket();
+    error UnexpectedPositionOwner(uint256 positionId);
 
     /// @param vault_ Exact PlasmaVault whose fxMINT position is reported.
     /// @param fxmintWbtcPool_ Real f(x) WBTC NFT position pool.
@@ -90,6 +93,7 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
         if(address(this)!=VAULT) revert MustExecuteThroughPlasmaVault();
         (uint256 rawCollateral,uint256 rawDebt)=_readPosition();
         if(rawCollateral==0&&rawDebt==0) return 0;
+        if(!PlasmaVaultConfigLib.isSubstrateAsAssetGranted(MARKET_ID, FXMINT_WBTC_POOL)) revert UnapprovedMarket();
         uint256 scale=IFXMintPoolManagerScaling(FXMINT_POOL_MANAGER).getTokenScalingFactor(WBTC);
         if(scale==0) revert ZeroScalingFactor();
         address middleware=PlasmaVaultLib.getPriceOracleMiddleware();
@@ -105,13 +109,7 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
         uint256 id = FXMintPositionStorage.get();
         if (id == 0) return (0, 0);
         IFXMintWBTCPositionPool pool = IFXMintWBTCPositionPool(FXMINT_WBTC_POOL);
-        // A burned or no-longer-owned NFT conveys no current position to the vault.
-        // Unexpected getPosition failures propagate rather than silently hide real debt.
-        try pool.ownerOf(id) returns (address observedOwner) {
-            if (observedOwner != VAULT) return (0, 0);
-        } catch {
-            return (0, 0);
-        }
+        if (pool.ownerOf(id) != VAULT) revert UnexpectedPositionOwner(id);
         return pool.getPosition(id);
     }
 }

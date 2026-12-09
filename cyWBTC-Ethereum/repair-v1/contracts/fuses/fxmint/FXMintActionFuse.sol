@@ -6,6 +6,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IFuseCommon} from "../IFuseCommon.sol";
 import {FXMintPositionStorage} from "./FXMintBalanceFuse.sol";
 import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
+import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
 
 interface IFXMintCollateralManager {
     function operate(address pool, uint256 positionId, int256 collateralDelta, int256 debtDelta, bool useStable)
@@ -49,13 +50,14 @@ contract FXMintActionFuse is IFuseCommon {
     error ExcessiveRepayment(uint256 actual, uint256 maximum);
     error ResidualDebt(uint256 debt);
     error ResidualCollateral(uint256 rawCollateral);
+    error UnapprovedMarket();
 
-    event FXMintPositionOpened(address indexed fuse, uint256 indexed positionId, uint256 suppliedWBTC, uint256 borrowedFxUSD);
-    event FXMintCollateralAdded(address indexed fuse, uint256 indexed positionId, uint256 suppliedWBTC);
-    event FXMintCollateralRemoved(address indexed fuse, uint256 indexed positionId, uint256 receivedWBTC);
-    event FXMintPositionClosed(address indexed fuse, uint256 indexed positionId, uint256 returnedWBTC, uint256 spentFXUSD);
-    event FXMintBorrow(address indexed fuse, uint256 indexed positionId, uint256 receivedFxUSD);
-    event FXMintRepay(address indexed fuse, uint256 indexed positionId, uint256 spentFxUSD);
+    event FXMintPositionOpened(address fuse, uint256 positionId, uint256 suppliedWBTC, uint256 borrowedFxUSD);
+    event FXMintCollateralAdded(address fuse, uint256 positionId, uint256 suppliedWBTC);
+    event FXMintCollateralRemoved(address fuse, uint256 positionId, uint256 receivedWBTC);
+    event FXMintPositionClosed(address fuse, uint256 positionId, uint256 returnedWBTC, uint256 spentFXUSD);
+    event FXMintBorrow(address fuse, uint256 positionId, uint256 receivedFxUSD);
+    event FXMintRepay(address fuse, uint256 positionId, uint256 spentFxUSD);
 
     constructor(address pool_, address manager_, address wbtc_, address vault_) {
         if (pool_ == address(0) || manager_ == address(0) || wbtc_ == address(0) ||
@@ -84,6 +86,7 @@ contract FXMintActionFuse is IFuseCommon {
                 if (collateral != 0 || debt != 0) revert ActivePositionCannotBeReplaced(old);
             }
         }
+        _checkSubstrate();
         if (IERC20(WBTC).balanceOf(address(this)) < INITIAL_WBTC) revert InvalidAmount();
         IERC20(WBTC).forceApprove(MANAGER, INITIAL_WBTC);
         actualPositionId = IFXMintCollateralManager(MANAGER).operate(
@@ -218,7 +221,12 @@ contract FXMintActionFuse is IFuseCommon {
         return fuses[0];
     }
 
+    function _checkSubstrate() private view {
+        if (!PlasmaVaultConfigLib.isSubstrateAsAssetGranted(MARKET_ID, POOL)) revert UnapprovedMarket();
+    }
+
     function _onlyOwned(uint256 positionId) private view {
+        _checkSubstrate();
         if (positionId == 0 || IFXMintCollateralPool(POOL).ownerOf(positionId) != address(this)) {
             revert IncorrectPositionOwner(positionId);
         }
