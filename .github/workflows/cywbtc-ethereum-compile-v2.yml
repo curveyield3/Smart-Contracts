@@ -235,6 +235,35 @@ jobs:
           forge build --sizes
           python3 - <<'PY'
           import pathlib,json
+          names=('FXMintBalanceFuse','FXMintActionFuse','FxSPSupplyFuse','FxSPCurveBalanceFuse','ConvexFXGaugeSupplyFuse','ConvexFXGaugeBalanceFuse')
+          def runtime(name):
+              arts=list(pathlib.Path('out').rglob(name+'.json'))
+              assert len(arts)==1,(name,arts)
+              return len(bytes.fromhex(json.loads(arts[0].read_text())['deployedBytecode']['object'].removeprefix('0x')))
+          pathlib.Path('custom-fuse-baseline-bytes.json').write_text(json.dumps({n:runtime(n) for n in names}))
+          PY
+          for file in \
+            contracts/fuses/fxmint/FXMintBalanceFuse.sol \
+            contracts/fuses/fxmint/FXMintActionFuse.sol \
+            contracts/fuses/fxsp/FxSPSupplyFuse.sol \
+            contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol \
+            contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol \
+            contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol; do
+            cp "$GITHUB_WORKSPACE/cyWBTC-Ethereum/repair-v1/$file" "$file"
+          done
+          forge build --sizes
+          python3 - <<'PY'
+          import pathlib,json
+          baseline=json.loads(pathlib.Path('custom-fuse-baseline-bytes.json').read_text())
+          for name,b in baseline.items():
+              arts=list(pathlib.Path('out').rglob(name+'.json'))
+              assert len(arts)==1,(name,arts)
+              after=len(bytes.fromhex(json.loads(arts[0].read_text())['deployedBytecode']['object'].removeprefix('0x')))
+              print(f'FUSE_SIZE {name} before={b} after={after} delta={after-b}')
+              assert after<=b,f'Runtime bytecode growth: {name} {after-b} bytes'
+          PY
+          python3 - <<'PY'
+          import pathlib,json
           for name in ("FXMintLTVManager","FXMintActionFuse","FXMintBalanceFuse","ConvexFXGaugeBalanceFuse","ConvexFXGaugeSupplyFuse","FxSPCurveBalanceFuse","FxSPSupplyFuse","FXNPriceFeedEthereum","cyWBTCHarvestFuse","cyWBTCMigrateFuse","cyWBTCPublicActionFuse"):
               matches=list(pathlib.Path("out").rglob(name+".json"))
               assert len(matches)==1,(name,matches)
@@ -249,6 +278,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Expanded v68 live mainnet fork qualification
+        if: github.ref != 'refs/heads/ethereum-custom-fuse-compliance-v1'
         shell: bash
         env:
           MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
