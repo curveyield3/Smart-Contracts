@@ -1,0 +1,773 @@
+{
+  "chain": "ethereum",
+  "block": "0x195e31d",
+  "vault": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+  "withdraw": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+  "authority": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+  "oracle": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+  "rewards": "0xc82bbf6650ae3f7f05b5263763463fee01c01bf8",
+  "asset": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+  "tokens": [
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x085780639cc2cacd35e474e71f4d000e2405d8f6",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0x365accfca291e7d3914637abf1f7635db165bb09",
+    "0x65c9a641afceb9c0e6034e558a319488fa0fa3be"
+  ],
+  "governance": "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+  "governanceNote": "Candidate governance address from prior deployment records; membership individually checked, not complete role enumeration.",
+  "results": [
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getLastReleaseFundsTimestamp()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getRequestFee()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000c6f3b40b6c000",
+        "decoded": [
+          "3500000000000000"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getSharesToRelease()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getWithdrawFee()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000ffcb9e57d4000",
+        "decoded": [
+          "4500000000000000"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getWithdrawWindow()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000015180",
+        "decoded": [
+          "86400"
+        ],
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "getPlasmaVaultAddress()",
+      "args": [],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "decoded": [
+          "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+        ],
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "REDEMPTION_DELAY_IN_SECONDS()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        2,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          false,
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        100,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "ethereum-public-6"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        200,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        300,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        900,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1000,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          false,
+          "0"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1200,
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "to": "0xc82bbf6650ae3f7f05b5263763463fee01c01bf8",
+      "signature": "getRewardsFuses()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          []
+        ],
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "to": "0xc82bbf6650ae3f7f05b5263763463fee01c01bf8",
+      "signature": "balanceOf()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "to": "0xc82bbf6650ae3f7f05b5263763463fee01c01bf8",
+      "signature": "getVestingData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000093a80000000000000000000000000000000000000000000000000000000006afa69b700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getConfiguredAssets()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6000000000000000000000000365accfca291e7d3914637abf1f7635db165bb09",
+        "decoded": [
+          [
+            "0x085780639cc2cacd35e474e71f4d000e2405d8f6",
+            "0x365accfca291e7d3914637abf1f7635db165bb09"
+          ]
+        ],
+        "provider": "ethereum-public-7"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getConfiguredPriceValidationAssets()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          []
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getPriceOracleMiddleware()",
+      "args": [],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000c9f32d65a278b012371858fd3cde315b12d664c6",
+        "decoded": [
+          "0xc9f32d65a278b012371858fd3cde315b12d664c6"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000a2decc436b459fce4000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "48070829133450000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0x0000000000000000000000000000000000000000"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000039e",
+        "decoded": [
+          "926"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045742544300000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "WBTC"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x085780639cc2cacd35e474e71f4d000e2405d8f6"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "1000000000000000000",
+          "18"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x085780639cc2cacd35e474e71f4d000e2405d8f6"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000002b2f2809ce74563cb4b2eca1adafb188e4ed8d7",
+        "decoded": [
+          "0x02b2f2809ce74563cb4b2eca1adafb188e4ed8d7"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x085780639cc2cacd35e474e71f4d000e2405d8f6",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000172aa98300",
+        "decoded": [
+          "99500000000"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "to": "0x085780639cc2cacd35e474e71f4d000e2405d8f6",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000056678555344000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "fxUSD"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000de07bfc1b8620000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "999935440000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0x0000000000000000000000000000000000000000"
+        ],
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553444300000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "USDC"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x365accfca291e7d3914637abf1f7635db165bb09"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000009a2edb2b596d3c000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "11110058310000000000",
+          "18"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x365accfca291e7d3914637abf1f7635db165bb09"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000fce9a44b09fc4d8865f5c35fb512b4e12725cd7e",
+        "decoded": [
+          "0xfce9a44b09fc4d8865f5c35fb512b4e12725cd7e"
+        ],
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "to": "0x365accfca291e7d3914637abf1f7635db165bb09",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x365accfca291e7d3914637abf1f7635db165bb09",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000346584e0000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "FXN"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x65c9a641afceb9c0e6034e558a319488fa0fa3be"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "ethereum",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "ethereum-public-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": "0x24a01144",
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x65c9a641afceb9c0e6034e558a319488fa0fa3be"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0x0000000000000000000000000000000000000000"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000046678535000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "fxSP"
+        ],
+        "provider": "private-drpc-1"
+      }
+    }
+  ]
+}

@@ -1,0 +1,734 @@
+{
+  "chain": "katana",
+  "block": "0x2fd80bd",
+  "vault": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+  "withdraw": "0x10ef8913b382406303345e0471c93174afae1d3c",
+  "authority": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+  "oracle": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+  "rewards": "0x38ef001b228eb678de4e48b73fea2ca30869f548",
+  "asset": "0x0913da6da4b42f538b445599b46bb4622342cf52",
+  "tokens": [
+    "0x0913da6da4b42f538b445599b46bb4622342cf52",
+    "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+    "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36",
+    "0xca52d08737e6af8763a2bf6034b3b03868f24dda"
+  ],
+  "governance": "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35",
+  "governanceNote": "Candidate governance address from prior deployment records; membership individually checked, not complete role enumeration.",
+  "results": [
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getLastReleaseFundsTimestamp()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getRequestFee()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000011c37937e08000",
+        "decoded": [
+          "5000000000000000"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getSharesToRelease()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getWithdrawFee()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000002386f26fc10000",
+        "decoded": [
+          "10000000000000000"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getWithdrawWindow()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000093a80",
+        "decoded": [
+          "604800"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "getPlasmaVaultAddress()",
+      "args": [],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000bfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+        "decoded": [
+          "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "REDEMPTION_DELAY_IN_SECONDS()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        2,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          false,
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        100,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        200,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        300,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        900,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1000,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xc7a910512e398f1d4d0019a9d030c9d5be11a287",
+      "signature": "hasRole(uint64,address)",
+      "args": [
+        1200,
+        "0x11b78837cadc8e894f1c6e13fa9f3a085a75fa35"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          true,
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x38ef001b228eb678de4e48b73fea2ca30869f548",
+      "signature": "getRewardsFuses()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          []
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x38ef001b228eb678de4e48b73fea2ca30869f548",
+      "signature": "balanceOf()",
+      "args": [],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x38ef001b228eb678de4e48b73fea2ca30869f548",
+      "signature": "getVestingData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000093a80000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getConfiguredAssets()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000913da6da4b42f538b445599b46bb4622342cf52000000000000000000000000b1896036c9c95844bfc2c87620306ea1c55f7500000000000000000000000000a962bf3430845e1ce135c78c99710f70d4f616bf00000000000000000000000052194120f5ca81f5f8a5af2af5c87872ef38a85a000000000000000000000000e8bf42675948d4079a2944af2c09823223c35c510000000000000000000000000de355cce7b9a95d7904827377c5bf292435a315000000000000000000000000f6870cda4a368a837160145665c54b68fc83b797000000000000000000000000203a662b0bd271a6ed5a60edfbd04bfce608fd36000000000000000000000000df9cbcb8b57a031e91cae673a6a5786d85ce2ec5000000000000000000000000ca52d08737e6af8763a2bf6034b3b03868f24dda",
+        "decoded": [
+          [
+            "0x0913da6da4b42f538b445599b46bb4622342cf52",
+            "0xb1896036c9c95844bfc2c87620306ea1c55f7500",
+            "0xa962bf3430845e1ce135c78c99710f70d4f616bf",
+            "0x52194120f5ca81f5f8a5af2af5c87872ef38a85a",
+            "0xe8bf42675948d4079a2944af2c09823223c35c51",
+            "0x0de355cce7b9a95d7904827377c5bf292435a315",
+            "0xf6870cda4a368a837160145665c54b68fc83b797",
+            "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36",
+            "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+            "0xca52d08737e6af8763a2bf6034b3b03868f24dda"
+          ]
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getConfiguredPriceValidationAssets()",
+      "args": [],
+      "outputs": [
+        "address[]"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          []
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getPriceOracleMiddleware()",
+      "args": [],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000700bad7fa21147fc341ef0706cce53253ed15494",
+        "decoded": [
+          "0x700bad7fa21147fc341ef0706cce53253ed15494"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x0913da6da4b42f538b445599b46bb4622342cf52"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000a2a96424ab9bca910000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "48009255378408000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x0913da6da4b42f538b445599b46bb4622342cf52"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000030fb2371f4947c02167b5ace0ff8c50d2b5a0863",
+        "decoded": [
+          "0x30fb2371f4947c02167b5ace0ff8c50d2b5a0863"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x0913da6da4b42f538b445599b46bb4622342cf52",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000092",
+        "decoded": [
+          "146"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x0913da6da4b42f538b445599b46bb4622342cf52",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000067662574254430000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "vbWBTC"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000e3834d3ea4630000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "1024627000000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000005b8607ca98f8428e8f17ad095c3b7d7fe05e63a2",
+        "decoded": [
+          "0x5b8607ca98f8428e8f17ad095c3b7d7fe05e63a2"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000bdc06",
+        "decoded": [
+          "777222"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000086379766255534443000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "cyvbUSDC"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "1000000000000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000064518f821cd07a9471711eba5d8fef9c75063b01",
+        "decoded": [
+          "0x64518f821cd07a9471711eba5d8fef9c75063b01"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x203a662b0bd271a6ed5a60edfbd04bfce608fd36",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000067662555344430000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "vbUSDC"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getAssetPrice(address)",
+      "args": [
+        "0xca52d08737e6af8763a2bf6034b3b03868f24dda"
+      ],
+      "outputs": [
+        "uint256",
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000de0b6b3a76400000000000000000000000000000000000000000000000000000000000000000012",
+        "decoded": [
+          "1000000000000000000",
+          "18"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+      "signature": "getSourceOfAssetPrice(address)",
+      "args": [
+        "0xca52d08737e6af8763a2bf6034b3b03868f24dda"
+      ],
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000064518f821cd07a9471711eba5d8fef9c75063b01",
+        "decoded": [
+          "0x64518f821cd07a9471711eba5d8fef9c75063b01"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xca52d08737e6af8763a2bf6034b3b03868f24dda",
+      "signature": "balanceOf(address)",
+      "args": [
+        "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0xca52d08737e6af8763a2bf6034b3b03868f24dda",
+      "signature": "symbol()",
+      "args": [],
+      "outputs": [
+        "string"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000046455534400000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "dUSD"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        41
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001a5d3c0281c3ee0478e94f944766e717f3f801c6effc250bc1bc7b258ad5bed38",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        41
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        41
+      ],
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    }
+  ]
+}
