@@ -1,0 +1,138 @@
+{
+  "chainId": 1,
+  "block": 26600221,
+  "observedAt": "2026-12-10T14:20:56.063Z",
+  "results": [
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "collateralToken()",
+        "outputs": [
+          "address"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599",
+        "decoded": [
+          "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "fxUSD()",
+        "outputs": [
+          "address"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6",
+        "decoded": [
+          "0x085780639cc2cacd35e474e71f4d000e2405d8f6"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "poolManager()",
+        "outputs": [
+          "address"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000250893ca4ba5d05626c785e8da758026928fcd24",
+        "decoded": [
+          "0x250893ca4ba5d05626c785e8da758026928fcd24"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "priceOracle()",
+        "outputs": [
+          "address"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000b3c90e64eb6f456a5f5c17aa99b6aeca6f4a6390",
+        "decoded": [
+          "0xb3c90e64eb6f456a5f5c17aa99b6aeca6f4a6390"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "configuration()",
+        "outputs": [
+          "address"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000016b334f2644cc00b85db1a1eff0c2c395e00c28d",
+        "decoded": [
+          "0x16b334f2644cc00b85db1a1eff0c2c395e00c28d"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "call": {
+        "to": "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "signature": "getDebtRatioRange()",
+        "outputs": [
+          "uint256",
+          "uint256"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000005af3107a40000000000000000000000000000000000000000000000000000bdd91f852f58000",
+        "decoded": [
+          "100000000000000",
+          "855000000000000000"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "call": {
+        "to": "0x250893ca4ba5d05626c785e8da758026928fcd24",
+        "signature": "getTokenScalingFactor(address)",
+        "args": [
+          "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+        ],
+        "outputs": [
+          "uint256"
+        ],
+        "blockTag": "0x195e31d"
+      },
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000204fce5e3e25026110000000",
+        "decoded": [
+          "10000000000000000000000000000"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    }
+  ]
+}
