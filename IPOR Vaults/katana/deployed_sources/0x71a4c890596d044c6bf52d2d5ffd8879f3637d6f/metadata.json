@@ -1,0 +1,68 @@
+{
+  "chain": "katana",
+  "address": "0x71a4c890596d044c6bf52d2d5ffd8879f3637d6f",
+  "isContract": true,
+  "bytecodeBytes": 167,
+  "codeHash": "0x489b6563aa9e2a145dd1b58f5258338e2c80f13e8e3379394f86bcf7a8e3b7b1",
+  "verified": true,
+  "contractName": "ZeroBalanceFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 3444,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-drpc-1",
+  "observedAt": "2026-12-10T13:57:41.518Z",
+  "explorer": "https://katanascan.com/address/0x71a4c890596d044c6bf52d2d5ffd8879f3637d6f#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/ZeroBalanceFuse.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol"
+  ],
+  "primaryUnit": "contracts/fuses/ZeroBalanceFuse.sol"
+}

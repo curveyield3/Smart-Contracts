@@ -1,0 +1,117 @@
+{
+  "chain": "katana",
+  "address": "0x83790d83c23461cd22429276406c4f09db885a85",
+  "isContract": true,
+  "bytecodeBytes": 5815,
+  "codeHash": "0x195956f06d14414012492c2804fb951ccdd5ebeea654567a8c509b138a39eaaf",
+  "verified": true,
+  "contractName": "MorphoBalanceFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000d50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "morpho_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "int256",
+          "name": "value",
+          "type": "int256"
+        }
+      ],
+      "name": "SafeCastOverflowedIntToUint",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "SafeCastOverflowedUintToInt",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MORPHO",
+      "outputs": [
+        {
+          "internalType": "contract IMorpho",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 268846,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-drpc-1",
+  "observedAt": "2026-12-10T13:57:39.407Z",
+  "explorer": "https://katanascan.com/address/0x83790d83c23461cd22429276406c4f09db885a85#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/morpho/MorphoBalanceFuse.sol",
+    "node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/ERC20.sol",
+    "contracts/libraries/math/IporMath.sol",
+    "contracts/price_oracle/IPriceOracleMiddleware.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol",
+    "node_modules/@morpho-org/morpho-blue/src/interfaces/IMorpho.sol",
+    "node_modules/@morpho-org/morpho-blue/src/libraries/periphery/MorphoBalancesLib.sol",
+    "node_modules/@morpho-org/morpho-blue/src/libraries/periphery/MorphoStorageLib.sol",
+    "node_modules/@morpho-org/morpho-blue/src/libraries/SharesMathLib.sol"
+  ],
+  "primaryUnit": "contracts/fuses/morpho/MorphoBalanceFuse.sol"
+}

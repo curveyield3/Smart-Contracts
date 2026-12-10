@@ -1,0 +1,45 @@
+{
+  "chain": "katana",
+  "address": "0x40036425f36149b5c6e12d371620aae1bc693275",
+  "isContract": true,
+  "bytecodeBytes": 22383,
+  "codeHash": "0x6e03c04b2d12866bd7b3ea7fdaa2c1ce00ca0ddcd57874ad756814deb74477d8",
+  "verified": false,
+  "contractName": "",
+  "compilerVersion": "",
+  "optimizationUsed": "",
+  "runs": "",
+  "evmVersion": "Default",
+  "licenseType": "Unknown",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "",
+  "abi": null,
+  "abiAvailable": false,
+  "sourceCodeBytes": 0,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-drpc-1",
+  "embeddedMetadata": {
+    "status": "unavailable",
+    "cid": "QmcF2FBXDQTXVvPznitL86cD6b4yragz8Dst82vu5Vv2Te",
+    "reason": [
+      {
+        "gateway": "https://gateway.pinata.cloud/ipfs/",
+        "error": "The operation was aborted due to timeout"
+      },
+      {
+        "gateway": "https://w3s.link/ipfs/",
+        "error": "HTTP_429"
+      },
+      {
+        "gateway": "https://ipfs.io/ipfs/",
+        "error": "HTTP_429"
+      }
+    ]
+  },
+  "observedAt": "2026-12-10T13:57:36.959Z",
+  "explorer": "https://katanascan.com/address/0x40036425f36149b5c6e12d371620aae1bc693275#code",
+  "recoveredCompleteUnits": [],
+  "primaryUnit": null
+}
