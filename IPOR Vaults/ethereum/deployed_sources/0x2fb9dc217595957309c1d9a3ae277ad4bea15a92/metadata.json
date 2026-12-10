@@ -1,0 +1,210 @@
+{
+  "chain": "ethereum",
+  "address": "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92",
+  "isContract": true,
+  "bytecodeBytes": 2401,
+  "codeHash": "0x866ee417a7c20a7a74a7e4da85d81f5ce66872779b136ed19f120117719a9579",
+  "verified": true,
+  "contractName": "FXMintBalanceFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "00000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de000000000000000000000000ab709e26fa6b0a30c119d8c55b887ded249524730000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "vault_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "fxmintWbtcPool_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "wbtc_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "fxusd_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MustExecuteThroughPlasmaVault",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "collateralUsd",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "debtUsd",
+          "type": "uint256"
+        }
+      ],
+      "name": "NetPositionInsolvent",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ZeroAddress",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ZeroScalingFactor",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FXMINT_POOL_MANAGER",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "FXMINT_WBTC_POOL",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "FXUSD",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VAULT",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "WBTC",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "netUsdWad",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "positionId",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 218205,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:57:04.123Z",
+  "explorer": "https://etherscan.io/address/0x2fb9dc217595957309c1d9a3ae277ad4bea15a92#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/IFuseCommon.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/fuses/fxmint/FXMintBalanceFuse.sol",
+    "contracts/libraries/FuseStorageLib.sol",
+    "contracts/libraries/FusesLib.sol",
+    "contracts/libraries/PlasmaVaultLib.sol",
+    "contracts/libraries/PlasmaVaultStorageLib.sol"
+  ],
+  "primaryUnit": "contracts/fuses/fxmint/FXMintBalanceFuse.sol"
+}
