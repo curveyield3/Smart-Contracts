@@ -1,0 +1,3 @@
+# sdFXN project file policy
+
+Keep all sdFXN OnlyBoost / cyFXN Boost development contracts and documentation in this dedicated directory. Store contract sources in `contracts/`, current specifications and checklists in `docs/`, and superseded documentation in `docs/archive/`. Save versioned local deliverables as well as committing their exact source/document contents here. Preserve existing working code; make only authorized surgical changes. Existing root repository rules also apply. The original OnlyBoost v4 base is pinned in the lease specification; the merchant and accountant are currently unqualified abstract development increments, not production-ready deployments.

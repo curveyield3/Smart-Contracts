@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity 0.8.28;
+
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IFxnGauge} from "src/interfaces/IFxn.sol";
+
+/// @dev Proposed escrow read; identical paidFXN signature to merchant v1.
+interface IFXNBoostPaymentReader {
+    function paidFXN(uint256 id) external view returns (uint256);
+}
+
+/// @notice Accounting increment for FXN boost leases. No token custody or gauge write authority.
+/// @dev Abstract until collateral valuation and excess-duration policy are finalized. The immutable
+/// verifier must authenticate epoch-opening data before calling recordRates; this is NOT a proof verifier.
+abstract contract FXNBoostAccountant {
+    uint256 private constant WAD = 1e18;
+    uint256 private constant WEEK = 1 weeks;
+    uint256 private constant HISTORY = 16;
+    address public immutable MERCHANT;
+    address public immutable VERIFIER;
+    address public immutable LOCKER;
+    IFXNBoostPaymentReader public immutable ESCROW;
+
+    // A tagged rate occupies 128 bits: epoch+1 in the upper 32, WAD-scaled rate in the lower 96.
+    // Solidity packs two entries per slot. Zero rate is valid; zero tag denotes an empty entry.
+    struct History {
+        uint128[16] rates;
+        uint32 latestPlusOne;
+    }
+    mapping(address => History) private histories;
+    // Pool metadata is shared by every lease in the same gauge, not duplicated per customer.
+    struct Pool {
+        address lpPool;
+        uint8 kind; // 1 = stablecoin LP, 2 = FXN-containing LP
+        uint8 fxnIndex;
+    }
+    mapping(address => Pool) public pools;
+    // Counts leases whose next unaccounted time lies in this epoch. Zero counts are deleted.
+    mapping(address => mapping(uint256 => uint256)) private pending;
+
+    struct Terms {
+        address gauge;
+        uint64 start;
+        address beneficiary;
+        uint64 end;
+        address customer;
+        uint64 fee;
+        uint256 allocation;
+        uint256 chargeable;
+    }
+    struct Lease {
+        Terms terms;
+        uint64 through;
+        uint64 observedAt;
+        uint256 deposited;
+        uint256 rent;
+        uint256 excess;
+        uint256 index;
+    }
+    struct Settlement {
+        address customer;
+        uint8 reason; // 0 ordinary expiry, 1 overdue, 2 excess-use forfeiture
+        uint256 due;
+        uint256 credit;
+        uint256 excess;
+    }
+    mapping(uint256 => Lease) private leases;
+    mapping(uint256 => Settlement) private settlements;
+    mapping(address => mapping(address => uint256)) public leaseOf;
+    mapping(address => uint256[]) private active;
+    mapping(address => uint256) public reserved;
+    uint256 public lastId;
+
+    error Unauthorized();
+    error InvalidTerms();
+    error MissingRate(address gauge, uint256 epoch);
+    error RateSequence();
+    error RateInUse(address gauge, uint256 epoch);
+    error IncompleteAccounting();
+
+    event PoolConfigured(address indexed gauge, address lpPool, uint8 kind, uint8 fxnIndex);
+    event RateRecorded(address indexed gauge, uint256 indexed epoch, uint96 rate);
+    event Opened(uint256 indexed id, address indexed gauge, address indexed beneficiary, uint256 allocation);
+    event Reconciled(uint256 indexed id, uint64 through, uint256 rent, uint256 excess);
+    event Observed(uint256 indexed id, uint256 deposited, uint8 liquidationReason);
+    event Closed(uint256 indexed id, uint256 due, uint256 credit, uint256 excess, uint8 reason);
+    event Collected(uint256 indexed id);
+
+    constructor(address merchant, address verifier, address locker, IFXNBoostPaymentReader escrow) {
+        if (merchant == address(0) || verifier == address(0) || locker == address(0)
+            || address(escrow) == address(0)) revert InvalidTerms();
+        MERCHANT = merchant;
+        VERIFIER = verifier;
+        LOCKER = locker;
+        ESCROW = escrow;
+    }
+    modifier onlyMerchant() {
+        if (msg.sender != MERCHANT) revert Unauthorized();
+        _;
+    }
+
+    /// @notice Merchant registers the valuation metadata of an eligible native pool.
+    /// @dev Actual pool and FXN coin-index compatibility must be verified in merchant integration.
+    function configurePool(address gauge, Pool calldata pool) external onlyMerchant {
+        if (gauge == address(0) || pool.lpPool == address(0) || pool.kind == 0 || pool.kind > 2)
+            revert InvalidTerms();
+        pools[gauge] = pool;
+        emit PoolConfigured(gauge, pool.lpPool, pool.kind, pool.fxnIndex);
+    }
+
+    /// @notice The proof verifier forwards only authenticated rates, in chronological order per pool.
+    /// @dev Missing weeks must be backfilled in sequence while leases are open. An inactive pool may skip gaps.
+    ///      No direct keeper or owner write; verification logic is intentionally outside this contract.
+    function recordRates(uint32 epoch, address[] calldata gauges, uint96[] calldata rates) external {
+        if (msg.sender != VERIFIER) revert Unauthorized();
+        if (epoch > block.timestamp / WEEK || gauges.length != rates.length || gauges.length == 0)
+            revert InvalidTerms();
+        uint32 tag = epoch + 1;
+        uint256 slot = uint256(epoch) % HISTORY;
+        for (uint256 i; i < gauges.length; ++i) {
+            address gauge = gauges[i];
+            History storage h = histories[gauge];
+            uint32 latest = h.latestPlusOne;
+            if (gauge == address(0) || (latest != 0 && (tag <= latest
+                || (tag != uint256(latest) + 1 && active[gauge].length != 0)))) revert RateSequence();
+            uint256 old = uint256(h.rates[slot]) >> 96;
+            if (old != 0 && pending[gauge][old - 1] != 0) revert RateInUse(gauge, old - 1);
+            h.rates[slot] = (uint128(tag) << 96) | uint128(rates[i]);
+            h.latestPlusOne = tag;
+            emit RateRecorded(gauge, epoch, rates[i]);
+        }
+    }
+
+    function rewardRate(address gauge, uint256 epoch) public view returns (uint96 rate) {
+        History storage h = histories[gauge];
+        uint256 latest = h.latestPlusOne;
+        if (epoch >= latest || latest - epoch > HISTORY) revert MissingRate(gauge, epoch);
+        uint128 entry = h.rates[epoch % HISTORY];
+        if (uint256(entry) >> 96 != epoch + 1) revert MissingRate(gauge, epoch);
+        return uint96(entry);
+    }
+
+    function rewardRates(address gauge, uint256 firstEpoch, uint256 count)
+        external view returns (uint96[] memory rates) {
+        if (count > HISTORY) revert InvalidTerms();
+        rates = new uint96[](count);
+        for (uint256 i; i < count; ++i) rates[i] = rewardRate(gauge, firstEpoch + i);
+    }
+
+    /// @notice Merchant reserves the entire purchased allocation before funding and granting sharing.
+    /// @dev All purchase eligibility, pricing and collateral checks remain in merchant. Atomic call sequence.
+    function open(Terms calldata t) external onlyMerchant returns (uint256 id) {
+        if (t.start != block.timestamp || pools[t.gauge].kind == 0 || t.customer == address(0)
+            || t.beneficiary == address(0) || t.beneficiary == LOCKER || t.allocation == 0
+            || t.chargeable > t.allocation || t.fee > 0.8e18
+            || t.end % WEEK != 0 || t.end / WEEK < t.start / WEEK + 2
+            || t.end / WEEK > t.start / WEEK + 8 || leaseOf[t.gauge][t.beneficiary] != 0)
+            revert InvalidTerms();
+        rewardRate(t.gauge, t.start / WEEK); // established rate, not an estimate
+        id = ++lastId;
+        Lease storage l = leases[id];
+        l.terms = t;
+        l.through = t.start;
+        l.observedAt = t.start;
+        l.deposited = IFxnGauge(t.gauge).balanceOf(t.beneficiary);
+        l.index = active[t.gauge].length;
+        active[t.gauge].push(id);
+        leaseOf[t.gauge][t.beneficiary] = id;
+        reserved[t.gauge] += t.allocation;
+        ++pending[t.gauge][t.start / WEEK];
+        emit Opened(id, t.gauge, t.beneficiary, t.allocation);
+    }
+
+    function openLease(uint256 id) external view returns (Lease memory lease, uint256 paid) {
+        lease = leases[id];
+        if (lease.terms.customer == address(0)) revert InvalidTerms();
+        paid = ESCROW.paidFXN(id);
+    }
+    function closedLease(uint256 id) external view returns (Settlement memory) {
+        Settlement memory s = settlements[id];
+        if (s.customer == address(0)) revert InvalidTerms();
+        return s;
+    }
+    function activeLeases(address gauge, uint256 offset, uint256 count) external view returns (uint256[] memory ids) {
+        uint256[] storage a = active[gauge];
+        if (offset > a.length) revert InvalidTerms();
+        count = Math.min(count, a.length - offset);
+        ids = new uint256[](count);
+        for (uint256 i; i < count; ++i) ids[i] = a[offset + i];
+    }
+
+    /// @notice Exact additional reservation not already counted by the native shared balance.
+    /// @dev Live read, not the last keeper observation. Linear in open leases in this pool.
+    function reservedUnused(address gauge) external view returns (uint256 unused) {
+        IFxnGauge g = IFxnGauge(gauge);
+        uint256[] storage ids = active[gauge];
+        for (uint256 i; i < ids.length; ++i) {
+            Terms storage t = leases[ids[i]].terms;
+            uint256 used = g.getStakerVoteOwner(t.beneficiary) == LOCKER ? g.balanceOf(t.beneficiary) : 0;
+            if (t.allocation > used) unused += t.allocation - used;
+        }
+    }
+
+    /// @notice Permissionless bounded reconciliation; no token or boost operations.
+    /// @dev Stops at the end of the latest proven epoch, preserving progress during missing-rate periods.
+    function reconcile(uint256[] calldata ids) external {
+        for (uint256 i; i < ids.length; ++i) {
+            Lease storage l = leases[ids[i]];
+            if (l.terms.customer == address(0)) revert InvalidTerms();
+            _accrue(ids[i], l);
+        }
+    }
+
+    /// @notice Merchant invokes a compliance observation and receives the cancellation decision.
+    /// @dev Merchant must execute native revocation/checkpoint and escrow disposition, not accountant.
+    function check(uint256 id) external onlyMerchant returns (uint256 excessLP, uint8 reason) {
+        Lease storage l = leases[id];
+        if (l.terms.customer == address(0)) revert InvalidTerms();
+        _accrue(id, l);
+        if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+        l.deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
+        l.observedAt = uint64(block.timestamp);
+        excessLP = l.deposited > l.terms.allocation ? l.deposited - l.terms.allocation : 0;
+        reason = _reason(id, l, ESCROW.paidFXN(id));
+        emit Observed(id, l.deposited, reason);
+    }
+
+    /// @notice Close an expired lease after merchant has completed native cancellation and checkpoint.
+    /// @dev The eventual escrow independently enforces those conditions. No assets are moved here.
+    ///      Persist final liabilities and remove all open-lease state; collect at any later date.
+    function closeExpired(uint256 id) external onlyMerchant {
+        Lease storage l = leases[id];
+        if (l.terms.customer == address(0) || block.timestamp < l.terms.end) revert InvalidTerms();
+        _accrue(id, l);
+        if (l.through != l.terms.end) revert IncompleteAccounting();
+        uint256 paid = ESCROW.paidFXN(id);
+        _close(id, l, paid, _reason(id, l, paid));
+    }
+
+    /// @notice Called atomically by merchant only AFTER escrow has fully settled the recorded claim.
+    function collected(uint256 id) external onlyMerchant {
+        if (settlements[id].customer == address(0)) revert InvalidTerms();
+        delete settlements[id];
+        emit Collected(id);
+    }
+
+    function _accrue(uint256 id, Lease storage l) private {
+        Terms storage t = l.terms;
+        uint256 from = l.through;
+        uint256 end = Math.min(Math.min(block.timestamp, t.end), uint256(histories[t.gauge].latestPlusOne) * WEEK);
+        if (from >= end) return;
+        uint256 cursor = from;
+        uint256 rent;
+        uint256 excess;
+        for (; cursor < end;) {
+            uint256 epoch = cursor / WEEK;
+            uint256 origin = Math.max(t.start, epoch * WEEK);
+            uint256 stop = Math.min((epoch + 1) * WEEK, end);
+            uint256 rate = rewardRate(t.gauge, epoch);
+            // Difference of cumulative epoch rent, so repeated calls cannot change rounding.
+            rent += _rent(t.chargeable, rate, stop - origin, t.fee)
+                - _rent(t.chargeable, rate, cursor - origin, t.fee);
+            excess += _excessCharge(id, l, cursor, stop, rate);
+            cursor = stop;
+        }
+        l.rent += rent;
+        l.excess += excess;
+        l.through = uint64(cursor);
+        uint256 oldEpoch = from / WEEK;
+        if (cursor == t.end || cursor / WEEK != oldEpoch) {
+            uint256 left = --pending[t.gauge][oldEpoch];
+            if (left == 0) delete pending[t.gauge][oldEpoch];
+            if (cursor != t.end) ++pending[t.gauge][cursor / WEEK];
+        }
+        emit Reconciled(id, l.through, l.rent, l.excess);
+    }
+
+    function _rent(uint256 allocation, uint256 rate, uint256 seconds_, uint256 fee)
+        internal pure returns (uint256) {
+        return Math.mulDiv(Math.mulDiv(allocation, rate * seconds_, WAD), fee * 3, 5 * WAD);
+    }
+
+    function _reason(uint256 id, Lease storage l, uint256 paid) private view returns (uint8) {
+        uint256 due = l.rent > paid ? l.rent - paid : 0;
+        if (due == 0 && l.excess == 0) return 0;
+        uint256 value = _collateralValueFXN(id, l.terms.gauge);
+        if (l.excess > Math.mulDiv(value, 90, 100)) return 2;
+        if (due > Math.mulDiv(value, 85, 100)) return 1;
+        return 0;
+    }
+
+    function _close(uint256 id, Lease storage l, uint256 paid, uint8 reason) private {
+        Terms storage t = l.terms;
+        uint256 due = l.rent > paid ? l.rent - paid : 0;
+        uint256 credit = paid > l.rent ? paid - l.rent : 0;
+        settlements[id] = Settlement(t.customer, reason, due, credit, l.excess);
+        uint256[] storage ids = active[t.gauge];
+        uint256 last = ids[ids.length - 1];
+        if (last != id) {
+            ids[l.index] = last;
+            leases[last].index = l.index;
+        }
+        ids.pop();
+        reserved[t.gauge] -= t.allocation;
+        delete leaseOf[t.gauge][t.beneficiary];
+        emit Closed(id, due, credit, l.excess, reason);
+        delete leases[id];
+    }
+
+    function _collateralValueFXN(uint256 id, address gauge) private view returns (uint256) {
+        Pool storage pool = pools[gauge];
+        (uint256 principalLP, uint256 lpQuote, uint256 fxnUsd) = _valuationInputs(id, pool);
+        // Stable LP: virtual price in USD WAD divided by FXN/USD WAD.
+        // FXN pool: single-coin FXN quote for 1e18 LP, in FXN wei.
+        return Math.mulDiv(principalLP, lpQuote, pool.kind == 1 ? fxnUsd : WAD);
+    }
+
+    // 18-decimal native LP principal; stable lpQuote and fxnUsd in USD WAD, FXN lpQuote in FXN wei.
+    // No guessed OmniSwapper selector, price units or collateral custody ABI. Bind verified sources.
+    function _valuationInputs(uint256 id, Pool storage pool) internal view virtual
+        returns (uint256 principalLP, uint256 lpQuote, uint256 fxnUsd);
+    // Duration policy remains unresolved. Must produce nonduplicated interval charges in FXN, including rounding;
+    // a current balance alone does not prove past exposure. No invented continuous-balance assumption.
+    function _excessCharge(uint256 id, Lease storage lease, uint256 from, uint256 until, uint256 rate)
+        internal view virtual returns (uint256);
+}
