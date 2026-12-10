@@ -1,7 +1,7 @@
-name: cyvlSDT simplification v5 compile only
+name: cyvlSDT simplification v6 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v5]
+    branches: [cyvlsdt-simplification-v6]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v5
+  group: cyvlsdt-simplification-v6
   cancel-in-progress: false
 jobs:
   compile:
@@ -46,10 +46,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol" contracts/CurveYieldVaultV9cyvlSDT.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol" contracts/CurveYieldPoLHarvestModule.sol
           sha256sum -c <<'EOF'
-          b15a3386253076bc458f8a8b92340f89c5038ecda4ea86830e8fec046338e747  contracts/CurveYieldPoLSafeModule.sol
+          7651f57a90400422319a9d627daa4a71f8bf1db76c528f587f0d58db282ab7a4  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
-          523d71954e1b6dc127a428658a292dc9b08fb7247bc88970e939602a16e7d992  contracts/CurveYieldPoLHarvestModule.sol
+          bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
           EOF
       - name: Install pinned compiler and dependencies
@@ -100,6 +100,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v5-compiler
+          name: cyvlsdt-simplification-v6-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ICurveYieldOmniRouter} from "./interfaces/ICurveYieldOmniRouter.sol";
+import {ICurveYieldvlSDTLocker} from "./interfaces/ICurveYield.sol";
+
 /// @dev Safe v1.4.1 ModuleManager ABI. Operation 0 is CALL.
 interface IPoLSafeModuleAccount {
     function execTransactionFromModuleReturnData(address to, uint256 value, bytes calldata data, uint8 operation)
@@ -15,11 +19,17 @@ contract CurveYieldPoLSafeModule {
     struct Permission { bool enabled; uint256 maxValue; WordLock[] locks; }
     struct Pending { bytes32 digest; uint256 readyAt; }
     struct Call { address target; uint256 value; bytes data; }
+    struct Claim { address target; bytes data; bool returnsBool; }
 
     address public immutable governance;
     address public immutable safe;
     address public immutable staking;
+    IERC20 public immutable SDT;
+    IERC20 public immutable CYVLSDT;
+    ICurveYieldvlSDTLocker public immutable locker;
+    ICurveYieldOmniRouter public immutable router;
     uint256 public delay;
+    mapping(bytes32 => uint256) public recipeReadyAt;
     Pending public pendingDelay;
     mapping(address => mapping(bytes4 => Permission)) private permissions;
     mapping(address => mapping(bytes4 => Pending)) public pendingPermission;
@@ -40,19 +50,29 @@ contract CurveYieldPoLSafeModule {
     error NotReady();
     error DisallowedCall();
     error ExecutionFailed();
+    error InvalidRecipe();
+    error NoRewards();
+    error BalanceMismatch();
 
     event PermissionScheduled(address indexed target, bytes4 indexed selector, bytes32 digest, uint256 readyAt);
     event PermissionSet(address indexed target, bytes4 indexed selector, uint256 maxValue, WordLock[] locks);
     event PermissionRemoved(address indexed target, bytes4 indexed selector);
     event DelayScheduled(uint256 nextDelay, uint256 readyAt);
     event DelaySet(uint256 delay);
+    event RecipeApproved(bytes32 indexed recipe, uint256 readyAt);
+    event RecipeRemoved(bytes32 indexed recipe);
 
-    constructor(address governance_, address safe_, address staking_) {
+    constructor(address governance_, address safe_, address staking_, IERC20 sdt_, IERC20 cyvlSdt_,
+        ICurveYieldvlSDTLocker locker_, ICurveYieldOmniRouter router_) {
         if (governance_ == address(0) || safe_ == address(0) || staking_ == address(0)
             || governance_ == safe_ || staking_ == safe_ || staking_ == governance_) revert InvalidPermission();
         governance = governance_;
         safe = safe_;
         staking = staking_;
+        SDT = sdt_;
+        CYVLSDT = cyvlSdt_;
+        locker = locker_;
+        router = router_;
     }
 
     modifier onlyGovernance() {
@@ -138,25 +158,109 @@ contract CurveYieldPoLSafeModule {
     function execute(Call[] calldata calls) external onlyGovernance {
         for (uint256 i; i < calls.length; ++i) {
             Call calldata c = calls[i];
-            if (c.data.length < 4 || c.target.code.length == 0) revert DisallowedCall();
-            bytes4 selector = bytes4(c.data[:4]);
-            Permission storage p = permissions[c.target][selector];
-            if (!p.enabled || c.value > p.maxValue) revert DisallowedCall();
-            for (uint256 j; j < p.locks.length; ++j) {
-                WordLock storage rule = p.locks[j];
-                uint256 offset = 4 + uint256(rule.word) * 32;
-                if (c.data.length < offset + 32 || bytes32(c.data[offset:offset + 32]) != rule.value)
-                    revert DisallowedCall();
-            }
-            bool tokenCall = selector == TRANSFER || _isApproval(selector);
-            if (selector == TRANSFER && (c.data.length != 68
-                || bytes32(c.data[4:36]) != bytes32(uint256(uint160(staking))))) revert DisallowedCall();
-            if (_isApproval(selector) && c.data.length != 68) revert DisallowedCall();
-            (bool success, bytes memory result) = IPoLSafeModuleAccount(safe)
-                .execTransactionFromModuleReturnData(c.target, c.value, c.data, 0);
-            if (!success || (tokenCall && result.length != 0
-                && (result.length != 32 || !abi.decode(result, (bool))))) revert ExecutionFailed();
+            _execute(c.target, c.value, c.data, false);
         }
+    }
+
+    /// @notice Schedule an exact reward-claim batch and its conversion tokens for one distributor.
+    /// @dev Revocation is immediate. The distributor is part of the recipe hash; public callers
+    ///      cannot invoke a recipe directly or redirect minted tokens. Every claim must also
+    ///      satisfy the live treasury permission at execution time.
+    function setHarvestRecipe(address distributor, Claim[] calldata claims, address[] calldata rewards)
+        external onlyGovernance
+    {
+        if (distributor.code.length == 0 || claims.length == 0) revert InvalidRecipe();
+        for (uint256 i; i < claims.length; ++i) {
+            Claim calldata c = claims[i];
+            if (c.data.length < 4) revert InvalidRecipe();
+            bytes4 selector = bytes4(c.data[:4]);
+            if (selector == TRANSFER || _isApproval(selector)) revert InvalidRecipe();
+        }
+        for (uint256 i; i < rewards.length; ++i) {
+            if (rewards[i].code.length == 0 || rewards[i] == address(SDT)
+                || (i != 0 && rewards[i] <= rewards[i - 1])) revert InvalidRecipe();
+        }
+        bytes32 recipe = keccak256(abi.encode(distributor, claims, rewards));
+        uint256 readyAt = block.timestamp + delay;
+        recipeReadyAt[recipe] = readyAt;
+        emit RecipeApproved(recipe, readyAt);
+    }
+
+    function removeHarvestRecipe(bytes32 recipe) external onlyGovernance {
+        delete recipeReadyAt[recipe];
+        emit RecipeRemoved(recipe);
+    }
+
+    /// @notice Execute the approved harvest for its bound distributor. The calling distributor
+    ///         must complete the fee split and gauge funding in the same transaction.
+    function harvest(Claim[] calldata claims, address[] calldata rewards)
+        external returns (uint256 sdtAmount, uint256 minted)
+    {
+        uint256 readyAt = recipeReadyAt[keccak256(abi.encode(msg.sender, claims, rewards))];
+        if (readyAt == 0 || block.timestamp < readyAt) revert NotReady();
+        uint256 initialSDT = SDT.balanceOf(safe);
+        uint256[] memory initial = new uint256[](rewards.length);
+        for (uint256 i; i < rewards.length; ++i) initial[i] = IERC20(rewards[i]).balanceOf(safe);
+        for (uint256 i; i < claims.length; ++i) {
+            Claim calldata c = claims[i];
+            _execute(c.target, 0, c.data, c.returnsBool);
+        }
+        for (uint256 i; i < rewards.length; ++i) {
+            IERC20 token = IERC20(rewards[i]);
+            uint256 amount = token.balanceOf(safe) - initial[i];
+            if (amount == 0) continue;
+            uint256 previous = _setAllowance(token, address(router), amount);
+            _call(address(router), 0, abi.encodeCall(router.swapExactInput,
+                (address(token), address(SDT), amount, 0, safe, block.timestamp)), false);
+            _setAllowance(token, address(router), previous);
+            if (token.balanceOf(safe) != initial[i]) revert BalanceMismatch();
+        }
+        sdtAmount = SDT.balanceOf(safe) - initialSDT;
+        if (sdtAmount == 0) revert NoRewards();
+        uint256 previousSDT = _setAllowance(SDT, address(locker), sdtAmount);
+        // Mint directly to the recipe-bound distribution module; no general Safe transfer exception.
+        minted = abi.decode(_call(address(locker), 0,
+            abi.encodeCall(locker.deposit, (sdtAmount, msg.sender)), false), (uint256));
+        _setAllowance(SDT, address(locker), previousSDT);
+        if (minted == 0 || SDT.balanceOf(safe) < initialSDT) revert BalanceMismatch();
+    }
+
+    function _setAllowance(IERC20 token, address spender, uint256 amount) private returns (uint256 previous) {
+        previous = token.allowance(safe, spender);
+        if (previous == amount) return previous;
+        if (previous != 0) _call(address(token), 0, abi.encodeCall(token.approve, (spender, 0)), true);
+        if (amount != 0) _call(address(token), 0, abi.encodeCall(token.approve, (spender, amount)), true);
+    }
+
+    function _execute(address target, uint256 value, bytes calldata data, bool returnsBool) private {
+        bool tokenCall = _validate(target, value, data);
+        _call(target, value, data, tokenCall || returnsBool);
+    }
+
+    function _validate(address target, uint256 value, bytes calldata data) private view returns (bool tokenCall) {
+        if (data.length < 4 || target.code.length == 0) revert DisallowedCall();
+        bytes4 selector = bytes4(data[:4]);
+        Permission storage p = permissions[target][selector];
+        if (!p.enabled || value > p.maxValue) revert DisallowedCall();
+        for (uint256 j; j < p.locks.length; ++j) {
+            WordLock storage rule = p.locks[j];
+            uint256 offset = 4 + uint256(rule.word) * 32;
+            if (data.length < offset + 32 || bytes32(data[offset:offset + 32]) != rule.value)
+                revert DisallowedCall();
+        }
+        tokenCall = selector == TRANSFER || _isApproval(selector);
+        if (selector == TRANSFER && (data.length != 68
+            || bytes32(data[4:36]) != bytes32(uint256(uint160(staking))))) revert DisallowedCall();
+        if (_isApproval(selector) && data.length != 68) revert DisallowedCall();
+    }
+
+    function _call(address target, uint256 value, bytes memory data, bool returnsBool)
+        private returns (bytes memory result)
+    {
+        bool success;
+        (success, result) = IPoLSafeModuleAccount(safe).execTransactionFromModuleReturnData(target, value, data, 0);
+        if (!success || (returnsBool && result.length != 0
+            && (result.length != 32 || !abi.decode(result, (bool))))) revert ExecutionFailed();
     }
 
     function _isApproval(bytes4 selector) private pure returns (bool) {
