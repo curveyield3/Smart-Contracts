@@ -61,7 +61,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     // Owner-maintained prices: USDC base units per 1e18 vlBoost per week.
     // Conversion: SDT wei per 1 whole USDC; no external price oracle.
-    enum Route { FillOffer, PostListing, DelegateAladdin, Best, DaoFill }
+    enum Route { FillOffer, PostListing, DelegateAladdin, Best }
 
     struct RouteParams {
         uint256 offerId;
@@ -319,23 +319,19 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function _acceptOffer(uint256 offerId, uint256 fillAmount, uint256 minTotalPayment,
-        uint256 maxEffectiveDuration, uint256 pricePerWeek, bool daoSale) private returns (uint256 revenueAmount) {
-        if (!daoSale && (maxEffectiveDuration == 0 || maxEffectiveDuration > MAX_LEASE_SECONDS))
+        uint256 maxEffectiveDuration, uint256 pricePerWeek) private returns (uint256 revenueAmount) {
+        if (maxEffectiveDuration == 0 || maxEffectiveDuration > MAX_LEASE_SECONDS)
             maxEffectiveDuration = MAX_LEASE_SECONDS;
         revenueAmount = _execute(BoostAction.FillOffer,
-            abi.encode(offerId, fillAmount, minTotalPayment, maxEffectiveDuration, daoSale));
+            abi.encode(offerId, fillAmount, minTotalPayment, maxEffectiveDuration));
         emit MarketplaceOfferFilled(offerId, fillAmount, pricePerWeek);
     }
 
-    /// @notice DAO and admin reserved allocations use the same delegation path.
-    function delegateReservedBoost(BoostLane lane, uint256 amount, uint256 endtime, address recipient)
+    /// @notice The DAO may directly delegate its reserved allocation.
+    function delegateReservedBoost(uint256 amount, uint256 endtime, address recipient)
         external nonReentrant returns (uint256) {
-        if (lane == BoostLane.Dao) {
-            if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-        } else if (lane == BoostLane.Admin) {
-            if (msg.sender != LOCKER.admin()) revert UnauthorizedLane();
-        } else revert UnauthorizedLane();
-        return _execute(BoostAction.Delegate, abi.encode(lane, amount, endtime, recipient));
+        if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
+        return _execute(BoostAction.Delegate, abi.encode(BoostLane.Dao, amount, endtime, recipient));
     }
 
     function _delegateAladdinBoost(uint256 amount, uint256 endtime)
@@ -346,19 +342,10 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit AladdinDelegationSelected(expiry, amount);
     }
 
-    /// @notice Public profitable fills; keeper-controlled best route or Aladdin delegation;
-    ///         DAO fills retain their reserved capacity and treasury revenue destination.
+    /// @notice Public profitable fills; keeper-controlled best route or Aladdin delegation.
     ///         Explicit listing management uses manageListing; Best may select it as a fallback.
     function executeRoute(Route mode, RouteParams calldata p)
         external nonReentrant returns (Route route, uint256 referenceId, uint256 revenueAmount) {
-        if (mode == Route.DaoFill) {
-            if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-            IBoostMarketplace.BuyOffer memory offer = MARKETPLACE().getOffer(p.offerId);
-            revenueAmount = _acceptOffer(p.offerId, p.amount, p.minPayment,
-                p.maxEffectiveDuration, offer.pricePerWeek, true);
-            emit RouteSelected(mode, p.offerId, p.amount);
-            return (mode, p.offerId, revenueAmount);
-        }
         if (mode != Route.FillOffer) _checkOperator();
         if (mode == Route.FillOffer && p.offerId == 0) revert OfferBelowCurrentRate();
         if (mode == Route.FillOffer || (mode == Route.Best && p.offerId != 0)) {
@@ -368,7 +355,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             if (acceptable) {
                 _checkFillFloor(marketFee, aladdinMin);
                 revenueAmount = _acceptOffer(p.offerId, p.amount, p.minPayment,
-                    mode == Route.Best ? MAX_LEASE_SECONDS : p.maxEffectiveDuration, offer.pricePerWeek, false);
+                    mode == Route.Best ? MAX_LEASE_SECONDS : p.maxEffectiveDuration, offer.pricePerWeek);
                 emit RouteSelected(Route.FillOffer, p.offerId, p.amount);
                 return (Route.FillOffer, p.offerId, revenueAmount);
             }

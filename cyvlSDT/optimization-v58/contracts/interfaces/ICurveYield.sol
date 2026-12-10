@@ -61,7 +61,7 @@ interface ICurveYieldvlSDTStaking {
 }
 
 // Commercial calls use a closed set of typed operations, never arbitrary targets.
-enum BoostLane { None, Merchant, Dao, Admin }
+enum BoostLane { None, Merchant, Dao }
 enum BoostAction { Delegate, Listing, FillOffer, ConfigureMarketplace }
 struct BoostCall { BoostAction action; bytes data; }
 
@@ -71,7 +71,6 @@ interface ICurveYieldvlSDTLocker {
     function cyvlSdtPoLContract() external view returns (address);
     function baseSDTEquivalent(uint256 shares) external view returns (uint256);
     function owner() external view returns (address);
-    function admin() external view returns (address);
     function BOOST_MARKETPLACE() external view returns (address);
     function forwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);

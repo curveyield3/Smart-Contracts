@@ -42,15 +42,14 @@ interface IAladdinVlSDTDelegation {
     function claim(address user, address rewardRecipient) external returns (uint256 claimedSDT);
 }
 
-/// @notice Single vlSDT custodian: stake SDT, protect DAO/admin boost, and forward unreserved revenue.
+/// @notice Single vlSDT custodian: stake SDT, protect DAO boost, and forward unreserved revenue.
 /// @dev Reward-tier splitting and LP-bribe diversion are exclusively performed by RevenueStaking.
 contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     uint256 public constant BPS = 10_000;
     uint16 public constant MAX_POL_DEPOSIT_SHARE_BPS = 2_500;
-    uint256 public constant DAO_BOOST_BPS = 1_000;
-    uint256 public constant ADMIN_BOOST_BPS = 500;
+    uint256 public constant DAO_BOOST_BPS = 1_500;
     uint256 public constant WEEK = 7 days;
     uint256 public constant MAX_BOOST_DURATION_WEEKS = 13;
     address public constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
@@ -80,7 +79,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     // The existing duration ceiling permits at most 14 distinct future week boundaries.
     uint256 private constant EXPIRY_SLOTS = MAX_BOOST_DURATION_WEEKS + 1;
     struct BoostExpiry { uint256 endtime; uint256 amount; }
-    mapping(BoostLane => mapping(uint256 => BoostExpiry)) private boostExpiries;
+    mapping(uint256 => BoostExpiry) private daoExpiries;
 
     error ZeroAddress();
     error ZeroAmount();
@@ -111,7 +110,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     event BoostDelegated(address indexed operator, address indexed recipient, uint256 amount, uint256 endtime);
     event MarketplaceOperatorSet(bool approved);
     event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
-    event DaoMarketplaceRevenue(address indexed token, uint256 amount);
 
     constructor(
         address initialOwner_, address initialTreasuryReceiver_, address sdt_, address vlSdt_,
@@ -264,40 +262,31 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         emit RevenueForwarded(token, amount);
     }
 
-    /// @notice Only commitments with a future native expiry consume capacity.
-    function committedBoost(BoostLane lane) public view returns (uint256 amount) {
+    /// @notice Only DAO delegations with a future native expiry consume reserved capacity.
+    function _daoCommitted() private view returns (uint256 amount) {
         for (uint256 i; i < EXPIRY_SLOTS; ++i) {
-            BoostExpiry storage expiry = boostExpiries[lane][i];
+            BoostExpiry storage expiry = daoExpiries[i];
             if (expiry.endtime > block.timestamp) amount += expiry.amount;
         }
     }
 
-    /// @notice One commercial capacity view; the Locker owns the custody-side limits.
+    /// @notice Merchant uses native total delegations minus active DAO delegations.
     function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
-        uint256 free = VLBOOST.delegableBalance(address(this));
+        uint256 delegated = VLBOOST.delegatedOut(address(this));
+        uint256 free = total > delegated ? total - delegated : 0;
+        uint256 daoUsed = _daoCommitted();
         uint256 bps;
         if (lane == BoostLane.Merchant) {
-            bps = BPS - DAO_BOOST_BPS - ADMIN_BOOST_BPS;
-            uint256 delegated = total > free ? total - free : 0;
-            uint256 merchantCommitted = committedBoost(lane);
-            uint256 recorded = committedBoost(BoostLane.Dao) + committedBoost(BoostLane.Admin)
-                + merchantCommitted;
-            used = merchantCommitted + (delegated > recorded ? delegated - recorded : 0)
+            bps = BPS - DAO_BOOST_BPS;
+            used = (delegated > daoUsed ? delegated - daoUsed : 0)
                 + BOOST_MARKETPLACE.committedBalance(address(this));
         } else if (lane == BoostLane.Dao) {
             bps = DAO_BOOST_BPS;
-            used = committedBoost(lane);
-        } else if (lane == BoostLane.Admin) {
-            bps = ADMIN_BOOST_BPS;
-            used = committedBoost(lane);
+            used = daoUsed;
         } else revert InvalidBoostLane();
         cap = Math.mulDiv(total, bps, BPS);
         if (used < cap) available = Math.min(cap - used, free);
-    }
-
-    function admin() public view returns (address) {
-        return systemConfigured ? ICurveYieldvlSDTStaking(revenueStaking).admin() : address(0);
     }
 
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
@@ -306,16 +295,15 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         if (amount > available) revert InsufficientBoostCapacity();
     }
 
-    function _record(BoostLane lane, uint256 amount, uint256 endtime) private returns (uint256 expiry) {
-        // Match native vlBoost rounding. Live expiries cannot collide within the duration ceiling.
-        expiry = endtime / WEEK * WEEK;
-        BoostExpiry storage bucket = boostExpiries[lane][(expiry / WEEK) % EXPIRY_SLOTS];
+    function _recordDao(uint256 amount, uint256 expiry) private {
+        // Live expiries cannot collide within the duration ceiling.
+        BoostExpiry storage bucket = daoExpiries[(expiry / WEEK) % EXPIRY_SLOTS];
         if (bucket.endtime == expiry) bucket.amount += amount;
         else {
             bucket.endtime = expiry;
             bucket.amount = amount;
         }
-        emit BoostCommitted(uint8(lane), expiry, amount);
+        emit BoostCommitted(uint8(BoostLane.Dao), expiry, amount);
     }
 
     function _delegate(BoostLane lane, uint256 amount, uint256 endtime, address recipient) private returns (uint256 expiry) {
@@ -323,7 +311,8 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         uint256 ceiling = Math.ceilDiv(block.timestamp + MAX_BOOST_DURATION_WEEKS * WEEK, WEEK) * WEEK;
         if (endtime <= block.timestamp || endtime > ceiling) revert InvalidBoostDuration();
         _checkCapacity(lane, amount);
-        expiry = _record(lane, amount, endtime);
+        expiry = endtime / WEEK * WEEK;
+        if (lane == BoostLane.Dao) _recordDao(amount, expiry);
         if (lane == BoostLane.Merchant && recipient == ALADDIN_DELEGATION) {
             if (endtime % WEEK != 0) revert InvalidBoostDuration();
             if (!VLBOOST.isOperator(address(this), ALADDIN_DELEGATION))
@@ -355,22 +344,16 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     function _fillOffer(uint256 offerId, uint256 amount, uint256 minTotalPayment,
-        uint256 maxEffectiveDuration, bool daoSale) private returns (uint256 revenue) {
-        BoostLane lane = daoSale ? BoostLane.Dao : BoostLane.Merchant;
-        _checkCapacity(lane, amount);
+        uint256 maxEffectiveDuration) private returns (uint256 revenue) {
+        _checkCapacity(BoostLane.Merchant, amount);
         IBoostMarketplace.BuyOffer memory offer = BOOST_MARKETPLACE.getOffer(offerId);
         if (offer.duration == 0 || offer.duration > MAX_BOOST_DURATION_WEEKS) revert InvalidBoostDuration();
-        if (!daoSale && offer.paymentToken != address(USDC_REWARD_TOKEN) && offer.paymentToken != address(SDT))
+        if (offer.paymentToken != address(USDC_REWARD_TOKEN) && offer.paymentToken != address(SDT))
             revert InvalidRevenueToken();
         uint256 beforeBalance = IERC20(offer.paymentToken).balanceOf(address(this));
         BOOST_MARKETPLACE.acceptOffer(offerId, amount, minTotalPayment, maxEffectiveDuration);
         revenue = IERC20(offer.paymentToken).balanceOf(address(this)) - beforeBalance;
-        if (daoSale) {
-            uint256 endtime = Math.ceilDiv(block.timestamp + uint256(offer.duration) * WEEK, WEEK) * WEEK;
-            _record(lane, amount, endtime);
-            if (revenue != 0) IERC20(offer.paymentToken).safeTransfer(treasuryReceiver, revenue);
-            emit DaoMarketplaceRevenue(offer.paymentToken, revenue);
-        } else _forwardHeldRevenue();
+        _forwardHeldRevenue();
     }
 
     /// @notice All Merchant state-changing operations enter here, atomically.
@@ -390,9 +373,9 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
                     abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));
                 results[j] = _listing(id, amount, price, minDuration, maxDuration, expiry);
             } else if (c.action == BoostAction.FillOffer) {
-                (uint256 id,uint256 amount,uint256 minPayment,uint256 maxDuration,bool daoSale) =
-                    abi.decode(c.data, (uint256,uint256,uint256,uint256,bool));
-                results[j] = _fillOffer(id, amount, minPayment, maxDuration, daoSale);
+                (uint256 id,uint256 amount,uint256 minPayment,uint256 maxDuration) =
+                    abi.decode(c.data, (uint256,uint256,uint256,uint256));
+                results[j] = _fillOffer(id, amount, minPayment, maxDuration);
             } else {
                 (address next, bool approved) = abi.decode(c.data, (address,bool));
                 if (next == address(0)) revert ZeroAddress();

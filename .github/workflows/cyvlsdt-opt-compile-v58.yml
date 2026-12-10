@@ -59,9 +59,9 @@ jobs:
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
-          4835b9d00c90e86412f9b5fe43d190036be4f61641f01730cd9b8740d9f93daf  contracts/CurveYieldVlSDTLocker.sol
-          9c967537a07d5b7cf3464196fd0e0e2070442bea2f57fcf183200cf7eebff20b  contracts/CurveYieldVlSDTBoostMerchant.sol
-          416234e299458d94dc4e29233391f157e2dcaa11ccbf648519582f8bd034c257  contracts/interfaces/ICurveYield.sol
+          26c6d090f17f9e89e56f339c5bfb998571058e2181bde4f8f85085a9957084fa  contracts/CurveYieldVlSDTLocker.sol
+          605a4f02b53ce3c088eeee8bdd4a3b34a7701f2e62b6029d1859484b17c6bcf3  contracts/CurveYieldVlSDTBoostMerchant.sol
+          6e425d921f027cfbc6ea92bc9895db7ead6aa8e127061fe80f4dd5626beddb1a  contracts/interfaces/ICurveYield.sol
           8693022ab2b33b18dc5da31ce6e46283e7a66531ca4a4576e7ce79e098ccf9b3  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
