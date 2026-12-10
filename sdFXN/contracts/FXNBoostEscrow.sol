@@ -80,7 +80,9 @@ contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
             if (liquidation != 0 && !a.ready) revert InvalidSettlement();
             uint256 fee = a.retainedFXN > r.remittedFXN ? a.retainedFXN - r.remittedFXN : 0;
             if (action == Action.Remit) {
-                if (lpAmount != tax + liquidation || fxnAmount != fee) revert InvalidSettlement();
+                // Final ordinary deductions execute once at collection, preserving the option to pay the debt.
+                if ((a.ready && tax != 0) || lpAmount != tax + liquidation || fxnAmount != fee)
+                    revert InvalidSettlement();
                 r.taxedLP = a.taxedLP;
                 r.liquidatedLP = a.liquidatedLP;
                 r.remittedFXN += fee;
@@ -122,13 +124,13 @@ contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
     }
 
     function _open(uint256 id, DepositRecord storage r, address depositor, address lpToken, uint256 amount) private {
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        if (l.terms.customer != depositor || depositor == address(0) || amount == 0) revert InvalidCustody();
-        (address vault, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(l.terms.gauge);
+        FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
+        if (t.customer != depositor || depositor == address(0) || amount == 0) revert InvalidCustody();
+        (address vault, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(t.gauge);
         IRewardVault v = IRewardVault(vault);
         if (vault == address(0) || asset != lpToken || lpToken == address(FXN) || protocol != FXN_ID || shutdown
-            || v.gauge() != l.terms.gauge || v.asset() != asset
-            || IFxnGauge(l.terms.gauge).governanceToken() != address(FXN)
+            || v.gauge() != t.gauge || v.asset() != asset
+            || IFxnGauge(t.gauge).governanceToken() != address(FXN)
             || v.ACCOUNTANT().REWARD_TOKEN() != address(FXN)) revert InvalidCustody();
         IERC20 lp = IERC20(asset);
         uint256 beforeLP = _pull(lp, amount);

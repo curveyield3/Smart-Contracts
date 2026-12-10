@@ -2,13 +2,22 @@
 pragma solidity 0.8.28;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {IFxnGauge} from "src/interfaces/IFxn.sol";
+import {IFxnGauge, IFxnVeProxy} from "src/interfaces/IFxn.sol";
 import {IBalanceProvider} from "src/interfaces/IBalanceProvider.sol";
 
 // Native getters verified against the deployed SharedLiquidityGauge implementation.
 interface IFXNBoostSnapshotGauge is IFxnGauge {
     function ve() external view returns (address);
     function workingBalanceOf(address account) external view returns (uint256);
+    function isStakerAllowed(address owner, address staker) external view returns (bool);
+    function kick(address account) external;
+    function minter() external view returns (address);
+}
+
+// Verified native FXN minter. mint_for checkpoints and mints to the beneficiary.
+interface IFXNBoostMinter {
+    function allowed_to_mint_for(address caller, address beneficiary) external view returns (bool);
+    function mint_for(address gauge, address beneficiary) external;
 }
 
 /// @dev Escrow owns token-unit receipts; accountant owns every financial calculation.
@@ -26,7 +35,7 @@ interface IFXNBoostPaymentReader {
     function bookkeeping(uint256 id) external view returns (DepositRecord memory);
 }
 
-/// @notice Accounting increment for FXN boost leases. No token custody or gauge write authority.
+/// @notice Lease economics and native checkpoint confirmation. No token custody or boost-grant authority.
 /// @dev Abstract until collateral valuation and excess-duration policy are finalized. The immutable
 /// verifier must authenticate epoch-opening data before calling recordRates; this is NOT a proof verifier.
 abstract contract FXNBoostAccountant {
@@ -55,6 +64,30 @@ abstract contract FXNBoostAccountant {
     // Counts leases whose next unaccounted time lies in this epoch. Zero counts are deleted.
     mapping(address => mapping(uint256 => uint256)) private pending;
 
+    // Transaction-local inputs from the merchant's eligible-gauge capacity check and config.
+    struct Pricing {
+        address gauge;
+        address beneficiary;
+        uint8 epochs;
+        uint16 collateralBps;
+        uint16 minFeeBps;
+        uint16 maxFeeBps;
+        uint256 allocation;
+        uint256 used;
+        uint256 limit;
+        uint256 supply;
+        uint256 veSupply;
+        uint256 beneficiaryVe;
+        uint256 minLP;
+    }
+    struct Price {
+        uint256 collateral;
+        uint256 chargeable;
+        uint256 fee;
+        uint256 rate;
+        uint256 initialRent;
+        uint64 end;
+    }
     struct Terms {
         address gauge;
         uint64 start;
@@ -80,9 +113,9 @@ abstract contract FXNBoostAccountant {
     struct Settlement {
         address customer;
         uint8 reason; // 0 ordinary expiry, 1 overdue, 2 excess-use forfeiture
-        uint256 due;
-        uint256 credit;
-        uint256 excess;
+        uint256 rent; // Final FXN obligation, including any nonrefundable early-close fee.
+        uint256 excess; // Unpaid excess-use liability at close, in FXN.
+        uint256 collateralValue; // Closing value of remaining principal; only needed for ordinary debt deductions.
     }
     /// @dev Cumulative authorized asset disposition, not a second receipt ledger.
     /// Before collection, retainedFXN covers only finalized prior epochs; upon settlement
@@ -109,6 +142,7 @@ abstract contract FXNBoostAccountant {
     error RateSequence();
     error RateInUse(address gauge, uint256 epoch);
     error IncompleteAccounting();
+    error BoostNotCleared();
 
     event PoolConfigured(address indexed gauge, address lpPool, uint8 kind, uint8 fxnIndex);
     event RateRecorded(address indexed gauge, uint256 indexed epoch, uint96 rate);
@@ -179,16 +213,28 @@ abstract contract FXNBoostAccountant {
         for (uint256 i; i < count; ++i) rates[i] = rewardRate(gauge, firstEpoch + i);
     }
 
-    /// @notice Merchant reserves the entire purchased allocation before funding and granting sharing.
-    /// @dev All purchase eligibility, pricing and collateral checks remain in merchant. Atomic call sequence.
-    function open(Terms calldata t) external onlyMerchant returns (uint256 id) {
-        if (t.start != block.timestamp || pools[t.gauge].kind == 0 || t.customer == address(0)
-            || t.beneficiary == address(0) || t.beneficiary == LOCKER || t.allocation == 0
-            || t.chargeable > t.allocation || t.fee > 0.8e18
-            || t.end % WEEK != 0 || t.end / WEEK < t.start / WEEK + 2
-            || t.end / WEEK > t.start / WEEK + 8 || leaseOf[t.gauge][t.beneficiary] != 0)
-            revert InvalidTerms();
-        rewardRate(t.gauge, t.start / WEEK); // established rate, not an estimate
+    /// @notice Preview the same commercial calculation used by openLease.
+    function quoteLease(Pricing calldata p) public view returns (Price memory q) {
+        if (p.allocation == 0 || p.epochs < 2 || p.epochs > 8 || p.used > p.limit
+            || p.allocation > p.limit - p.used || p.veSupply == 0) revert InvalidTerms();
+        q.fee = _fee(p.used, p.allocation, p.limit, p.minFeeBps, p.maxFeeBps);
+        q.chargeable = p.allocation - Math.min(p.allocation, Math.mulDiv(p.supply, p.beneficiaryVe, p.veSupply));
+        q.collateral = Math.max(p.minLP, Math.mulDiv(p.allocation, p.collateralBps, 10_000, Math.Rounding.Ceil));
+        uint256 epoch = block.timestamp / WEEK;
+        q.end = uint64((epoch + p.epochs) * WEEK);
+        q.rate = rewardRate(p.gauge, epoch);
+        q.initialRent = _rent(q.chargeable, q.rate, (epoch + 1) * WEEK - block.timestamp, q.fee)
+            + _rent(q.chargeable, q.rate, WEEK, q.fee);
+    }
+
+    /// @notice Calculate and reserve once, before merchant funds escrow and grants sharing.
+    function open(address customer, Pricing calldata p) external onlyMerchant returns (uint256 id, Price memory q) {
+        if (pools[p.gauge].kind == 0 || customer == address(0) || p.beneficiary == address(0)
+            || p.beneficiary == LOCKER || leaseOf[p.gauge][p.beneficiary] != 0) revert InvalidTerms();
+        q = quoteLease(p);
+        if (q.fee > 0.8e18 || q.collateral == 0) revert InvalidTerms();
+        Terms memory t = Terms(p.gauge, uint64(block.timestamp), p.beneficiary, q.end,
+            customer, uint64(q.fee), p.allocation, q.chargeable);
         id = ++lastId;
         Lease storage l = leases[id];
         l.terms = t;
@@ -210,10 +256,16 @@ abstract contract FXNBoostAccountant {
         emit Opened(id, t.gauge, t.beneficiary, t.allocation);
     }
 
-    function openLease(uint256 id) external view returns (Lease memory lease, uint256 paid) {
+    /// @notice Lease economics only; actual token receipts are read directly from escrow.
+    function openLease(uint256 id) external view returns (Lease memory lease) {
         lease = leases[id];
         if (lease.terms.customer == address(0)) revert InvalidTerms();
-        paid = ESCROW.bookkeeping(id).paidFXN;
+    }
+
+    /// @notice Narrower operational read; avoid loading historical/compliance fields during asset transfer.
+    function leaseTerms(uint256 id) external view returns (Terms memory t) {
+        t = leases[id].terms;
+        if (t.customer == address(0)) revert InvalidTerms();
     }
     function closedLease(uint256 id) external view returns (Settlement memory) {
         Settlement memory s = settlements[id];
@@ -251,7 +303,7 @@ abstract contract FXNBoostAccountant {
     }
 
     /// @notice Merchant invokes a compliance observation and receives the cancellation decision.
-    /// @dev Merchant must execute native revocation/checkpoint and escrow disposition, not accountant.
+    /// @dev Merchant executes revocation and custody transfers; accountant verifies the native checkpoint.
     function check(uint256 id) external onlyMerchant returns (uint256 excessLP, uint8 reason) {
         Lease storage l = leases[id];
         if (l.terms.customer == address(0)) revert InvalidTerms();
@@ -260,20 +312,67 @@ abstract contract FXNBoostAccountant {
         l.deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
         l.observedAt = uint64(block.timestamp);
         excessLP = l.deposited > l.terms.allocation ? l.deposited - l.terms.allocation : 0;
-        reason = _reason(id, l, ESCROW.bookkeeping(id).paidFXN);
+        (reason,) = _reason(id, l, ESCROW.bookkeeping(id));
         emit Observed(id, l.deposited, reason);
     }
 
-    /// @notice Close an expired lease after merchant has completed native cancellation and checkpoint.
-    /// @dev The eventual escrow independently enforces those conditions. No assets are moved here.
-    ///      Persist final liabilities and remove all open-lease state; collect at any later date.
-    function closeExpired(uint256 id) external onlyMerchant {
+    /// @notice Finalize a revoked lease, verify native working balance and return exact settlement instructions.
+    /// @dev Merchant passes the actual requester. Unauthorized nonowner closure reverts the entire transaction.
+    ///      Keeper can retain this compact economic record for later collection; owner collects atomically.
+    function closeLease(uint256 id, address requester, uint16 refundBps) external onlyMerchant
+        returns (AssetDisposition memory a, IFXNBoostPaymentReader.DepositRecord memory r) {
         Lease storage l = leases[id];
-        if (l.terms.customer == address(0) || block.timestamp < l.terms.end) revert InvalidTerms();
+        if (l.terms.customer == address(0) || refundBps < 7000 || refundBps > 10_000) revert InvalidTerms();
         _accrue(id, l);
-        if (l.through != l.terms.end) revert IncompleteAccounting();
-        uint256 paid = ESCROW.bookkeeping(id).paidFXN;
-        _close(id, l, paid, _reason(id, l, paid));
+        if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+        r = ESCROW.bookkeeping(id);
+        if (r.depositor != l.terms.customer) revert InvalidTerms();
+        uint256 paid = r.paidFXN;
+        (uint8 reason, uint256 collateralValue) = _reason(id, l, r);
+        bool early = block.timestamp < l.terms.end;
+        if (requester != l.terms.customer && early && reason == 0) revert Unauthorized();
+        _confirmRevocation(l.terms.gauge, l.terms.beneficiary);
+        uint256 rent = l.rent;
+        if (early && reason == 0 && paid > rent && refundBps != 10_000) {
+            // Distinguish genuinely unused future prepayment from fully refundable rate credits.
+            // The existing specification does not yet define allocation of all top-ups to epochs.
+            uint256 unused = _unusedPrepayment(id, l, paid - rent);
+            if (unused > paid - rent) revert IncompleteAccounting();
+            rent += unused - Math.mulDiv(unused, refundBps, 10_000);
+        }
+        // No interim LP taxes are authorized by this increment. Future interim taxation must
+        // reconcile outstanding excess before allowing the same liability to be deducted again.
+        settlements[id] = Settlement(l.terms.customer, reason, rent, l.excess,
+            reason == 0 ? collateralValue : 0);
+        a = _closedDisposition(settlements[id], r);
+        _close(id, l, paid, reason);
+    }
+
+    /// @dev Compare against current native entitlement, not a fixed pre-lease 40% assumption.
+    function _confirmRevocation(address gauge, address beneficiary) private {
+        IFXNBoostSnapshotGauge g = IFXNBoostSnapshotGauge(gauge);
+        if (_boostCleared(g, beneficiary)) return;
+        IFXNBoostMinter minter = IFXNBoostMinter(g.minter());
+        // Use an existing beneficiary approval if present; never demand a new approval at opening.
+        if (minter.allowed_to_mint_for(address(this), beneficiary)) minter.mint_for(gauge, beneficiary);
+        else g.kick(beneficiary);
+        if (!_boostCleared(g, beneficiary)) revert BoostNotCleared();
+    }
+
+    function _boostCleared(IFXNBoostSnapshotGauge g, address beneficiary) private view returns (bool) {
+        address owner = g.getStakerVoteOwner(beneficiary);
+        if (owner == LOCKER || g.isStakerAllowed(LOCKER, beneficiary)) revert BoostNotCleared();
+        uint256 balance = g.balanceOf(beneficiary);
+        uint256 actual = g.workingBalanceOf(beneficiary);
+        if (actual <= Math.mulDiv(balance, 40, 100)) return true;
+        if (owner == address(0)) owner = beneficiary;
+        uint256 combined = (owner == beneficiary ? balance : g.balanceOf(owner)) + g.sharedBalanceOf(owner);
+        uint256 working = Math.mulDiv(combined, 40, 100);
+        uint256 supply = IBalanceProvider(g.ve()).totalSupply();
+        if (supply != 0) working += Math.mulDiv(Math.mulDiv(g.totalSupply(),
+            IFxnVeProxy(g.veProxy()).adjustedVeBalance(owner), supply), 60, 100);
+        if (combined != 0) working = Math.mulDiv(working, balance, combined);
+        return actual <= Math.min(working, balance);
     }
 
     /// @notice Called atomically by merchant only AFTER escrow has fully settled the recorded claim.
@@ -314,56 +413,119 @@ abstract contract FXNBoostAccountant {
         emit Reconciled(id, l.through, l.rent, l.excess);
     }
 
-    /// @notice Initial two-epoch payment calculated by the accountant using its fixed rate.
-    function initialRent(address gauge, uint256 allocation, uint256 fee)
-        external view returns (uint256 rate, uint256 rent) {
-        uint256 epoch = block.timestamp / WEEK;
-        rate = rewardRate(gauge, epoch);
-        rent = _rent(allocation, rate, (epoch + 1) * WEEK - block.timestamp, fee)
-            + _rent(allocation, rate, WEEK, fee);
+    /// @notice Escrow and merchant read one economic authorization, derived from the actual receipt ledger.
+    function assetDisposition(uint256 id) external view returns (AssetDisposition memory a) {
+        IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
+        Settlement storage s = settlements[id];
+        if (s.customer != address(0)) return _closedDisposition(s, r);
+        Lease storage l = leases[id];
+        if (l.terms.customer == address(0) || r.depositor != l.terms.customer) revert InvalidTerms();
+        // Only elapsed completed epochs may be remitted. Accrual can lag, but cannot over-remit.
+        uint256 finalized = l.rent;
+        uint256 through = l.through;
+        if (through != l.terms.start && through % WEEK != 0) {
+            uint256 origin = Math.max(l.terms.start, (through / WEEK) * WEEK);
+            finalized -= _rent(l.terms.chargeable, rewardRate(l.terms.gauge, through / WEEK),
+                through - origin, l.terms.fee);
+        }
+        a.depositor = l.terms.customer;
+        a.retainedFXN = Math.min(r.paidFXN, finalized);
+        a.taxedLP = r.taxedLP;
+        a.liquidatedLP = r.liquidatedLP;
     }
 
-    /// @notice Merchant consumes this authorization; escrow independently reads the same amounts.
-    /// @dev Pending implementation: finalized epoch remittance, early-refund and renewal rules,
-    ///      partial deductions, liquidation and final top-up reconciliation. Never authorize
-    ///      ready=true before cancellation/update and all final liabilities are resolved.
-    function assetDisposition(uint256 id) external view virtual returns (AssetDisposition memory);
-
-    /// @dev Only the merchant may invoke the concrete implementation after native cancellation
-    ///      and required checkpoint evidence. Accountant determines all final economic amounts.
-    function finalizeCancellation(uint256 id, uint64 billThrough, uint16 refundBps) external onlyMerchant {
-        _finalizeCancellation(id, billThrough, refundBps);
+    /// @dev Closed authorizations are derived, not separately stored or copied into escrow.
+    /// Ordinary collateral deductions execute only with final collection; liquidation can be remitted earlier.
+    function _closedDisposition(Settlement storage s, IFXNBoostPaymentReader.DepositRecord memory r)
+        private view returns (AssetDisposition memory a) {
+        if (r.depositor != s.customer) revert InvalidTerms();
+        a.depositor = s.customer;
+        a.ready = true;
+        a.retainedFXN = Math.min(r.paidFXN, s.rent);
+        a.refundFXN = r.paidFXN - a.retainedFXN;
+        a.taxedLP = r.taxedLP;
+        a.liquidatedLP = r.liquidatedLP;
+        uint256 remaining = r.depositedLP - r.taxedLP - r.liquidatedLP;
+        if (s.reason != 0) a.liquidatedLP += remaining;
+        else {
+            uint256 debt = s.rent - a.retainedFXN + s.excess;
+            if (debt != 0 && remaining != 0) {
+                if (s.collateralValue == 0) revert IncompleteAccounting();
+                a.taxedLP += debt >= s.collateralValue ? remaining
+                    : Math.mulDiv(remaining, debt, s.collateralValue, Math.Rounding.Ceil);
+            }
+        }
+        a.returnLP = r.depositedLP - a.taxedLP - a.liquidatedLP;
     }
 
-    function _finalizeCancellation(uint256 id, uint64 billThrough, uint16 refundBps) internal virtual;
-
-    /// @dev Reconcile and validate open or closed-lease top-ups before tokens move.
-    ///      Final settlement read must reflect the new actual escrow receipt total.
+    /// @notice Validate/reconcile before merchant transfers any additional FXN to escrow.
     function beforePayment(uint256 id, uint256 amount) external onlyMerchant returns (uint256 accrued) {
-        return _beforePayment(id, amount);
+        if (amount == 0) revert InvalidTerms();
+        Lease storage l = leases[id];
+        if (l.terms.customer != address(0)) {
+            _accrue(id, l);
+            if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+            return l.rent;
+        }
+        Settlement storage s = settlements[id];
+        if (s.customer == address(0) || s.reason != 0) revert InvalidTerms();
+        uint256 paid = ESCROW.bookkeeping(id).paidFXN;
+        if (paid >= s.rent || amount > s.rent - paid) revert InvalidTerms();
+        return s.rent;
     }
 
-    function _beforePayment(uint256 id, uint256 amount) internal virtual returns (uint256 accrued);
+    /// @dev Average piecewise-linear fee using trapezoids across each traversed segment.
+    function _fee(uint256 used, uint256 allocation, uint256 limit, uint256 lo, uint256 hi)
+        private pure returns (uint256) {
+        uint256 a = Math.mulDiv(used, WAD, limit);
+        uint256 b = Math.mulDiv(used + allocation, WAD, limit);
+        uint256 start = a;
+        uint256 area;
+        if (a < 0.2e18 && b > 0.2e18) {
+            area = (0.2e18 - a) * (_curve(a) + 0.3e18);
+            a = 0.2e18;
+        }
+        if (a < 0.85e18 && b > 0.85e18) {
+            area += (0.85e18 - a) * (_curve(a) + 0.8e18);
+            a = 0.85e18;
+        }
+        area += (b - a) * (_curve(a) + _curve(b));
+        uint256 average = b == start ? _curve(start) : area / (2 * (b - start));
+        return lo * 1e14 + Math.mulDiv((hi - lo) * 1e14, average, WAD);
+    }
+
+    function _curve(uint256 u) private pure returns (uint256) {
+        if (u <= 0.2e18) return u * 3 / 2;
+        if (u <= 0.85e18) return 0.3e18 + (u - 0.2e18) * 10 / 13;
+        return 0.8e18 + (u - 0.85e18) * 4 / 3;
+    }
 
     function _rent(uint256 allocation, uint256 rate, uint256 seconds_, uint256 fee)
         internal pure returns (uint256) {
         return Math.mulDiv(Math.mulDiv(allocation, rate * seconds_, WAD), fee * 3, 5 * WAD);
     }
 
-    function _reason(uint256 id, Lease storage l, uint256 paid) private view returns (uint8) {
-        uint256 due = l.rent > paid ? l.rent - paid : 0;
-        if (due == 0 && l.excess == 0) return 0;
-        uint256 value = _collateralValueFXN(id, l.terms.gauge);
-        if (l.excess > Math.mulDiv(value, 90, 100)) return 2;
-        if (due > Math.mulDiv(value, 85, 100)) return 1;
-        return 0;
+    function _reason(uint256 id, Lease storage l, IFXNBoostPaymentReader.DepositRecord memory r)
+        private view returns (uint8 reason, uint256 value) {
+        uint256 due = l.rent > r.paidFXN ? l.rent - r.paidFXN : 0;
+        if (due == 0 && l.excess == 0) return (0, 0);
+        uint256 remaining = r.depositedLP - r.taxedLP - r.liquidatedLP;
+        value = _collateralValueFXN(id, l.terms.gauge, remaining);
+        if (remaining != 0 && value == 0) revert IncompleteAccounting();
+        if (l.excess > Math.mulDiv(value, 90, 100)) return (2, value);
+        if (due > Math.mulDiv(value, 85, 100)) return (1, value);
     }
 
     function _close(uint256 id, Lease storage l, uint256 paid, uint8 reason) private {
         Terms storage t = l.terms;
-        uint256 due = l.rent > paid ? l.rent - paid : 0;
-        uint256 credit = paid > l.rent ? paid - l.rent : 0;
-        settlements[id] = Settlement(t.customer, reason, due, credit, l.excess);
+        uint256 rent = settlements[id].rent;
+        uint256 due = rent > paid ? rent - paid : 0;
+        uint256 credit = paid > rent ? paid - rent : 0;
+        // A lease cancelled before expiry still occupies the next unaccrued epoch's pending count.
+        if (l.through != t.end) {
+            uint256 epoch = uint256(l.through) / WEEK;
+            if (--pending[t.gauge][epoch] == 0) delete pending[t.gauge][epoch];
+        }
         uint256[] storage ids = active[t.gauge];
         uint256 last = ids[ids.length - 1];
         if (last != id) {
@@ -373,22 +535,26 @@ abstract contract FXNBoostAccountant {
         ids.pop();
         reserved[t.gauge] -= t.allocation;
         delete leaseOf[t.gauge][t.beneficiary];
-        emit Closed(id, due, credit, l.excess, reason);
+        emit Closed(id, due, credit, settlements[id].excess, reason);
         delete leases[id];
     }
 
-    function _collateralValueFXN(uint256 id, address gauge) private view returns (uint256) {
+    function _collateralValueFXN(uint256 id, address gauge, uint256 principalLP) private view returns (uint256) {
+        if (principalLP == 0) return 0;
         Pool storage pool = pools[gauge];
-        (uint256 principalLP, uint256 lpQuote, uint256 fxnUsd) = _valuationInputs(id, pool);
+        (uint256 lpQuote, uint256 fxnUsd) = _valuationInputs(id, pool);
         // Stable LP: virtual price in USD WAD divided by FXN/USD WAD.
         // FXN pool: single-coin FXN quote for 1e18 LP, in FXN wei.
         return Math.mulDiv(principalLP, lpQuote, pool.kind == 1 ? fxnUsd : WAD);
     }
 
+    // Exact allocation of payments between unused prepayment and ordinary rate credits remains unresolved.
+    function _unusedPrepayment(uint256 id, Lease storage lease, uint256 totalCredit)
+        internal view virtual returns (uint256);
     // 18-decimal native LP principal; stable lpQuote and fxnUsd in USD WAD, FXN lpQuote in FXN wei.
     // No guessed OmniSwapper selector, price units or collateral custody ABI. Bind verified sources.
     function _valuationInputs(uint256 id, Pool storage pool) internal view virtual
-        returns (uint256 principalLP, uint256 lpQuote, uint256 fxnUsd);
+        returns (uint256 lpQuote, uint256 fxnUsd);
     // Duration policy remains unresolved. Must produce nonduplicated interval charges in FXN, including rounding;
     // a current balance alone does not prove past exposure. No invented continuous-balance assumption.
     function _excessCharge(uint256 id, Lease storage lease, uint256 from, uint256 until, uint256 rate)

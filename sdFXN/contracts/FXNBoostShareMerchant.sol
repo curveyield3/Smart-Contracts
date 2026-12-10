@@ -24,18 +24,12 @@ interface IFXNBoostEscrow is IFXNBoostPaymentReader {
         uint256 lpAmount, uint256 fxnAmount, Action action) external;
 }
 
-interface IFXNBoostCancellationGauge is IFxnGauge {
-    function isStakerAllowed(address owner, address staker) external view returns (bool);
-    function kick(address account) external;
-}
-
 /// @notice Pool-specific FXN boost lease merchant; accountant owns lease and fee accounting.
-/// @dev Abstract until the remaining native-update and settlement dependencies are integrated.
-abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
+/// @dev Economic and checkpoint authority is the linked accountant; no persistent lease ledger.
+contract FXNBoostShareMerchant is ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
     uint256 private constant WAD = 1e18;
     uint256 private constant BPS = 10_000;
-    uint256 private constant EPOCH = 1 weeks;
     bytes4 private constant FXN_ID = bytes4(keccak256("FXN"));
 
     IProtocolController public immutable CONTROLLER;
@@ -75,8 +69,6 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         uint256 initialRent;
         uint64 end;
     }
-    // Nonzero only when native kick cannot complete; retain the reservation until confirmation.
-    mapping(uint256 => uint64) public cancellationAfter;
 
     error InvalidTerms();
     error IneligibleGauge();
@@ -88,7 +80,6 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
     event Opened(uint256 indexed id, address indexed gauge, address indexed beneficiary, address customer,
         uint256 allocation, uint256 chargeable, uint256 fee, uint256 collateral, uint256 initialRent, uint64 end);
     event Paid(uint256 indexed id, uint256 amount, uint256 accrued, uint256 totalPaid);
-    event CancellationPending(uint256 indexed id, uint64 afterTime);
     event Closed(uint256 indexed id);
 
     constructor(IProtocolController controller, IBalanceProvider ve, address locker,
@@ -160,44 +151,51 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         return Math.mulDiv(full, p == 0 ? c.capBps : p - 1, BPS);
     }
 
-    /// @notice Price a new paid allocation, with the entire reservation counted whether deposited or not.
-    /// @dev Draft choice: configured cap constrains combined utilization; final cap semantics remain open.
+    /// @notice Preview a new paid allocation using the accountant's actual opening calculation.
     function quote(address gauge, address beneficiary, uint256 allocation, uint8 epochs)
         public view returns (Quote memory q) {
+        (FXNBoostAccountant.Pricing memory p, address vault,) = _pricing(gauge, beneficiary, allocation, epochs);
+        FXNBoostAccountant.Price memory price = ACCOUNTANT.quoteLease(p);
+        q = Quote(vault, price.collateral, price.chargeable, price.fee, price.rate, price.initialRent, price.end);
+    }
+
+    function _pricing(address gauge, address beneficiary, uint256 allocation, uint8 epochs)
+        private view returns (FXNBoostAccountant.Pricing memory p, address vault, address asset) {
         if (allocation == 0 || epochs < 2 || epochs > 8 || beneficiary == address(0) || beneficiary == LOCKER
             || ACCOUNTANT.leaseOf(gauge, beneficiary) != 0) revert InvalidTerms();
-        address asset;
         bytes4 protocol;
         bool shutdown;
-        (q.vault, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
+        (vault, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
         IFxnGauge g = IFxnGauge(gauge);
-        if (protocol != FXN_ID || q.vault == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
+        if (protocol != FXN_ID || vault == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
             || !g.isActive() || g.stakingToken() != asset || g.getStakerVoteOwner(LOCKER) != address(0)
             || g.getStakerVoteOwner(beneficiary) == LOCKER) revert IneligibleGauge();
         Config memory c = config;
         Capacity memory s = _capacity(gauge);
-        uint256 limit = _limit(gauge, s.full, c);
-        if (s.used > limit || allocation > limit - s.used) revert CapacityExceeded();
-        q.fee = _fee(s.used, allocation, limit, c.minFeeBps, c.maxFeeBps);
-        uint256 own = Math.mulDiv(s.supply, s.boost.adjustedVeBalance(beneficiary), s.veSupply);
-        q.chargeable = allocation - Math.min(allocation, own);
-        uint256 minLP = Math.mulDiv(c.minLP, 10 ** uint256(IERC20Metadata(asset).decimals()), WAD, Math.Rounding.Ceil);
-        q.collateral = Math.max(minLP, Math.mulDiv(allocation, c.collateralBps, BPS, Math.Rounding.Ceil));
-        uint256 epoch = block.timestamp / EPOCH;
-        q.end = uint64((epoch + epochs) * EPOCH);
-        (q.rate, q.initialRent) = ACCOUNTANT.initialRent(gauge, q.chargeable, q.fee);
+        p.gauge = gauge;
+        p.beneficiary = beneficiary;
+        p.epochs = epochs;
+        p.allocation = allocation;
+        p.collateralBps = c.collateralBps;
+        p.minFeeBps = c.minFeeBps;
+        p.maxFeeBps = c.maxFeeBps;
+        p.used = s.used;
+        p.limit = _limit(gauge, s.full, c);
+        if (p.used > p.limit || allocation > p.limit - p.used) revert CapacityExceeded();
+        p.supply = s.supply;
+        p.veSupply = s.veSupply;
+        p.beneficiaryVe = s.boost.adjustedVeBalance(beneficiary);
+        p.minLP = Math.mulDiv(c.minLP, 10 ** uint256(IERC20Metadata(asset).decimals()), WAD, Math.Rounding.Ceil);
     }
 
-    /// @notice Reserve first; custody and permission changes are atomic with the purchase.
-    /// @param maxRent Maximum initial FXN payment accepted by customer.
-    /// @param maxCollateral Maximum LP collateral accepted by customer.
-    function buy(address gauge, address beneficiary, uint256 allocation, uint8 epochs,
+    /// @notice One atomic purchase: accountant prices/reserves, escrow holds assets, holder shares boost.
+    function openLease(address gauge, address beneficiary, uint256 allocation, uint8 epochs,
         uint256 maxRent, uint256 maxCollateral) external nonReentrant returns (uint256 id) {
-        Quote memory q = quote(gauge, beneficiary, allocation, epochs);
+        (FXNBoostAccountant.Pricing memory p,, address asset) = _pricing(gauge, beneficiary, allocation, epochs);
+        FXNBoostAccountant.Price memory q;
+        (id, q) = ACCOUNTANT.open(msg.sender, p);
         if (q.initialRent > maxRent || q.collateral > maxCollateral) revert InvalidTerms();
-        id = ACCOUNTANT.open(FXNBoostAccountant.Terms(gauge, uint64(block.timestamp), beneficiary,
-            q.end, msg.sender, uint64(q.fee), allocation, q.chargeable));
-        _receiveAssets(id, msg.sender, CONTROLLER.asset(gauge), q.collateral, q.initialRent);
+        _receiveAssets(id, msg.sender, asset, q.collateral, q.initialRent);
         // Escrow's collateral deposit can increase both gauge supply and holder utilization.
         (uint256 full, uint256 used) = capacity(gauge);
         if (used > _limit(gauge, full, config)) revert CapacityExceeded();
@@ -210,66 +208,41 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
     function pay(uint256 id, uint256 amount) external nonReentrant returns (uint256 accrued, uint256 totalPaid) {
         IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
         if (r.depositor != msg.sender || amount == 0) revert InvalidTerms();
-        // Open leases reconcile before payment. Closed-lease top-ups use the accountant's
-        // finalized outstanding balance and its future settlement implementation.
+        // Open leases reconcile before payment; closed top-ups cannot exceed the final debt.
         accrued = ACCOUNTANT.beforePayment(id, amount);
         _receiveAssets(id, msg.sender, r.lpToken, 0, amount);
-        totalPaid = ESCROW.bookkeeping(id).paidFXN;
+        totalPaid = r.paidFXN + amount; // Escrow enforces exact receipt; no repeated storage read.
         emit Paid(id, amount, accrued, totalPaid);
     }
 
     function excessLP(uint256 id) external view returns (uint256) {
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        uint256 deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
-        return deposited > l.terms.allocation ? deposited - l.terms.allocation : 0;
+        FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
+        uint256 deposited = IFxnGauge(t.gauge).balanceOf(t.beneficiary);
+        return deposited > t.allocation ? deposited - t.allocation : 0;
     }
 
-    /// @notice Initiate customer, expired or accountant-authorized forced cancellation.
-    /// If native kick is unavailable, persist revocation and wait until the epoch boundary.
-    function close(uint256 id) external nonReentrant {
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        FXNBoostAccountant.Terms memory t = l.terms;
-        if (cancellationAfter[id] != 0) revert InvalidTerms();
-        if (msg.sender != t.customer && block.timestamp < t.end) {
-            (, uint8 reason) = ACCOUNTANT.check(id);
-            if (reason == 0) revert Unauthorized();
-        }
+    /// @notice Owner cancels and collects atomically. Expiry/compliance callers finalize for later owner collection.
+    function closeLease(uint256 id) external nonReentrant {
+        FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
+        bool owner = msg.sender == t.customer;
+        // Accountant checks nonowner expiry/forced-cancellation authority. Any failure rolls back revocation.
         HOLDER.cancelBoost(t.gauge, t.beneficiary);
-        IFXNBoostCancellationGauge g = IFXNBoostCancellationGauge(t.gauge);
-        _requireRevoked(g, t.beneficiary);
-        try g.kick(t.beneficiary) {
-            _finishCancellation(id, uint64(Math.min(block.timestamp, t.end)));
-        } catch (bytes memory err) {
-            // Only native conditional kick failures qualify for the requested delayed close.
-            bytes4 selector = bytes4(err);
-            if (selector != bytes4(keccak256("KickNotAllowed()"))
-                && selector != bytes4(keccak256("KickNotNeeded()"))) {
-                assembly ("memory-safe") { revert(add(err, 32), mload(err)) }
-            }
-            uint64 afterTime = uint64((block.timestamp / EPOCH + 1) * EPOCH);
-            cancellationAfter[id] = afterTime;
-            emit CancellationPending(id, afterTime);
-        }
+        (FXNBoostAccountant.AssetDisposition memory a, IFXNBoostPaymentReader.DepositRecord memory r) =
+            ACCOUNTANT.closeLease(id, msg.sender, config.refundBps);
+        if (owner) _collect(id, r, a);
+        else if (a.liquidatedLP > r.liquidatedLP) _remit(id, r, a);
+        emit Closed(id);
     }
 
-    /// @notice Retry a pending close at/after the next epoch. Actual update proof still required:
-    /// the native gauge has no automatic per-user working-balance update at the boundary.
-    function confirmCancellation(uint256 id) external nonReentrant {
-        uint64 afterTime = cancellationAfter[id];
-        if (afterTime == 0 || block.timestamp < afterTime) revert InvalidTerms();
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        FXNBoostAccountant.Terms memory t = l.terms;
-        _requireRevoked(IFXNBoostCancellationGauge(t.gauge), t.beneficiary);
-        _requireRevocationAndCheckpoint(t.gauge, t.beneficiary);
-        delete cancellationAfter[id];
-        // Accountant owns the final billing policy, including failed-kick delay.
-        _finishCancellation(id, uint64(Math.min(afterTime, t.end)));
-    }
-
-    /// @notice Execute accountant-approved remittance/tax/liquidation without recipient discretion.
+    /// @notice Execute accountant-approved remittance without recipient discretion.
     function remit(uint256 id) external nonReentrant {
         IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
         FXNBoostAccountant.AssetDisposition memory a = ACCOUNTANT.assetDisposition(id);
+        _remit(id, r, a);
+    }
+
+    function _remit(uint256 id, IFXNBoostPaymentReader.DepositRecord memory r,
+        FXNBoostAccountant.AssetDisposition memory a) private {
         if (r.depositor == address(0) || a.depositor != r.depositor) revert InvalidTerms();
         ESCROW.transferLeaseAssets(id, r.depositor, r.lpToken,
             a.taxedLP - r.taxedLP + a.liquidatedLP - r.liquidatedLP,
@@ -277,10 +250,15 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
             IFXNBoostEscrow.Action.Remit);
     }
 
-    /// @notice Only the saved depositor may collect; final amounts come from accountant.
+    /// @notice Later collection for an already-finalized expiry or keeper cancellation.
     function collect(uint256 id) external nonReentrant {
         IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
         FXNBoostAccountant.AssetDisposition memory a = ACCOUNTANT.assetDisposition(id);
+        _collect(id, r, a);
+    }
+
+    function _collect(uint256 id, IFXNBoostPaymentReader.DepositRecord memory r,
+        FXNBoostAccountant.AssetDisposition memory a) private {
         if (r.depositor != msg.sender || a.depositor != msg.sender || !a.ready) revert Unauthorized();
         ESCROW.transferLeaseAssets(id, msg.sender, r.lpToken, a.returnLP, a.refundFXN,
             IFXNBoostEscrow.Action.Return);
@@ -303,42 +281,4 @@ abstract contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         if (fxnAmount != 0) FXN.forceApprove(address(ESCROW), 0);
     }
 
-    function _requireRevoked(IFXNBoostCancellationGauge gauge, address beneficiary) private view {
-        if (gauge.isStakerAllowed(LOCKER, beneficiary) || gauge.getStakerVoteOwner(beneficiary) == LOCKER)
-            revert InvalidTerms();
-    }
-
-    function _finishCancellation(uint256 id, uint64 billThrough) private {
-        ACCOUNTANT.finalizeCancellation(id, billThrough, config.refundBps);
-        emit Closed(id);
-    }
-
-    /// @dev Average piecewise-linear fee using trapezoids across each traversed segment.
-    function _fee(uint256 used, uint256 allocation, uint256 limit, uint256 lo, uint256 hi)
-        private pure returns (uint256) {
-        uint256 a = Math.mulDiv(used, WAD, limit);
-        uint256 b = Math.mulDiv(used + allocation, WAD, limit);
-        uint256 start = a;
-        uint256 area;
-        if (a < 0.2e18 && b > 0.2e18) {
-            area = (0.2e18 - a) * (_curve(a) + 0.3e18);
-            a = 0.2e18;
-        }
-        if (a < 0.85e18 && b > 0.85e18) {
-            area += (0.85e18 - a) * (_curve(a) + 0.8e18);
-            a = 0.85e18;
-        }
-        area += (b - a) * (_curve(a) + _curve(b));
-        uint256 average = b == start ? _curve(start) : area / (2 * (b - start));
-        return lo * 1e14 + Math.mulDiv((hi - lo) * 1e14, average, WAD);
-    }
-
-    function _curve(uint256 u) private pure returns (uint256) {
-        if (u <= 0.2e18) return u * 3 / 2;
-        if (u <= 0.85e18) return 0.3e18 + (u - 0.2e18) * 10 / 13;
-        return 0.8e18 + (u - 0.85e18) * 4 / 3;
-    }
-
-    // Actual native update evidence is required on the delayed path, not time alone.
-    function _requireRevocationAndCheckpoint(address gauge, address beneficiary) internal virtual;
 }
