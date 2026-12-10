@@ -13,6 +13,7 @@ on:
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol
       - cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol
+      - cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol
 permissions:
   contents: read
 concurrency:
@@ -51,6 +52,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol" contracts/CurveYieldVlSDTLocker.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol" contracts/CurveYieldVlSDTBoostMerchant.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol" contracts/interfaces/ICurveYield.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol" contracts/interfaces/IStakeDao.sol
           sha256sum -c <<'EOF'
           7651f57a90400422319a9d627daa4a71f8bf1db76c528f587f0d58db282ab7a4  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
@@ -60,6 +62,7 @@ jobs:
           f4f73b5f5f58708fe76632d7c7d743e606daa7c53e5a6f19a5587f99209f3012  contracts/CurveYieldVlSDTLocker.sol
           f39776780d621ece7f9319dc6ee5ec06d51e9c81bafbb52d5721b54e28b7d97b  contracts/CurveYieldVlSDTBoostMerchant.sol
           d1f4979414ed4ffe1c75516f0f155da71a44940950bde4d8a125fbd443a78f1b  contracts/interfaces/ICurveYield.sol
+          8693022ab2b33b18dc5da31ce6e46283e7a66531ca4a4576e7ce79e098ccf9b3  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
         shell: bash
