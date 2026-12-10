@@ -1,0 +1,77 @@
+{
+  "chain": "katana",
+  "address": "0x64518f821cd07a9471711eba5d8fef9c75063b01",
+  "isContract": true,
+  "bytecodeBytes": 182,
+  "codeHash": "0xeacaf8c238e21fae6df1ffd4a3ebbda9711611daf23154c3413cded03b20dced",
+  "verified": true,
+  "contractName": "USDPriceFeed",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "",
+  "abi": [
+    {
+      "inputs": [],
+      "name": "decimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "latestRoundData",
+      "outputs": [
+        {
+          "internalType": "uint80",
+          "name": "roundId",
+          "type": "uint80"
+        },
+        {
+          "internalType": "int256",
+          "name": "price",
+          "type": "int256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "startedAt",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "time",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint80",
+          "name": "answeredInRound",
+          "type": "uint80"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 4413,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-drpc-1",
+  "observedAt": "2026-12-10T14:07:19.741Z",
+  "explorer": "https://katanascan.com/address/0x64518f821cd07a9471711eba5d8fef9c75063b01#code",
+  "recoveredCompleteUnits": [
+    "contracts/price_oracle/price_feed/USDPriceFeed.sol",
+    "contracts/price_oracle/price_feed/IPriceFeed.sol"
+  ],
+  "primaryUnit": "contracts/price_oracle/price_feed/USDPriceFeed.sol"
+}

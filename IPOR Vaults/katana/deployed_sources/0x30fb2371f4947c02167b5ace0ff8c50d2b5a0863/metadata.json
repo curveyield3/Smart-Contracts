@@ -1,0 +1,108 @@
+{
+  "chain": "katana",
+  "address": "0x30fb2371f4947c02167b5ace0ff8c50d2b5a0863",
+  "isContract": true,
+  "bytecodeBytes": 526,
+  "codeHash": "0x4f8a22a3e4ea1a336bac730b8edd9e872789ac4b8d0f0437f931e1dc95c914d7",
+  "verified": true,
+  "contractName": "FxMintVbWbtcPriceFeed_v1",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "MIT",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000008244bdfb7e7fa52e05b725e6d5fbc2bcaeafc52b",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "fxPriceOracle_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidOracle",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidPrice",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FX_PRICE_ORACLE",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "decimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "latestRoundData",
+      "outputs": [
+        {
+          "internalType": "uint80",
+          "name": "roundId",
+          "type": "uint80"
+        },
+        {
+          "internalType": "int256",
+          "name": "price",
+          "type": "int256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "startedAt",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "time",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint80",
+          "name": "answeredInRound",
+          "type": "uint80"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 1403,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-drpc-1",
+  "observedAt": "2026-12-10T14:07:10.273Z",
+  "explorer": "https://katanascan.com/address/0x30fb2371f4947c02167b5ace0ff8c50d2b5a0863#code",
+  "recoveredCompleteUnits": [],
+  "primaryUnit": "FxMintVbWbtcPriceFeed_v1.sol"
+}

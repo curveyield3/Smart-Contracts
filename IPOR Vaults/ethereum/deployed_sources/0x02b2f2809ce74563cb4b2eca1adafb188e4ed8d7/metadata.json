@@ -1,0 +1,77 @@
+{
+  "chain": "ethereum",
+  "address": "0x02b2f2809ce74563cb4b2eca1adafb188e4ed8d7",
+  "isContract": true,
+  "bytecodeBytes": 182,
+  "codeHash": "0xaab71a6f9d63f364f32bce28ecf92852ec61164fe39d4e07cf7a8f732e1e55db",
+  "verified": true,
+  "contractName": "USDPriceFeed",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "",
+  "abi": [
+    {
+      "inputs": [],
+      "name": "decimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "latestRoundData",
+      "outputs": [
+        {
+          "internalType": "uint80",
+          "name": "roundId",
+          "type": "uint80"
+        },
+        {
+          "internalType": "int256",
+          "name": "price",
+          "type": "int256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "startedAt",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "time",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint80",
+          "name": "answeredInRound",
+          "type": "uint80"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 4492,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T14:07:09.094Z",
+  "explorer": "https://etherscan.io/address/0x02b2f2809ce74563cb4b2eca1adafb188e4ed8d7#code",
+  "recoveredCompleteUnits": [
+    "contracts/price_oracle/price_feed/USDPriceFeed.sol",
+    "contracts/price_oracle/price_feed/IPriceFeed.sol"
+  ],
+  "primaryUnit": "contracts/price_oracle/price_feed/USDPriceFeed.sol"
+}
