@@ -1,0 +1,599 @@
+{
+  "chain": "katana",
+  "vault": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+  "block": "0x2fd80bd",
+  "markets": [
+    [
+      "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "0xe3e28f04499470bac1dac842aee424a185d14d42"
+    ],
+    [
+      "7",
+      "0xb81c00eb71a3d629e6f7ba66a26218c418d438b8"
+    ],
+    [
+      "14",
+      "0x83790d83c23461cd22429276406c4f09db885a85"
+    ],
+    [
+      "12",
+      "0x96393acf49769a8c2318635fd27ab69f9c92bd1c"
+    ],
+    [
+      "100001",
+      "0x71a4c890596d044c6bf52d2d5ffd8879f3637d6f"
+    ]
+  ],
+  "queue": "0x40036425f36149b5c6e12d371620aae1bc693275",
+  "blockDecimal": 50167997,
+  "source": "Live RPC eth_call; balance fuse addresses from vault storage, corroborated by isBalanceFuseSupported",
+  "results": [
+    {
+      "signature": "name()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001143757276655969656c6420766257425443000000000000000000000000000000",
+        "decoded": [
+          "CurveYield vbWBTC"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "symbol()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000086379766257425443000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "cyvbWBTC"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "asset()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000913da6da4b42f538b445599b46bb4622342cf52",
+        "decoded": [
+          "0x0913da6da4b42f538b445599b46bb4622342cf52"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "decimals()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000a",
+        "decoded": [
+          "10"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "totalAssets()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000ac",
+        "decoded": [
+          "172"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "totalSupply()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000364e",
+        "decoded": [
+          "13902"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "PLASMA_VAULT_BASE()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000006d73e66a5486c8aa7dd8a3231f89087ce1d74b49",
+        "decoded": [
+          "0x6d73e66a5486c8aa7dd8a3231f89087ce1d74b49"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "authority()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000c7a910512e398f1d4d0019a9d030c9d5be11a287",
+        "decoded": [
+          "0xc7a910512e398f1d4d0019a9d030c9d5be11a287"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "getPriceOracleMiddleware()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000459d12701f88ce8dcc49c24a9fa747c5fe07e3d7",
+        "decoded": [
+          "0x459d12701f88ce8dcc49c24a9fa747c5fe07e3d7"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getRewardsClaimManagerAddress()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000038ef001b228eb678de4e48b73fea2ca30869f548",
+        "decoded": [
+          "0x38ef001b228eb678de4e48b73fea2ca30869f548"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000800000000000000000000000044d368e85f419c59ac01b7270d234d8bf19df36e00000000000000000000000040036425f36149b5c6e12d371620aae1bc69327500000000000000000000000008095aef82a5b33b5b478d254052618a5366cd78000000000000000000000000da9a20690a185daa3b0fd198c6232234835b6929000000000000000000000000c66c3f5cc5e1550a0ff960c06d630a2fbb80e19d000000000000000000000000b05770874500c7dc981af26afb95c7656e2545c5000000000000000000000000431b0520a01b5ecd516b99f8080acb79fc7da1430000000000000000000000001f657229ec2d261be7dcd63ca82abed334d1f28b",
+        "decoded": [
+          [
+            "0x44d368e85f419c59ac01b7270d234d8bf19df36e",
+            "0x40036425f36149b5c6e12d371620aae1bc693275",
+            "0x08095aef82a5b33b5b478d254052618a5366cd78",
+            "0xda9a20690a185daa3b0fd198c6232234835b6929",
+            "0xc66c3f5cc5e1550a0ff960c06d630a2fbb80e19d",
+            "0xb05770874500c7dc981af26afb95c7656e2545c5",
+            "0x431b0520a01b5ecd516b99f8080acb79fc7da143",
+            "0x1f657229ec2d261be7dcd63ca82abed334d1f28b"
+          ]
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getInstantWithdrawalFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000040036425f36149b5c6e12d371620aae1bc693275",
+        "decoded": [
+          [
+            "0x40036425f36149b5c6e12d371620aae1bc693275"
+          ]
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "getActiveMarketsInBalanceFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000005ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000186a1",
+        "decoded": null,
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getPreHookSelectors()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getManagementFeeData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000df3123247d2e32ac99ff4f0a3c668af5e90d325a0000000000000000000000000000000000000000000000000000000000000082000000000000000000000000000000000000000000000000000000006af45047",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getPerformanceFeeData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000036ec91f0f4c3e167bc341d4a40e5926e137078cf00000000000000000000000000000000000000000000000000000000000003e8",
+        "decoded": null,
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "isMarketsLimitsActivated()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          false
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getTotalSupplyCap()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "decoded": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getInstantWithdrawalFusesParams(address,uint256)",
+      "args": [
+        "0x40036425f36149b5c6e12d371620aae1bc693275",
+        0
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "0xe3e28f04499470bac1dac842aee424a185d14d42"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "7",
+        "0xb81c00eb71a3d629e6f7ba66a26218c418d438b8"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000a",
+        "decoded": [
+          "10"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000e",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000003000000000000000000000000df9cbcb8b57a031e91cae673a6a5786d85ce2ec5000000000000000000000000203a662b0bd271a6ed5a60edfbd04bfce608fd36000000000000000000000000ca52d08737e6af8763a2bf6034b3b03868f24dda",
+        "decoded": null,
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "14",
+        "0x83790d83c23461cd22429276406c4f09db885a85"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "14"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000010",
+        "decoded": [
+          "16"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "14"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": null,
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "14"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002b3e4e34f40ade271b92919cdcf9fcf404a891fb095deb39265f9da01942793eda5d3c0281c3ee0478e94f944766e717f3f801c6effc250bc1bc7b258ad5bed38",
+        "decoded": null,
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "14"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "12",
+        "0x96393acf49769a8c2318635fd27ab69f9c92bd1c"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000005010000000000000000000000203a662b0bd271a6ed5a60edfbd04bfce608fd36010000000000000000000000ca52d08737e6af8763a2bf6034b3b03868f24dda020000000000000000000000203a662b0bd271a6ed5a60edfbd04bfce608fd36020000000000000000000000ca52d08737e6af8763a2bf6034b3b03868f24dda02000000000000000000000001f9894f92ea9224fecc8c35482e20a05de13582",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "100001",
+        "0x71a4c890596d044c6bf52d2d5ffd8879f3637d6f"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "100001"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "100001"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "100001"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000df9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+        "decoded": null,
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "100001"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    }
+  ]
+}

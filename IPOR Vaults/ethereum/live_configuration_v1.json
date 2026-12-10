@@ -1,0 +1,671 @@
+{
+  "chain": "ethereum",
+  "vault": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+  "block": "0x195e31d",
+  "markets": [
+    [
+      "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "0x1da8ba6a01084bb9446c40a548d038a6ef87526f"
+    ],
+    [
+      "49",
+      "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92"
+    ],
+    [
+      "17",
+      "0xe704c12a2eb8e0dc383af728b6163bdb0b7dd1f9"
+    ],
+    [
+      "16",
+      "0x482dbddfe30c0fe610cab2a45ad269f0092592cd"
+    ],
+    [
+      "7",
+      "0x6cebf3e3392d0860ed174402884b941dcbb30654"
+    ],
+    [
+      "12",
+      "0xe9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf"
+    ]
+  ],
+  "queue": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+  "blockDecimal": 26600221,
+  "source": "Live RPC eth_call; balance fuse addresses from vault storage, corroborated by isBalanceFuseSupported",
+  "results": [
+    {
+      "signature": "name()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000f43757276655969656c6420574254430000000000000000000000000000000000",
+        "decoded": [
+          "CurveYield WBTC"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "symbol()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000066379574254430000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "cyWBTC"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "asset()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599",
+        "decoded": [
+          "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "decimals()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000a",
+        "decoded": [
+          "10"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "totalAssets()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000039e",
+        "decoded": [
+          "926"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "totalSupply()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000016a1c",
+        "decoded": [
+          "92700"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "PLASMA_VAULT_BASE()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000ac9850758243a57f90b3e0f1b38b8e87caa25b34",
+        "decoded": [
+          "0xac9850758243a57f90b3e0f1b38b8e87caa25b34"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "authority()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000063de0303fddf536c775c1006b8c8395333658b3f",
+        "decoded": [
+          "0x63de0303fddf536c775c1006b8c8395333658b3f"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getPriceOracleMiddleware()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000f6b4484a3e1d727059a930ed9972e125bf8d6901",
+        "decoded": [
+          "0xf6b4484a3e1d727059a930ed9972e125bf8d6901"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "signature": "getRewardsClaimManagerAddress()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000c82bbf6650ae3f7f05b5263763463fee01c01bf8",
+        "decoded": [
+          "0xc82bbf6650ae3f7f05b5263763463fee01c01bf8"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000009000000000000000000000000415ec245a02b1bcf39db342d3e4693c60a2b60270000000000000000000000002fb9dc217595957309c1d9a3ae277ad4bea15a92000000000000000000000000c50ecef96d6ffe39c9424b364418a00e8f87080c000000000000000000000000817fbed2548b2ec7c01d8976dd32b7a88372eca60000000000000000000000001ab18e86582ba37f52365023526093efd381dd8a0000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e00000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f15840000000000000000000000008131a05c7480d80092feb847c911b230dfb39d33",
+        "decoded": [
+          [
+            "0x415ec245a02b1bcf39db342d3e4693c60a2b6027",
+            "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92",
+            "0xc50ecef96d6ffe39c9424b364418a00e8f87080c",
+            "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6",
+            "0x1ab18e86582ba37f52365023526093efd381dd8a",
+            "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+            "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+            "0xa301d6f34f2c8399e8564681cf675999cc1f1584",
+            "0x8131a05c7480d80092feb847c911b230dfb39d33"
+          ]
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getInstantWithdrawalFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8",
+        "decoded": [
+          [
+            "0x4cc90788595992917f2c0177a8f83ba90f911fc8"
+          ]
+        ],
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "signature": "getActiveMarketsInBalanceFuses()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000006ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000031000000000000000000000000000000000000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000000000000000000000000000000000000c",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getPreHookSelectors()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getManagementFeeData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000096d0451c6799d052ee1839be2f1ec7144d0d719c000000000000000000000000000000000000000000000000000000000000001e000000000000000000000000000000000000000000000000000000006b1665ab",
+        "decoded": null,
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "getPerformanceFeeData()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000004d225e51bfabf6457a45e177ab2ccbdf4d1e2f2800000000000000000000000000000000000000000000000000000000000000c8",
+        "decoded": null,
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "signature": "isMarketsLimitsActivated()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          false
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getTotalSupplyCap()",
+      "args": [],
+      "result": {
+        "ok": true,
+        "returnData": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "decoded": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getInstantWithdrawalFusesParams(address,uint256)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        0
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        "0x1da8ba6a01084bb9446c40a548d038a6ef87526f"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "49",
+        "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "49"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "49"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "49"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "49"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "17",
+        "0xe704c12a2eb8e0dc383af728b6163bdb0b7dd1f9"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "17"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "17"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": null,
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "17"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000215d87bd3c7482e2348338815e059de07daf798a",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "17"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "16",
+        "0x482dbddfe30c0fe610cab2a45ad269f0092592cd"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "16"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "16"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": null,
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "16"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000100000000000000000000000065c9a641afceb9c0e6034e558a319488fa0fa3be",
+        "decoded": null,
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "16"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "7",
+        "0x6cebf3e3392d0860ed174402884b941dcbb30654"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000003000000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000365accfca291e7d3914637abf1f7635db165bb09",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "7"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "signature": "isBalanceFuseSupported(uint256,address)",
+      "args": [
+        "12",
+        "0xe9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "decoded": [
+          true
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "totalAssetsInMarket(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "signature": "getDependencyBalanceGraph(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": null,
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "signature": "getMarketSubstrates(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000a010000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6010000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48010000000000000000000000365accfca291e7d3914637abf1f7635db165bb090100000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599020000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48020000000000000000000000a4a533025fef8d3446e7cb8a434824e1ee865b000200000000000000000000002260fac5e5542a773aa44fbcfedf7c193bc2c599020000000000000000000000085780639cc2cacd35e474e71f4d000e2405d8f6020000000000000000000000365accfca291e7d3914637abf1f7635db165bb0903000000000000000000000000000000000000000000000000b1a2bc2ec50000",
+        "decoded": null,
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "signature": "getMarketLimit(uint256)",
+      "args": [
+        "12"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "ethereum-public-3"
+      }
+    }
+  ]
+}
