@@ -3,6 +3,13 @@ pragma solidity 0.8.28;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IFxnGauge} from "src/interfaces/IFxn.sol";
+import {IBalanceProvider} from "src/interfaces/IBalanceProvider.sol";
+
+// Native getters verified against the deployed SharedLiquidityGauge implementation.
+interface IFXNBoostSnapshotGauge is IFxnGauge {
+    function ve() external view returns (address);
+    function workingBalanceOf(address account) external view returns (uint256);
+}
 
 /// @dev Escrow owns token-unit receipts; accountant owns every financial calculation.
 interface IFXNBoostPaymentReader {
@@ -62,10 +69,13 @@ abstract contract FXNBoostAccountant {
         Terms terms;
         uint64 through;
         uint64 observedAt;
+        uint64 preleaseWorkingBalanceRate; // WAD fraction; zero if no initial LP.
         uint256 deposited;
         uint256 rent;
         uint256 excess;
         uint256 index;
+        uint256 preleaseDepositTotal;
+        uint256 preleaseVeFXN; // Raw native voting-escrow balance, not adjusted/delegated.
     }
     struct Settlement {
         address customer;
@@ -184,7 +194,14 @@ abstract contract FXNBoostAccountant {
         l.terms = t;
         l.through = t.start;
         l.observedAt = t.start;
-        l.deposited = IFxnGauge(t.gauge).balanceOf(t.beneficiary);
+        IFXNBoostSnapshotGauge g = IFXNBoostSnapshotGauge(t.gauge);
+        uint256 deposited = g.balanceOf(t.beneficiary);
+        l.deposited = deposited;
+        l.preleaseDepositTotal = deposited;
+        if (deposited != 0) {
+            l.preleaseWorkingBalanceRate = uint64(Math.mulDiv(g.workingBalanceOf(t.beneficiary), WAD, deposited));
+        }
+        l.preleaseVeFXN = IBalanceProvider(g.ve()).balanceOf(t.beneficiary);
         l.index = active[t.gauge].length;
         active[t.gauge].push(id);
         leaseOf[t.gauge][t.beneficiary] = id;
