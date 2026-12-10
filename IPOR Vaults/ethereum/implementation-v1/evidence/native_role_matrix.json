@@ -1,0 +1,558 @@
+{
+  "block": 26600221,
+  "auth": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+  "manager": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+  "facade": "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+  "safe": "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+  "rows": [
+    {
+      "target": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+      "sig": "execute((address,bytes)[])",
+      "selector": "0xbaae8abf",
+      "role": [
+        "200"
+      ],
+      "manager": [
+        true,
+        "0"
+      ],
+      "facade": [
+        false,
+        "0"
+      ],
+      "safe": [
+        true,
+        "0"
+      ]
+    },
+    {
+      "target": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+      "sig": "updateMarketsBalances(uint256[])",
+      "selector": "0xe9a2e778",
+      "role": [
+        "1000"
+      ],
+      "manager": [
+        true,
+        "0"
+      ],
+      "facade": [
+        false,
+        "0"
+      ],
+      "safe": [
+        false,
+        "0"
+      ]
+    },
+    {
+      "target": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+      "sig": "redeemFromRequest(uint256,address,address)",
+      "selector": "0xa64099d2",
+      "role": [
+        "18446744073709551615"
+      ],
+      "manager": [
+        true,
+        "0"
+      ],
+      "facade": [
+        true,
+        "0"
+      ],
+      "safe": [
+        true,
+        "0"
+      ]
+    },
+    {
+      "target": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "sig": "releaseFunds(uint256,uint256)",
+      "selector": "0xdf7843ae",
+      "role": [
+        "200"
+      ],
+      "manager": [
+        true,
+        "0"
+      ],
+      "facade": [
+        false,
+        "0"
+      ],
+      "safe": [
+        true,
+        "0"
+      ]
+    },
+    {
+      "target": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+      "sig": "grantMarketSubstrates(uint256,bytes32[])",
+      "selector": "0xd1dffb88",
+      "role": [
+        "300"
+      ],
+      "manager": [
+        false,
+        "0"
+      ],
+      "facade": [
+        false,
+        "0"
+      ],
+      "safe": [
+        true,
+        "0"
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "getTargetFunctionRole(address,bytes4)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xbaae8abf"
+      ],
+      "outputs": [
+        "uint64"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xbaae8abf"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xbaae8abf"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xbaae8abf"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "getTargetFunctionRole(address,bytes4)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xe9a2e778"
+      ],
+      "outputs": [
+        "uint64"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xe9a2e778"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xe9a2e778"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xe9a2e778"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "getTargetFunctionRole(address,bytes4)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xa64099d2"
+      ],
+      "outputs": [
+        "uint64"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xa64099d2"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xa64099d2"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xa64099d2"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "getTargetFunctionRole(address,bytes4)",
+      "args": [
+        "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+        "0xdf7843ae"
+      ],
+      "outputs": [
+        "uint64"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+        "0xdf7843ae"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+        "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+        "0xdf7843ae"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+        "0xdf7843ae"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "getTargetFunctionRole(address,bytes4)",
+      "args": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xd1dffb88"
+      ],
+      "outputs": [
+        "uint64"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xd1dffb88"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x40ba4c7004f6c6e92ce26cc6d59b3ed97463b292",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xd1dffb88"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    },
+    {
+      "to": "0x63de0303fddf536c775c1006b8c8395333658b3f",
+      "signature": "canCall(address,address,bytes4)",
+      "args": [
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xd1dffb88"
+      ],
+      "outputs": [
+        "bool",
+        "uint32"
+      ],
+      "blockTag": "0x195e31d"
+    }
+  ],
+  "results": [
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000c8",
+      "decoded": [
+        "200"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "public-rpc-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "private-drpc-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000003e8",
+      "decoded": [
+        "1000"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "ethereum-public-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "ethereum-public-4"
+    },
+    {
+      "ok": true,
+      "returnData": "0x000000000000000000000000000000000000000000000000ffffffffffffffff",
+      "decoded": [
+        "18446744073709551615"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "public-rpc-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "ethereum-public-3"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000c8",
+      "decoded": [
+        "200"
+      ],
+      "provider": "private-drpc-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "ethereum-public-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "ethereum-public-2"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x000000000000000000000000000000000000000000000000000000000000012c",
+      "decoded": [
+        "300"
+      ],
+      "provider": "public-rpc-1"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "ethereum-public-4"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        false,
+        "0"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        true,
+        "0"
+      ],
+      "provider": "private-drpc-1"
+    }
+  ]
+}
