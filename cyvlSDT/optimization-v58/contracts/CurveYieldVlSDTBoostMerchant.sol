@@ -187,7 +187,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Existing premium over the arithmetic mean of the last four completed epochs.
-    function aladdinMinimumPriceInSDT() external view returns (uint256) {
+    function aladdinMinimumPriceInSDT() public view returns (uint256) {
         (, uint256 sumRate) = this.aladdinRateSum(4);
         return Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
     }
@@ -205,11 +205,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Validated posting or fill price. The raw configured prices remain readable.
-    function salePricePerWeek(bool fill) external view returns (uint256 price) {
+    function salePricePerWeek(bool fill) public view returns (uint256 price) {
         price = fill ? minimumFillPricePerWeek : postPricePerWeek;
         if (price == 0) revert InvalidPriceRange();
         uint256 fee = MARKETPLACE().feeBps();
-        if (fee >= BPS || Math.mulDiv(priceInSDT(price), BPS - fee, BPS) < this.aladdinMinimumPriceInSDT())
+        if (fee >= BPS || Math.mulDiv(priceInSDT(price), BPS - fee, BPS) < aladdinMinimumPriceInSDT())
             revert BelowAladdinPremium();
     }
 
@@ -230,9 +230,9 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function quoteLease(uint256 boostAmount, uint256 durationWeeks)
-        external view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
+        public view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
         _checkLeaseAmount(boostAmount);
-        pricePerWeek = this.salePricePerWeek(false);
+        pricePerWeek = salePricePerWeek(false);
         // Price every unit at post-lease utilization; the base rate doubles at full capacity.
         (uint256 cap,, uint256 available) = LOCKER.boostCapacity(BoostLane.Merchant);
         if (boostAmount > available) revert InsufficientBoostCapacity();
@@ -250,7 +250,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         // Aladdin's proxy is an internal route selector, never a direct lease buyer.
         if (recipient == address(ALADDIN)) revert InvalidOffer();
         if (block.timestamp > deadline) revert DeadlineExpired();
-        (uint256 price, uint256 end, uint256 due) = this.quoteLease(boostAmount, durationWeeks);
+        (uint256 price, uint256 end, uint256 due) = quoteLease(boostAmount, durationWeeks);
         if (due > maxPayment) revert MaximumPaymentExceeded();
         payment = due;
         endtime = end;
@@ -276,7 +276,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             if (minDuration == 0 || maxDuration < minDuration || maxDuration > MAX_MARKETPLACE_LISTING_WEEKS)
                 revert InvalidDuration();
         }
-        if (id == 0 || amount != 0) price = this.salePricePerWeek(false);
+        if (id == 0 || amount != 0) price = salePricePerWeek(false);
         uint256 result = _execute(BoostAction.Listing, abi.encode(id, amount, price, minDuration, maxDuration, expiry));
         if (id == 0) emit MarketplaceListingCreated(result, USDC, amount, price);
         else if (amount != 0) emit MarketplaceListingUpdated(id, amount, price);
@@ -300,7 +300,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 marketFee = MARKETPLACE().feeBps();
         if (marketFee >= BPS) return false;
         uint256 netBps = BPS - marketFee;
-        uint256 aladdinMin = this.aladdinMinimumPriceInSDT();
+        uint256 aladdinMin = aladdinMinimumPriceInSDT();
         if (Math.mulDiv(priceInSDT(offer.pricePerWeek), netBps, BPS) < aladdinMin) return false;
         // The configured floor must independently satisfy the premium.
         if (Math.mulDiv(priceInSDT(minimumFillPricePerWeek), netBps, BPS) < aladdinMin)

@@ -60,7 +60,7 @@ jobs:
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
           26c6d090f17f9e89e56f339c5bfb998571058e2181bde4f8f85085a9957084fa  contracts/CurveYieldVlSDTLocker.sol
-          0e5ffa255c08d18ae241ddfc42cad41c25a03d53935d6d5bd49db2077dd5a62e  contracts/CurveYieldVlSDTBoostMerchant.sol
+          d00953762396630a877cd2afb5d3831e7214bdadb3e70308f358b8eea2bfad34  contracts/CurveYieldVlSDTBoostMerchant.sol
           6e425d921f027cfbc6ea92bc9895db7ead6aa8e127061fe80f4dd5626beddb1a  contracts/interfaces/ICurveYield.sol
           8693022ab2b33b18dc5da31ce6e46283e7a66531ca4a4576e7ce79e098ccf9b3  contracts/interfaces/IStakeDao.sol
           EOF
