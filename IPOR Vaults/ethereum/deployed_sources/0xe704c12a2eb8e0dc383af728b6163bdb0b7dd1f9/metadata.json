@@ -1,0 +1,111 @@
+{
+  "chain": "ethereum",
+  "address": "0xe704c12a2eb8e0dc383af728b6163bdb0b7dd1f9",
+  "isContract": true,
+  "bytecodeBytes": 1465,
+  "codeHash": "0x5a40ad2f90d2dfc4aa5dae319590d1bf3624e6d705c11bfcbdf1918d1a1f03a1",
+  "verified": true,
+  "contractName": "ConvexFXGaugeBalanceFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000000000000000000000000000000000000000000011000000000000000000000000db95d646012bb87ac2e6cd63eab2c42323c1f5af",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "registry_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "PID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "REGISTRY",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 133409,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:58:07.578Z",
+  "explorer": "https://etherscan.io/address/0xe704c12a2eb8e0dc383af728b6163bdb0b7dd1f9#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/IFuseCommon.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol",
+    "contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol",
+    "contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol",
+    "contracts/libraries/PlasmaVaultStorageLib.sol",
+    "contracts/libraries/TypeConversionLib.sol",
+    "contracts/transient_storage/TransientStorageLib.sol",
+    "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol",
+    "lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Permit.sol",
+    "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol",
+    "lib/openzeppelin-contracts/contracts/utils/Address.sol",
+    "lib/openzeppelin-contracts/contracts/utils/math/Math.sol"
+  ],
+  "primaryUnit": "contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol"
+}

@@ -1,0 +1,72 @@
+{
+  "chain": "ethereum",
+  "address": "0x482dbddfe30c0fe610cab2a45ad269f0092592cd",
+  "isContract": true,
+  "bytecodeBytes": 873,
+  "codeHash": "0x6d9b2be26f12bdefeeabea89f6cee9f3fcc21da8446e1c88d2ad116bdd826a23",
+  "verified": true,
+  "contractName": "FxSPCurveBalanceFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000000000000000000000000000000000000000000010",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 91316,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:58:08.574Z",
+  "explorer": "https://etherscan.io/address/0x482dbddfe30c0fe610cab2a45ad269f0092592cd#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol",
+    "contracts/libraries/PlasmaVaultStorageLib.sol",
+    "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol",
+    "lib/openzeppelin-contracts/contracts/utils/math/Math.sol"
+  ],
+  "primaryUnit": "contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol"
+}

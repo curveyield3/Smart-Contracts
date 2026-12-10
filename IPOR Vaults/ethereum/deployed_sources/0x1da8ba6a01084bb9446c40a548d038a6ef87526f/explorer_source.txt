@@ -1,0 +1,77 @@
+{{
+  "language": "Solidity",
+  "sources": {
+    "lib/ipor-fusion/contracts/fuses/ZeroBalanceFuse.sol": {
+      "content": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.30;\n\nimport {IMarketBalanceFuse} from \"./IMarketBalanceFuse.sol\";\n\n/**\n * @title ZeroBalanceFuse\n * @dev A smart contract that implements the IMarketBalanceFuse interface.\n *      The returned zero balance indicates that it is ignored in balance calculations for the associated market.\n */\ncontract ZeroBalanceFuse is IMarketBalanceFuse {\n    uint256 public immutable MARKET_ID;\n\n    constructor(uint256 marketId_) {\n        MARKET_ID = marketId_;\n    }\n\n    /**\n     * @notice Returns the balance of the associated plasma vault in USD.\n     * @dev This implementation always returns 0, as the balance is ignored for this specific market fuse.\n     * @return uint256 Always returns 0, represented in 18 decimals.\n     */\n    function balanceOf() external pure override returns (uint256) {\n        return 0;\n    }\n}\n"
+    },
+    "lib/ipor-fusion/contracts/fuses/IMarketBalanceFuse.sol": {
+      "content": "// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.30;\n\n/// @title Interface for Fuses responsible for providing the balance of the PlasmaVault address in the market in USD\ninterface IMarketBalanceFuse {\n    /// @notice Get the balance of the Plasma Vault in the market in USD\n    /// @dev Notice! Every Balance Fuse have to implement this exact function signature, because it is used by Plasma Vault engine\n    /// @return balanceValue The balance of the Plasma Vault in the market in USD, represented in 18 decimals\n    function balanceOf() external returns (uint256 balanceValue);\n}\n"
+    }
+  },
+  "settings": {
+    "remappings": [
+      "@openzeppelin/=lib/ipor-fusion/node_modules/@openzeppelin/",
+      "@chainlink/=lib/ipor-fusion/node_modules/@chainlink/",
+      "@uniswap/v4-core/=lib/ipor-fusion/node_modules/@uniswap/v4-core/",
+      "eth-gas-reporter/=node_modules/eth-gas-reporter/",
+      "ds-test/=lib/forge-std/lib/ds-test/src/",
+      "forge-std/=lib/forge-std/src/",
+      "@ipor-protocol-deploy/=contracts/",
+      "@ipor-fusion/=lib/ipor-fusion/",
+      "@ipor-protocol/=lib/ipor-protocol/",
+      "scripts/=scripts/",
+      "@eth-optimism/=lib/ipor-fusion/node_modules/@eth-optimism/",
+      "@ethereum-vault-connector/=lib/ipor-fusion/node_modules/ethereum-vault-connector/",
+      "@layerzerolabs/lz-evm-messagelib-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/messagelib/contracts/",
+      "@layerzerolabs/lz-evm-oapp-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/oapp/contracts/",
+      "@layerzerolabs/lz-evm-protocol-v2/contracts/=lib/ipor-fusion/contracts/vendor/layerzero/protocol/contracts/",
+      "@morpho-org/=lib/ipor-fusion/node_modules/@morpho-org/",
+      "@pendle/=lib/ipor-fusion/node_modules/@pendle/",
+      "@prb/test/=lib/ipor-fusion/lib/foundry-random/lib/prb-test/src/",
+      "@scroll-tech/=lib/ipor-fusion/node_modules/@scroll-tech/",
+      "@stargatefinance/stg-evm-v2/=lib/ipor-fusion/contracts/vendor/stargate/",
+      "@uniswap/v3-core/=lib/ipor-fusion/node_modules/@uniswap/v3-core/",
+      "CramBit/=lib/ipor-fusion/lib/foundry-random/lib/CramBit/",
+      "abdk-libraries-solidity/=node_modules/abdk-libraries-solidity/",
+      "base64-sol/=lib/ipor-fusion/node_modules/base64-sol/",
+      "crambit/=lib/ipor-fusion/lib/foundry-random/lib/CramBit/src/",
+      "erc4626-tests/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/openzeppelin-contracts/lib/erc4626-tests/",
+      "ethereum-vault-connector/=lib/ipor-fusion/node_modules/ethereum-vault-connector/",
+      "foundry-random/=lib/ipor-fusion/lib/foundry-random/src/",
+      "hardhat-deploy/=node_modules/hardhat-deploy/",
+      "hardhat/=node_modules/hardhat/",
+      "ipor-fusion/=lib/ipor-fusion/contracts/",
+      "openzeppelin-contracts/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/openzeppelin-contracts/",
+      "openzeppelin/=lib/ipor-fusion/node_modules/ethereum-vault-connector/lib/openzeppelin-contracts/contracts/",
+      "prb-test/=lib/ipor-fusion/lib/foundry-random/lib/prb-test/src/",
+      "solady/=lib/ipor-fusion/contracts/vendor/solady/src/",
+      "solidity-bytes-utils/=lib/ipor-fusion/contracts/vendor/solidity-bytes-utils/",
+      "solmate/=lib/ipor-fusion/node_modules/@uniswap/v4-core/lib/solmate/",
+      "src/=lib/ipor-fusion/lib/foundry-random/src/",
+      "test/=lib/ipor-fusion/test/fuses/hypercore/simulation/src/"
+    ],
+    "optimizer": {
+      "enabled": true,
+      "runs": 1000000
+    },
+    "metadata": {
+      "useLiteralContent": false,
+      "bytecodeHash": "ipfs",
+      "appendCBOR": true
+    },
+    "outputSelection": {
+      "*": {
+        "*": [
+          "evm.bytecode",
+          "evm.deployedBytecode",
+          "devdoc",
+          "userdoc",
+          "metadata",
+          "abi"
+        ]
+      }
+    },
+    "evmVersion": "cancun",
+    "viaIR": false
+  }
+}}

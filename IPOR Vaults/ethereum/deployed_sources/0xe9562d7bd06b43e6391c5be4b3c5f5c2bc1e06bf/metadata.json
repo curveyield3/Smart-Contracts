@@ -1,0 +1,68 @@
+{
+  "chain": "ethereum",
+  "address": "0xe9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf",
+  "isContract": true,
+  "bytecodeBytes": 167,
+  "codeHash": "0x378b8cc179fa8f344a9d9ba707039f529b86ee0ff8f1db87f45f05ad59a0f3df",
+  "verified": true,
+  "contractName": "ZeroBalanceFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "000000000000000000000000000000000000000000000000000000000000000c",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 3516,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:58:10.151Z",
+  "explorer": "https://etherscan.io/address/0xe9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/ZeroBalanceFuse.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol"
+  ],
+  "primaryUnit": "contracts/fuses/ZeroBalanceFuse.sol"
+}

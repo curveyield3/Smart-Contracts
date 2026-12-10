@@ -1,0 +1,165 @@
+{
+  "chain": "ethereum",
+  "address": "0x415ec245a02b1bcf39db342d3e4693c60a2b6027",
+  "isContract": true,
+  "bytecodeBytes": 2109,
+  "codeHash": "0x100e5453537abd76bc9c50d45ddccc016e4a430c098be1199e72068a341a504d",
+  "verified": true,
+  "contractName": "BurnRequestFeeFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "target",
+          "type": "address"
+        }
+      ],
+      "name": "AddressEmptyCode",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "BurnRequestFeeExitNotImplemented",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "BurnRequestFeePlasmaVaultBaseNotSet",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "BurnRequestFeeWithdrawManagerNotSet",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedInnerCall",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "BurnRequestFeeEnter",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "amount",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct BurnRequestFeeDataEnter",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "enter",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "enterTransient",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "exit",
+      "outputs": [],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "exitTransient",
+      "outputs": [],
+      "stateMutability": "pure",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 89511,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:58:10.930Z",
+  "explorer": "https://etherscan.io/address/0x415ec245a02b1bcf39db342d3e4693c60a2b6027#code",
+  "recoveredCompleteUnits": [
+    "lib/ipor-fusion/contracts/fuses/burn_request_fee/BurnRequestFeeFuse.sol",
+    "lib/ipor-fusion/contracts/fuses/IFuse.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/Address.sol",
+    "lib/ipor-fusion/contracts/libraries/PlasmaVaultStorageLib.sol",
+    "lib/ipor-fusion/contracts/transient_storage/TransientStorageLib.sol",
+    "lib/ipor-fusion/contracts/libraries/TypeConversionLib.sol",
+    "lib/ipor-fusion/contracts/interfaces/IPlasmaVaultBase.sol",
+    "lib/ipor-fusion/contracts/fuses/IFuseCommon.sol"
+  ],
+  "primaryUnit": "lib/ipor-fusion/contracts/fuses/burn_request_fee/BurnRequestFeeFuse.sol"
+}

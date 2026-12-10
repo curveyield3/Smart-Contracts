@@ -1,0 +1,78 @@
+{
+  "chain": "ethereum",
+  "address": "0x6cebf3e3392d0860ed174402884b941dcbb30654",
+  "isContract": true,
+  "bytecodeBytes": 1885,
+  "codeHash": "0xf270b6b5ded0c3230797c7018f557d4914d2ba6a4f319653fb270ce5fef69d13",
+  "verified": true,
+  "contractName": "ERC20BalanceFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000000000000000000000000000000000000000000007",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 208174,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:58:09.119Z",
+  "explorer": "https://etherscan.io/address/0x6cebf3e3392d0860ed174402884b941dcbb30654#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/erc20/Erc20BalanceFuse.sol",
+    "node_modules/@openzeppelin/contracts/interfaces/IERC20.sol",
+    "node_modules/@openzeppelin/contracts/interfaces/IERC4626.sol",
+    "node_modules/@openzeppelin/contracts/interfaces/IERC20Metadata.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/price_oracle/IPriceOracleMiddleware.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol",
+    "contracts/libraries/math/IporMath.sol",
+    "contracts/libraries/PlasmaVaultLib.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/IERC20.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol",
+    "contracts/libraries/PlasmaVaultStorageLib.sol"
+  ],
+  "primaryUnit": "contracts/fuses/erc20/Erc20BalanceFuse.sol"
+}
