@@ -1,4 +1,4 @@
-# Source index and provenance — v1
+# Source index and provenance — v2
 
 ## Primary authorities
 - [IPOR Fusion documentation](https://ipor.io/docs) and [LLM reference index](https://ipor.io/llms.txt) (accessible 2026-12-10). The index states that source and chain ABI records take precedence over docs, fuses execute in the vault context, and cached market valuations must not duplicate economic holdings.
@@ -23,3 +23,8 @@
 - Historical custom Katana withdrawal manager no longer active; live native WithdrawManager source recovered. Prior custom manager CID lookup inaccessible; do not spend effort rebuilding historical inactive code.
 - The old instant-withdrawal documentation URL was inaccessible in this web session; the official LLM index and accounting documentation were accessible. Not every documentation page was reread in this turn. No frontend calculation was independently verified.
 - External Morpho, f(x), Convex and nested-vault dependency closure and full source packages beyond captured explorer payloads remain to be reconciled before building. No private credentials, tests or deployment operations included.
+
+## 2026-12-10 continuation
+- [Exact v69 source manifest](../ethereum/baseline-v69/SOURCE_MANIFEST_v1.json) now contains the complete 31-unit contract/library source baseline and original compiler profile, 32/32 matched Git blobs. All 11 deployed custom primary sources match byte-for-byte. SafeCast source recovered from [OpenZeppelin v4.9.6](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v4.9.6/contracts/utils/math/SafeCast.sol), exact hash match.
+- Current [IPOR market components](https://ipor.io/docs/build-on-fusion/integrating-a-new-market/market-components), [coding standard](https://ipor.io/docs/build-on-fusion/integrating-a-new-market/coding-standard), [security requirements](https://ipor.io/docs/build-on-fusion/integrating-a-new-market/security-requirements) reviewed; see [repair design](../REPAIR_DESIGN.md).
+- Additional recovery attempts: Sourcify v2 and [Katana official Blockscout explorer](https://explorer.katanarpc.com/) API for both unverified addresses inaccessible. Opera list-tabs returned no browser response. Historical source searches yielded no exact current Katana match.

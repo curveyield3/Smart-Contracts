@@ -1,4 +1,4 @@
-# IPOR Vaults — repair evidence and handoff (v1)
+# IPOR Vaults — repair evidence and handoff (v2)
 
 **2026-12-10.** User-authorized shared work folder for Ethereum cyWBTC and Katana cyvbWBTC. Katana is the correctly configured strategy reference specified by the user. This folder archives evidence; no active Solidity files, tests, workflows, live contracts or configuration have been changed by the collection.
 
@@ -75,3 +75,6 @@ Katana gaps: 0x40036425f36149b5c6e12d371620aae1bc693275 (22,383-byte custom stra
 ## Status
 
 Collection and configuration comparison completed for the recorded scope. Exact full source recovery remains partial, so implementation, recompilation, frontend validation and migration are still unchecked. No existing source or live configuration was changed.
+
+## Continuation — 2026-12-10
+The [repair design](REPAIR_DESIGN.md) records IPOR standards and the exposure ownership matrix. The [Ethereum v69 source baseline](ethereum/baseline-v69/SOURCE_MANIFEST_v1.json) is now reconstructed and 32/32 files hash-matched, including all 31 Solidity source units. The original 11 custom deployed source files match explorer source exactly. New [Ethereum pool reads](ethereum/live_fxmint_pool_v1.json) and [Katana Morpho position reads](katana/live_morpho_positions_v1.json) extend the pinned configuration evidence. See the updated checklist for remaining work; no candidate production repair or compilation has been performed.
