@@ -1,0 +1,154 @@
+{
+  "chain": "ethereum",
+  "address": "0xfce9a44b09fc4d8865f5c35fb512b4e12725cd7e",
+  "isContract": true,
+  "bytecodeBytes": 1131,
+  "codeHash": "0x90dc901ba641b8def697adf05312c8fc6327a7569001fd95cb2622f15acbcd65",
+  "verified": true,
+  "contractName": "FXNPriceFeedEthereum",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "",
+  "abi": [
+    {
+      "inputs": [],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidETHFeed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidFXNPrice",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidPool",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "StaleETHFeed",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "ETH_USD_CHAINLINK",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "FXN",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "FXN_WETH_POOL",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "WETH",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "decimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "latestRoundData",
+      "outputs": [
+        {
+          "internalType": "uint80",
+          "name": "roundId",
+          "type": "uint80"
+        },
+        {
+          "internalType": "int256",
+          "name": "answer",
+          "type": "int256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "startedAt",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "updatedAt",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint80",
+          "name": "answeredInRound",
+          "type": "uint80"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 17304,
+  "sourceTruncated": false,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T14:05:26.152Z",
+  "explorer": "https://etherscan.io/address/0xfce9a44b09fc4d8865f5c35fb512b4e12725cd7e#code",
+  "recoveredCompleteUnits": [
+    "contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol",
+    "lib/openzeppelin-contracts/contracts/utils/math/Math.sol"
+  ],
+  "primaryUnit": "contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol"
+}
