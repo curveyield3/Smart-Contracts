@@ -1,0 +1,60 @@
+{
+  "chainId": 1,
+  "block": 26600221,
+  "asset": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+  "oracle": "0xf6b4484a3e1d727059a930ed9972e125bf8d6901",
+  "observedAt": "2026-12-10T14:38:00.164Z",
+  "results": [
+    {
+      "ok": true,
+      "returnData": "0x0000000000000000000000000000000000000000000000000e0b88ab81d81fb7",
+      "decoded": [
+        "1012052811474018231"
+      ],
+      "provider": "private-ethereum-rpc"
+    },
+    {
+      "ok": true,
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000012",
+      "decoded": [
+        "18"
+      ],
+      "provider": "private-drpc-1"
+    },
+    {
+      "ok": false,
+      "error": {
+        "code": "CONTRACT_REVERT",
+        "source": "contract",
+        "message": "execution reverted",
+        "details": {
+          "chain": "ethereum",
+          "method": "eth_call",
+          "attempts": [
+            {
+              "provider": "ethereum-public-1",
+              "error": {
+                "code": "CONTRACT_REVERT",
+                "source": "contract",
+                "message": "execution reverted",
+                "details": {
+                  "rpcCode": 3,
+                  "revertData": "0x24a01144",
+                  "retryable": false
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "ok": true,
+      "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "decoded": [
+        "0x0000000000000000000000000000000000000000"
+      ],
+      "provider": "ethereum-public-2"
+    }
+  ]
+}

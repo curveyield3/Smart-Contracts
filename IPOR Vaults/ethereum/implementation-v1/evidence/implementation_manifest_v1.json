@@ -1,0 +1,304 @@
+{
+  "branch": "ipor-ethereum-repair-v1",
+  "sourceCommit": "324c8a91cdf0a2b3faee668246f7bc14a920aed7",
+  "mainCommit": "f4cfdce4bfc640600abfad4a49d081fd162817aa",
+  "files": [
+    {
+      "file": "contracts/fuses/IFuseCommon.sol",
+      "sha": "320a367a6523b7fcc3fdb1eadbc16f85b701bf53",
+      "baseline": "320a367a6523b7fcc3fdb1eadbc16f85b701bf53",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/IFuseInstantWithdraw.sol",
+      "sha": "bfa98f6370b1e92af2c07624a1b333fb0c423eec",
+      "baseline": "bfa98f6370b1e92af2c07624a1b333fb0c423eec",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/IMarketBalanceFuse.sol",
+      "sha": "4487e9c049bc70d7dd9e983b94b20392ba30e46c",
+      "baseline": "4487e9c049bc70d7dd9e983b94b20392ba30e46c",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/ZeroBalanceFuse.sol",
+      "sha": "e0b6f1e667b6d194616704daa5eefc314aa524d7",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol",
+      "sha": "efe24716a909d1cb1445184050b60b9bcc8230d0",
+      "baseline": "2595890e4d04e4e5dcec656b9a86d8dc961906cb",
+      "status": "modified"
+    },
+    {
+      "file": "contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol",
+      "sha": "a58f90e5808940e05753267fb10e07f58a9bddaf",
+      "baseline": "a58f90e5808940e05753267fb10e07f58a9bddaf",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/erc20/Erc20BalanceFuse.sol",
+      "sha": "a7ac821564a59a96228fee84428fc428af0a2d72",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "contracts/fuses/fxmint/FXMintActionFuse.sol",
+      "sha": "71e6927ebee9cbf94d44cdf2a6a7bf39534db87e",
+      "baseline": "71e6927ebee9cbf94d44cdf2a6a7bf39534db87e",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxmint/FXMintBalanceFuse.sol",
+      "sha": "dcb368e08bf9e77f4574b68e8d1ebad0e3bd90a1",
+      "baseline": "dcb368e08bf9e77f4574b68e8d1ebad0e3bd90a1",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxmint/FXMintLTVManager.sol",
+      "sha": "2ac45739c5dc2ec916ce2629bdf21ede5ef8e6bb",
+      "baseline": "2ac45739c5dc2ec916ce2629bdf21ede5ef8e6bb",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxmint/cyWBTCHarvestFuse.sol",
+      "sha": "6d6442834d34332426008b442df4c9ef424870ae",
+      "baseline": "6d6442834d34332426008b442df4c9ef424870ae",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxmint/cyWBTCMigrateFuse.sol",
+      "sha": "fed983b07e86b5b7357d025576dd353af856f4e6",
+      "baseline": "fed983b07e86b5b7357d025576dd353af856f4e6",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol",
+      "sha": "4383f2e9a54bfcec2663ba1efc5f6c4905fead0c",
+      "baseline": "4383f2e9a54bfcec2663ba1efc5f6c4905fead0c",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol",
+      "sha": "217a4cbb83d9b222e3b13d046e6b4203c8d94e1a",
+      "baseline": "4f2eeed4ca9d55d25cd64c827211436744bb8458",
+      "status": "modified"
+    },
+    {
+      "file": "contracts/fuses/fxsp/FxSPSupplyFuse.sol",
+      "sha": "33358fd52cb21560241166630516428f31f881b3",
+      "baseline": "33358fd52cb21560241166630516428f31f881b3",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/interfaces/IPlasmaVault.sol",
+      "sha": "ea976f79d849945b7c1d76a0fe402b01db7edcee",
+      "baseline": "ea976f79d849945b7c1d76a0fe402b01db7edcee",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/FuseStorageLib.sol",
+      "sha": "6f8246bcf3c1cca6ed695cd97f29db3a9c6d1ab9",
+      "baseline": "6f8246bcf3c1cca6ed695cd97f29db3a9c6d1ab9",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/FusesLib.sol",
+      "sha": "cd3f77dac087a5cd30922d5263857a73532c814e",
+      "baseline": "cd3f77dac087a5cd30922d5263857a73532c814e",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/PlasmaVaultConfigLib.sol",
+      "sha": "7b23fa9f0d5bed277b75d0a152810a49915ec5b9",
+      "baseline": "7b23fa9f0d5bed277b75d0a152810a49915ec5b9",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/PlasmaVaultLib.sol",
+      "sha": "76c66c4587f89eda708b8106d7509d99f3602302",
+      "baseline": "76c66c4587f89eda708b8106d7509d99f3602302",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/PlasmaVaultStorageLib.sol",
+      "sha": "f786961801dc0359e7c4b1a8aeaac76696aeb77a",
+      "baseline": "f786961801dc0359e7c4b1a8aeaac76696aeb77a",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/TypeConversionLib.sol",
+      "sha": "dbdceee81a6e31e6c7b0e2bf7a80b765deacc09b",
+      "baseline": "dbdceee81a6e31e6c7b0e2bf7a80b765deacc09b",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/errors/Errors.sol",
+      "sha": "925e161dd70005de032304756cb9ec49b40fedd9",
+      "baseline": "925e161dd70005de032304756cb9ec49b40fedd9",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/libraries/math/IporMath.sol",
+      "sha": "36497f1e96818d86e00b803a6769ffa1a8843af2",
+      "baseline": "36497f1e96818d86e00b803a6769ffa1a8843af2",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/price_oracle/IPriceOracleMiddleware.sol",
+      "sha": "cc3b6d82535431010d70898ecba157d3f42cdf38",
+      "baseline": "cc3b6d82535431010d70898ecba157d3f42cdf38",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/price_oracle/price_feed/FXNPriceFeedEthereum_v1.sol",
+      "sha": "c6eb4aad5a6680a8e141243404065b8c121aa96c",
+      "baseline": "c6eb4aad5a6680a8e141243404065b8c121aa96c",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "contracts/transient_storage/TransientStorageLib.sol",
+      "sha": "cf67490171ca59d9d96709829d2a636bf32916df",
+      "baseline": "cf67490171ca59d9d96709829d2a636bf32916df",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "evidence/counterpart_0x16b334f2644cc00b85db1a1eff0c2c395e00c28d.json",
+      "sha": "45519c2f9c4c599ad91e1c1f50f7c98e496cdff4",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x250893ca4ba5d05626c785e8da758026928fcd24.json",
+      "sha": "4d809f740ef19aaee3f1b81c3b1ccf1b0714a9dd",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x25739865593fa498e92d91e62019dbc051bdc993.json",
+      "sha": "d5150ab4de24a9e9ed14cf6012a3e7160a7635a2",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x65c9a641afceb9c0e6034e558a319488fa0fa3be.json",
+      "sha": "8e9368b527bc90d089365b3db4ced2f7c53eb027",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x67a94c63689cda730e99491d29e56acd247e5430.json",
+      "sha": "41ee7a9f8c992e7f84e4aaaaddf5eff83854fa94",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x67a94c63689cda730e99491d29e56acd247e5430.sol.txt",
+      "sha": "8454f4db030d19ad2d4ed957fcd2f933053cafd9",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0x9cfefd90d4c8428d4cbac9baaa6d52c6ba7897f9.json",
+      "sha": "00741e8677a4a50815c55bbc673214d387fa242a",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0xa70dddb8ddd06b1c26061d998e041748b18ecf85.json",
+      "sha": "d1444993048fcafb704665e3210b8394d2a4cf5a",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0xab709e26fa6b0a30c119d8c55b887ded24952473.json",
+      "sha": "92cb6cf18ab401c0775ae5379230b12d99e30b21",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/counterpart_0xb3c90e64eb6f456a5f5c17aa99b6aeca6f4a6390.json",
+      "sha": "3f2f560953cd6eec5b5b1e1d1b91ef025decb1b3",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "evidence/native_role_matrix.json",
+      "sha": "0aa99711ab7d7aa0652c53dee08c2fbb5f9ec019",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "foundry.toml",
+      "sha": "41db6a1eb67d2980d526ad9a5bc0b5bd03ecbf98",
+      "baseline": "3b449ae4a26ba28511eea26adfa5d9d43b5caba2",
+      "status": "modified"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/interfaces/IERC20.sol",
+      "sha": "a819316d10d736a5469f949eb02b66fee3832e14",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/interfaces/IERC20Metadata.sol",
+      "sha": "aa5c639101cd6774c81b548c4fc4cbd5fa57391b",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/interfaces/IERC4626.sol",
+      "sha": "77dd96a050e49751735572b8bfd829f7641d4ef8",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol",
+      "sha": "6d5b4e9f1968c2af847980b1bdbfd75511f26f22",
+      "baseline": "6d5b4e9f1968c2af847980b1bdbfd75511f26f22",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Metadata.sol",
+      "sha": "83ba6ac5ed12a58f84082045d4dae3fc45608fb9",
+      "baseline": null,
+      "status": "new"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/token/ERC20/extensions/IERC20Permit.sol",
+      "sha": "ec2b5483c7183fc201d401afee3f0cdc759c7139",
+      "baseline": "ec2b5483c7183fc201d401afee3f0cdc759c7139",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol",
+      "sha": "d4bcd9888f2e570cc3624dc5ced2f640c48bebe6",
+      "baseline": "d4bcd9888f2e570cc3624dc5ced2f640c48bebe6",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/utils/Address.sol",
+      "sha": "0791a66a73d0deb3b04bbf4b983670877cdc5705",
+      "baseline": "0791a66a73d0deb3b04bbf4b983670877cdc5705",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/utils/math/Math.sol",
+      "sha": "551b1a5126b3b8095bb67449b33f550ccffafe41",
+      "baseline": "551b1a5126b3b8095bb67449b33f550ccffafe41",
+      "status": "unchanged baseline copy"
+    },
+    {
+      "file": "lib/openzeppelin-contracts/contracts/utils/math/SafeCast.sol",
+      "sha": "435a5f9450bdfa1f03c990faf19883fe6924c239",
+      "baseline": "435a5f9450bdfa1f03c990faf19883fe6924c239",
+      "status": "unchanged baseline copy"
+    }
+  ],
+  "qualification": "not run",
+  "mainnet": "no mutations",
+  "katana": "unchanged"
+}
