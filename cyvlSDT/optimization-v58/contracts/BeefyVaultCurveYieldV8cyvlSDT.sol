@@ -42,6 +42,11 @@ interface IEmergencyDualFXNMasterV54 {
     function emergencyWithdraw(uint256 amount) external;
 }
 
+// This candidate vault binds only to the cyvlSDT revenue strategy, not the old shared SDT vault.
+interface IRevenueGrossBalance {
+    function grossBalanceOf() external view returns (uint256);
+}
+
 contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeable, OwnableUpgradeable {
     using SafeERC20 for IERC20;
     error QueueDisabled();
@@ -180,6 +185,11 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         return want().balanceOf(address(this)) + strategy.balanceOf();
     }
 
+    /// @dev The final shareholder must not leave still-locked harvest proceeds behind.
+    function _grossBalance() private view returns (uint256) {
+        return want().balanceOf(address(this)) + IRevenueGrossBalance(address(strategy)).grossBalanceOf();
+    }
+
     function available() public view returns (uint256) {
         return want().balanceOf(address(this));
     }
@@ -246,12 +256,17 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         supply = totalSupply();
         if (supply == 0) return (assets, 0, 0);
         pool = balance();
+        if (assets >= pool) {
+            uint256 gross = _grossBalance();
+            if (assets == gross) return (supply, supply, gross);
+        }
         if (!(pool != 0)) revert VaultEmptyNav();
         shares = Math.mulDiv(assets, supply, pool, Math.Rounding.Up);
     }
 
     /// @notice Assets represented by shares, without exit fees.
     function previewRedeem(uint256 shares) public view returns (uint256) {
+        if (shares != 0 && shares == totalSupply()) return _grossBalance();
         return convertToAssets(shares);
     }
 
@@ -496,7 +511,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         if (msg.sender != owner) _spendAllowance(owner, msg.sender, _shares);
         uint256 supply = (exactAssets != 0) ? quotedSupply : totalSupply();
         uint256 pool = (exactAssets != 0) ? quotedPool : balance();
-        uint256 r = (pool * _shares) / supply;
+        uint256 r = _shares == supply ? _grossBalance() : Math.mulDiv(pool, _shares, supply);
         _burn(owner, _shares);
         uint256 remainingSupply = supply - _shares;
 

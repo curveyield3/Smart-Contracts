@@ -1,15 +1,18 @@
-name: cyvlSDT simplification v2 vault compile only
+name: cyvlSDT simplification v3 vault and Safe compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v2]
+    branches: [cyvlsdt-simplification-v3]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
+      - cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeModule.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeOwner.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldRevenueStrategyV8.sol
       - cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v2
+  group: cyvlsdt-simplification-v3
   cancel-in-progress: false
 jobs:
   compile:
@@ -36,22 +39,30 @@ jobs:
           7d01c71a7ba5ea78afe469d1d13fbe22dd33ae5e6bc2d91b031720103d7cc47f  foundry.toml
           2ba73adf9ba847ae9818b4b4d3d419c2b4af70d5807786b97a4c9d173e4ae7c4  package.json
           EOF
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeModule.sol" contracts/CurveYieldPoLSafeModule.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeOwner.sol" contracts/CurveYieldPoLSafeOwner.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldRevenueStrategyV8.sol" contracts/CurveYieldRevenueStrategyV8.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol" contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
-          echo '786639562965bb2d69b90fdfde7ee921610edde639fe88b5787cc408109855f5  contracts/BeefyVaultCurveYieldV8cyvlSDT.sol' | sha256sum -c -
+          sha256sum -c <<'EOF'
+          b15a3386253076bc458f8a8b92340f89c5038ecda4ea86830e8fec046338e747  contracts/CurveYieldPoLSafeModule.sol
+          7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
+          52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
+          45d621772665bdd9889ae85f94d704fff5ceb2a4bc5fb5a0377c4e2f051e3dcf  contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
+          EOF
       - name: Install pinned compiler and dependencies
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
           npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28
-      - name: Compile vault and retain exact compiler evidence
+      - name: Compile four changed contracts and retain exact compiler evidence
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
           node <<'JS'
           const fs = require('node:fs'), path = require('node:path'), solc = require('solc');
-          const target = 'contracts/BeefyVaultCurveYieldV8cyvlSDT.sol', name = 'BeefyVaultCurveYieldV8cyvlSDT';
+          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/BeefyVaultCurveYieldV8cyvlSDT.sol","BeefyVaultCurveYieldV8cyvlSDT"]];
           if (!solc.version().startsWith('0.8.28+commit.7893614a')) throw Error('compiler mismatch');
           const sources = {};
           function add(p) {
@@ -63,7 +74,7 @@ jobs:
               add(m[1].startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(p),m[1])) : m[1]);
             }
           }
-          add(target);
+          for (const [target] of targets) add(target);
           const input = {language:'Solidity', sources, settings:{optimizer:{enabled:true,runs:25},viaIR:true,evmVersion:'cancun',metadata:{bytecodeHash:'ipfs'},outputSelection:{'*':{'*':['abi','metadata','evm.bytecode.object','evm.deployedBytecode.object','evm.deployedBytecode.immutableReferences','evm.methodIdentifiers']}}}};
           fs.mkdirSync('out',{recursive:true});
           fs.writeFileSync('out/standard-input.json',JSON.stringify(input));
@@ -71,17 +82,21 @@ jobs:
           fs.writeFileSync('out/standard-output.json',JSON.stringify(output));
           for(const e of output.errors || []) console.log(e.formattedMessage);
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
-          const a=output.contracts[target][name];
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
-          const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
-          if(report.runtimeBytes>24576 || report.creationBytes+2*32>49152) throw Error('EVM size limit exceeded');
-          fs.writeFileSync('out/vault-artifact.json',JSON.stringify(a));
-          fs.writeFileSync('out/compile-report.json',JSON.stringify(report,null,2));
-          console.log(JSON.stringify(report,null,2));
+          const reports=[];
+          for(const [target,name] of targets){
+            const a=output.contracts[target][name];
+            const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
+            if(report.runtimeBytes>24576 || report.creationBytes>49152) throw Error('EVM size limit exceeded');
+            fs.writeFileSync('out/'+name+'-artifact.json',JSON.stringify(a));
+            reports.push(report);
+          }
+          fs.writeFileSync('out/compile-report.json',JSON.stringify(reports,null,2));
+          console.log(JSON.stringify(reports,null,2));
           JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v2-compiler
+          name: cyvlsdt-simplification-v3-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
