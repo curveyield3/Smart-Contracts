@@ -47,7 +47,7 @@ interface IRevenueGrossBalance {
     function grossBalanceOf() external view returns (uint256);
 }
 
-contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeable, OwnableUpgradeable {
+contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeable, OwnableUpgradeable {
     using SafeERC20 for IERC20;
     error QueueDisabled();
     error VaultInvalidCloneInitialization();

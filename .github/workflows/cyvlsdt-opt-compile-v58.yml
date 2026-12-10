@@ -1,18 +1,19 @@
-name: cyvlSDT simplification v3 vault and Safe compile only
+name: cyvlSDT simplification v5 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v3]
+    branches: [cyvlsdt-simplification-v5]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
       - cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeModule.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeOwner.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldRevenueStrategyV8.sol
-      - cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v3
+  group: cyvlsdt-simplification-v5
   cancel-in-progress: false
 jobs:
   compile:
@@ -42,12 +43,14 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeModule.sol" contracts/CurveYieldPoLSafeModule.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLSafeOwner.sol" contracts/CurveYieldPoLSafeOwner.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldRevenueStrategyV8.sol" contracts/CurveYieldRevenueStrategyV8.sol
-          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol" contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol" contracts/CurveYieldVaultV9cyvlSDT.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol" contracts/CurveYieldPoLHarvestModule.sol
           sha256sum -c <<'EOF'
           b15a3386253076bc458f8a8b92340f89c5038ecda4ea86830e8fec046338e747  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
-          45d621772665bdd9889ae85f94d704fff5ceb2a4bc5fb5a0377c4e2f051e3dcf  contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
+          523d71954e1b6dc127a428658a292dc9b08fb7247bc88970e939602a16e7d992  contracts/CurveYieldPoLHarvestModule.sol
+          3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
           EOF
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -55,14 +58,14 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
           npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28
-      - name: Compile four changed contracts and retain exact compiler evidence
+      - name: Compile candidate contracts and retain exact compiler evidence
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
           node <<'JS'
           const fs = require('node:fs'), path = require('node:path'), solc = require('solc');
-          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/BeefyVaultCurveYieldV8cyvlSDT.sol","BeefyVaultCurveYieldV8cyvlSDT"]];
+          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/CurveYieldVaultV9cyvlSDT.sol","CurveYieldVaultV9cyvlSDT"],["contracts/CurveYieldPoLHarvestModule.sol","CurveYieldPoLHarvestModule"]];
           if (!solc.version().startsWith('0.8.28+commit.7893614a')) throw Error('compiler mismatch');
           const sources = {};
           function add(p) {
@@ -97,6 +100,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v3-compiler
+          name: cyvlsdt-simplification-v5-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
