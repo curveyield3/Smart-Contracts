@@ -4,8 +4,9 @@ pragma solidity 0.8.30;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IMarketBalanceFuse} from "../IMarketBalanceFuse.sol";
 import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
+import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
+import {IPriceOracleMiddleware} from "../../price_oracle/IPriceOracleMiddleware.sol";
 import {IConvexFXPoolRegistry} from "./ConvexFXGaugeSupplyFuse.sol";
-import {IFxSPNav} from "../fxsp/FxSPCurveBalanceFuse.sol";
 
 interface IConvexFXGaugeBalance {
     function balanceOf(address owner) external view returns(uint256);
@@ -15,10 +16,18 @@ interface IConvexFXGaugeBalance {
 
 /// @notice USD value of fxSP actually staked in this PlasmaVault's personal Convex PID 37 vault.
 contract ConvexFXGaugeBalanceFuse is IMarketBalanceFuse {
+    error ConvexFXGaugeBalanceFuseInvalidMarketId();
+    address public immutable VERSION;
     uint256 public immutable MARKET_ID;
     address public immutable REGISTRY;
     uint256 public constant PID=37;
-    constructor(uint256 marketId_,address registry_){MARKET_ID=marketId_;REGISTRY=registry_;}
+    error ConvexFXGaugeBalanceFuseWrongGauge(address gauge);
+    constructor(uint256 marketId_,address registry_){
+        if(marketId_==0) revert ConvexFXGaugeBalanceFuseInvalidMarketId();
+        VERSION=address(this);
+        MARKET_ID=marketId_;
+        REGISTRY=registry_;
+    }
     function balanceOf() external view override returns(uint256){
         bytes32[] memory substrates=PlasmaVaultConfigLib.getMarketSubstrates(MARKET_ID);
         address personal=IConvexFXPoolRegistry(REGISTRY).vaultMap(PID,address(this));
@@ -27,9 +36,12 @@ contract ConvexFXGaugeBalanceFuse is IMarketBalanceFuse {
         for(uint256 i;i<substrates.length;++i){
             address gauge=PlasmaVaultConfigLib.bytes32ToAddress(substrates[i]);
             (,address expectedGauge,address fxsp,,uint8 active)=IConvexFXPoolRegistry(REGISTRY).poolInfo(PID);
-            require(gauge==expectedGauge && active==1,"WRONG_GAUGE");
+            if(gauge!=expectedGauge || active!=1) revert ConvexFXGaugeBalanceFuseWrongGauge(gauge);
             uint256 staked=IConvexFXGaugeBalance(gauge).balanceOf(personal);
-            if(staked!=0) balance+=Math.mulDiv(staked,IFxSPNav(fxsp).nav(),1e18);
+            if(staked!=0) {
+                (uint256 price,uint256 priceDecimals)=IPriceOracleMiddleware(PlasmaVaultLib.getPriceOracleMiddleware()).getAssetPrice(fxsp);
+                balance+=Math.mulDiv(staked,price,10**priceDecimals);
+            }
         }
         return balance;
     }
