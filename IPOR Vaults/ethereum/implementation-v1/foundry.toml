@@ -1,0 +1,25 @@
+# Copy FROM THIS SKILL PACKAGE to audit-package/foundry.toml in your audit package folder.
+# Replace exact compiler marker. Confirm actual source, optimizer and EVM settings.
+[profile.default]
+# Create the folder named contracts/ in audit-package/ for authentic contracts, or set src="src" for actual native src/
+src = "contracts"
+script = "script"
+out = "out"
+libs = ["lib"]
+evm_version = "cancun"
+solc_version = "0.8.30"
+auto_detect_solc = false
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+ffi = false
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+  "@tokenized-strategy/=lib/tokenized-strategy/",
+  "@yearn-vaults/=lib/yearn-vaults/"
+]
+# Keep these remappings only if the matching real source trees exist under audit-package/lib/.
+# Other libraries: PREFIX=lib/<actual-library>/<actual-source-root>/, matching import filename.
+# If actually required, set the real EVM version, e.g. evm_version = "cancun".
+# Multi-version sources require real compilation-unit configuration; this is a SINGLE-VERSION template.
