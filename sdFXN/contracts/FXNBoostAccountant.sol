@@ -20,6 +20,17 @@ interface IFXNBoostMinter {
     function mint_for(address gauge, address beneficiary) external;
 }
 
+// Verified Ethereum Curve pool and CurveYield OmniRouter read interfaces.
+interface IFXNBoostValuationPool {
+    function get_virtual_price() external view returns (uint256);
+    function calc_withdraw_one_coin(uint256 amount, int128 index) external view returns (uint256);
+    function calc_withdraw_one_coin(uint256 amount, uint256 index) external view returns (uint256);
+}
+
+interface IFXNBoostPriceOracle {
+    function price_oracle(address tokenIn, address tokenOut) external view returns (uint256);
+}
+
 /// @dev Escrow owns token-unit receipts; accountant owns every financial calculation.
 interface IFXNBoostPaymentReader {
     struct DepositRecord {
@@ -36,12 +47,15 @@ interface IFXNBoostPaymentReader {
 }
 
 /// @notice Lease economics and native checkpoint confirmation. No token custody or boost-grant authority.
-/// @dev Abstract until collateral valuation and excess-duration policy are finalized. The immutable
+/// @dev Abstract until excess-duration and unused-prepayment policies are finalized. The immutable
 /// verifier must authenticate epoch-opening data before calling recordRates; this is NOT a proof verifier.
 abstract contract FXNBoostAccountant {
     uint256 private constant WAD = 1e18;
     uint256 private constant WEEK = 1 weeks;
     uint256 private constant HISTORY = 16;
+    address private constant FXN = 0x365AccFCa291e7D3914637ABf1F7635dB165Bb09;
+    address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+    IFXNBoostPriceOracle private constant ORACLE = IFXNBoostPriceOracle(0xA4a533025feF8d3446e7cB8A434824e1EE865b00);
     address public immutable MERCHANT;
     address public immutable VERIFIER;
     address public immutable LOCKER;
@@ -57,7 +71,7 @@ abstract contract FXNBoostAccountant {
     // Pool metadata is shared by every lease in the same gauge, not duplicated per customer.
     struct Pool {
         address lpPool;
-        uint8 kind; // 1 = stablecoin LP, 2 = FXN-containing LP
+        uint8 kind; // 1 = stablecoin LP, 2 = FXN signed index, 3 = FXN unsigned index
         uint8 fxnIndex;
     }
     mapping(address => Pool) public pools;
@@ -168,7 +182,7 @@ abstract contract FXNBoostAccountant {
     /// @notice Merchant registers the valuation metadata of an eligible native pool.
     /// @dev Actual pool and FXN coin-index compatibility must be verified in merchant integration.
     function configurePool(address gauge, Pool calldata pool) external onlyMerchant {
-        if (gauge == address(0) || pool.lpPool == address(0) || pool.kind == 0 || pool.kind > 2)
+        if (gauge == address(0) || pool.lpPool == address(0) || pool.kind == 0 || pool.kind > 3)
             revert InvalidTerms();
         pools[gauge] = pool;
         emit PoolConfigured(gauge, pool.lpPool, pool.kind, pool.fxnIndex);
@@ -312,7 +326,7 @@ abstract contract FXNBoostAccountant {
         l.deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
         l.observedAt = uint64(block.timestamp);
         excessLP = l.deposited > l.terms.allocation ? l.deposited - l.terms.allocation : 0;
-        (reason,) = _reason(id, l, ESCROW.bookkeeping(id));
+        (reason,) = _reason(l, ESCROW.bookkeeping(id));
         emit Observed(id, l.deposited, reason);
     }
 
@@ -328,7 +342,7 @@ abstract contract FXNBoostAccountant {
         r = ESCROW.bookkeeping(id);
         if (r.depositor != l.terms.customer) revert InvalidTerms();
         uint256 paid = r.paidFXN;
-        (uint8 reason, uint256 collateralValue) = _reason(id, l, r);
+        (uint8 reason, uint256 collateralValue) = _reason(l, r);
         bool early = block.timestamp < l.terms.end;
         if (requester != l.terms.customer && early && reason == 0) revert Unauthorized();
         _confirmRevocation(l.terms.gauge, l.terms.beneficiary);
@@ -505,12 +519,12 @@ abstract contract FXNBoostAccountant {
         return Math.mulDiv(Math.mulDiv(allocation, rate * seconds_, WAD), fee * 3, 5 * WAD);
     }
 
-    function _reason(uint256 id, Lease storage l, IFXNBoostPaymentReader.DepositRecord memory r)
+    function _reason(Lease storage l, IFXNBoostPaymentReader.DepositRecord memory r)
         private view returns (uint8 reason, uint256 value) {
         uint256 due = l.rent > r.paidFXN ? l.rent - r.paidFXN : 0;
         if (due == 0 && l.excess == 0) return (0, 0);
         uint256 remaining = r.depositedLP - r.taxedLP - r.liquidatedLP;
-        value = _collateralValueFXN(id, l.terms.gauge, remaining);
+        value = _collateralValueFXN(l.terms.gauge, remaining);
         if (remaining != 0 && value == 0) revert IncompleteAccounting();
         if (l.excess > Math.mulDiv(value, 90, 100)) return (2, value);
         if (due > Math.mulDiv(value, 85, 100)) return (1, value);
@@ -539,22 +553,24 @@ abstract contract FXNBoostAccountant {
         delete leases[id];
     }
 
-    function _collateralValueFXN(uint256 id, address gauge, uint256 principalLP) private view returns (uint256) {
+    function _collateralValueFXN(address gauge, uint256 principalLP) internal view returns (uint256) {
         if (principalLP == 0) return 0;
         Pool storage pool = pools[gauge];
-        (uint256 lpQuote, uint256 fxnUsd) = _valuationInputs(id, pool);
-        // Stable LP: virtual price in USD WAD divided by FXN/USD WAD.
-        // FXN pool: single-coin FXN quote for 1e18 LP, in FXN wei.
-        return Math.mulDiv(principalLP, lpQuote, pool.kind == 1 ? fxnUsd : WAD);
+        IFXNBoostValuationPool p = IFXNBoostValuationPool(pool.lpPool);
+        // Stable LP virtual price assumes USD parity; OmniRouter returns USDC per FXN in WAD.
+        if (pool.kind == 1) {
+            return Math.mulDiv(principalLP, p.get_virtual_price(), ORACLE.price_oracle(FXN, USDC));
+        }
+        // Both supported Curve quote ABIs return raw FXN for one 18-decimal LP token.
+        uint256 quote = pool.kind == 2
+            ? p.calc_withdraw_one_coin(WAD, int128(uint128(pool.fxnIndex)))
+            : p.calc_withdraw_one_coin(WAD, uint256(pool.fxnIndex));
+        return Math.mulDiv(principalLP, quote, WAD);
     }
 
     // Exact allocation of payments between unused prepayment and ordinary rate credits remains unresolved.
     function _unusedPrepayment(uint256 id, Lease storage lease, uint256 totalCredit)
         internal view virtual returns (uint256);
-    // 18-decimal native LP principal; stable lpQuote and fxnUsd in USD WAD, FXN lpQuote in FXN wei.
-    // No guessed OmniSwapper selector, price units or collateral custody ABI. Bind verified sources.
-    function _valuationInputs(uint256 id, Pool storage pool) internal view virtual
-        returns (uint256 lpQuote, uint256 fxnUsd);
     // Duration policy remains unresolved. Must produce nonduplicated interval charges in FXN, including rounding;
     // a current balance alone does not prove past exposure. No invented continuous-balance assumption.
     function _excessCharge(uint256 id, Lease storage lease, uint256 from, uint256 until, uint256 rate)
