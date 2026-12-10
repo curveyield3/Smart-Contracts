@@ -4,9 +4,19 @@ pragma solidity 0.8.28;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IFxnGauge} from "src/interfaces/IFxn.sol";
 
-/// @dev Proposed escrow read; identical paidFXN signature to merchant v1.
+/// @dev Escrow owns token-unit receipts; accountant owns every financial calculation.
 interface IFXNBoostPaymentReader {
-    function paidFXN(uint256 id) external view returns (uint256);
+    struct DepositRecord {
+        address depositor;
+        address lpToken;
+        address vault;
+        uint256 depositedLP;
+        uint256 paidFXN;
+        uint256 remittedFXN;
+        uint256 taxedLP;
+        uint256 liquidatedLP;
+    }
+    function bookkeeping(uint256 id) external view returns (DepositRecord memory);
 }
 
 /// @notice Accounting increment for FXN boost leases. No token custody or gauge write authority.
@@ -63,6 +73,18 @@ abstract contract FXNBoostAccountant {
         uint256 due;
         uint256 credit;
         uint256 excess;
+    }
+    /// @dev Cumulative authorized asset disposition, not a second receipt ledger.
+    /// Before collection, retainedFXN covers only finalized prior epochs; upon settlement
+    /// it includes all nonrefundable FXN. Tax and liquidation amounts are raw LP units.
+    struct AssetDisposition {
+        address depositor;
+        bool ready;
+        uint256 retainedFXN;
+        uint256 refundFXN;
+        uint256 returnLP;
+        uint256 taxedLP;
+        uint256 liquidatedLP;
     }
     mapping(uint256 => Lease) private leases;
     mapping(uint256 => Settlement) private settlements;
@@ -174,7 +196,7 @@ abstract contract FXNBoostAccountant {
     function openLease(uint256 id) external view returns (Lease memory lease, uint256 paid) {
         lease = leases[id];
         if (lease.terms.customer == address(0)) revert InvalidTerms();
-        paid = ESCROW.paidFXN(id);
+        paid = ESCROW.bookkeeping(id).paidFXN;
     }
     function closedLease(uint256 id) external view returns (Settlement memory) {
         Settlement memory s = settlements[id];
@@ -221,7 +243,7 @@ abstract contract FXNBoostAccountant {
         l.deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
         l.observedAt = uint64(block.timestamp);
         excessLP = l.deposited > l.terms.allocation ? l.deposited - l.terms.allocation : 0;
-        reason = _reason(id, l, ESCROW.paidFXN(id));
+        reason = _reason(id, l, ESCROW.bookkeeping(id).paidFXN);
         emit Observed(id, l.deposited, reason);
     }
 
@@ -233,7 +255,7 @@ abstract contract FXNBoostAccountant {
         if (l.terms.customer == address(0) || block.timestamp < l.terms.end) revert InvalidTerms();
         _accrue(id, l);
         if (l.through != l.terms.end) revert IncompleteAccounting();
-        uint256 paid = ESCROW.paidFXN(id);
+        uint256 paid = ESCROW.bookkeeping(id).paidFXN;
         _close(id, l, paid, _reason(id, l, paid));
     }
 
@@ -274,6 +296,37 @@ abstract contract FXNBoostAccountant {
         }
         emit Reconciled(id, l.through, l.rent, l.excess);
     }
+
+    /// @notice Initial two-epoch payment calculated by the accountant using its fixed rate.
+    function initialRent(address gauge, uint256 allocation, uint256 fee)
+        external view returns (uint256 rate, uint256 rent) {
+        uint256 epoch = block.timestamp / WEEK;
+        rate = rewardRate(gauge, epoch);
+        rent = _rent(allocation, rate, (epoch + 1) * WEEK - block.timestamp, fee)
+            + _rent(allocation, rate, WEEK, fee);
+    }
+
+    /// @notice Merchant consumes this authorization; escrow independently reads the same amounts.
+    /// @dev Pending implementation: finalized epoch remittance, early-refund and renewal rules,
+    ///      partial deductions, liquidation and final top-up reconciliation. Never authorize
+    ///      ready=true before cancellation/update and all final liabilities are resolved.
+    function assetDisposition(uint256 id) external view virtual returns (AssetDisposition memory);
+
+    /// @dev Only the merchant may invoke the concrete implementation after native cancellation
+    ///      and required checkpoint evidence. Accountant determines all final economic amounts.
+    function finalizeCancellation(uint256 id, uint64 billThrough, uint16 refundBps) external onlyMerchant {
+        _finalizeCancellation(id, billThrough, refundBps);
+    }
+
+    function _finalizeCancellation(uint256 id, uint64 billThrough, uint16 refundBps) internal virtual;
+
+    /// @dev Reconcile and validate open or closed-lease top-ups before tokens move.
+    ///      Final settlement read must reflect the new actual escrow receipt total.
+    function beforePayment(uint256 id, uint256 amount) external onlyMerchant returns (uint256 accrued) {
+        return _beforePayment(id, amount);
+    }
+
+    function _beforePayment(uint256 id, uint256 amount) internal virtual returns (uint256 accrued);
 
     function _rent(uint256 allocation, uint256 rate, uint256 seconds_, uint256 fee)
         internal pure returns (uint256) {

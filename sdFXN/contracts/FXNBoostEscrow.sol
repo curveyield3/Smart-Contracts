@@ -3,147 +3,111 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IRewardVault} from "src/interfaces/IRewardVault.sol";
 import {IProtocolController} from "src/interfaces/IProtocolController.sol";
 import {IFxnGauge} from "src/interfaces/IFxn.sol";
 import {FXNBoostAccountant} from "./FXNBoostAccountant.sol";
+import {IFXNBoostEscrow} from "./FXNBoostShareMerchant.sol";
 
-// Native signatures from pinned SharedLiquidityGauge and LiquidityGauge source.
-interface IFXNBoostCancellationGauge is IFxnGauge {
-    function isStakerAllowed(address owner, address staker) external view returns (bool);
-    function kick(address account) external;
-}
-
-/// @notice Segregated FXN rent and 1:1 OnlyBoost collateral custody.
-/// @dev Development increment: abstract until the shared accountant valuation interface is bound.
-/// Strict native kick path only; a general cancellation/update path still needs qualification.
-abstract contract FXNBoostEscrow is ReentrancyGuardTransient {
+/// @notice Token-unit bookkeeping and execution of accountant-approved asset dispositions.
+/// @dev No valuation, fee calculation, gauge writes, cancellation logic or arbitrary transfers.
+contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
     bytes4 private constant FXN_ID = bytes4(keccak256("FXN"));
 
     address public immutable MERCHANT;
-    address public immutable TREASURY;
+    address public immutable SAFE;
+    address public immutable FEE_SPLITTER;
     IERC20 public immutable FXN;
     IProtocolController public immutable CONTROLLER;
     FXNBoostAccountant public immutable ACCOUNTANT;
 
-    struct Custody {
-        address customer;
-        bool cancelled;
-        IRewardVault vault;
-        address beneficiary;
-        uint256 principalLP; // OnlyBoost v4 shares are 1:1 with LP principal.
-        uint256 paid;
-    }
-    mapping(uint256 => Custody) public custody;
+    mapping(uint256 => DepositRecord) private records;
+    // Sum of paid less actually remitted FXN for all records. Any excess token balance
+    // is the separately funded FXN reserve; never spend another lease's remaining receipts.
+    uint256 public heldFXN;
 
     error Unauthorized();
     error InvalidCustody();
-    error BoostNotCancelled();
     error InvalidSettlement();
 
-    event Funded(uint256 indexed id, address indexed customer, address indexed vault, uint256 principalLP, uint256 paid);
-    event Paid(uint256 indexed id, uint256 amount);
-    event CancellationConfirmed(uint256 indexed id);
-    event Settled(uint256 indexed id, uint256 refundFXN, uint256 revenueFXN, uint256 returnedLP, uint256 forfeitedShares);
+    event LeaseAssets(uint256 indexed id, address indexed depositor, address indexed lpToken,
+        Action action, uint256 lpAmount, uint256 fxnAmount);
+    event Remitted(uint256 indexed id, uint256 taxedLP, uint256 liquidatedLP, uint256 feeFXN);
 
-    constructor(address merchant, address treasury, IERC20 fxn, IProtocolController controller,
-        FXNBoostAccountant accountant) {
-        if (merchant == address(0) || treasury == address(0) || address(fxn) == address(0)
-            || address(controller) == address(0) || address(accountant) == address(0)) revert InvalidCustody();
+    constructor(address merchant, address safe, address feeSplitter, IERC20 fxn,
+        IProtocolController controller, FXNBoostAccountant accountant) {
+        if (merchant == address(0) || safe == address(0) || feeSplitter == address(0)
+            || address(fxn) == address(0) || address(controller) == address(0)
+            || address(accountant) == address(0)) revert InvalidCustody();
         MERCHANT = merchant;
-        TREASURY = treasury;
+        SAFE = safe;
+        FEE_SPLITTER = feeSplitter;
         FXN = fxn;
         CONTROLLER = controller;
         ACCOUNTANT = accountant;
     }
 
-    modifier onlyMerchant() {
+    function bookkeeping(uint256 id) external view override returns (DepositRecord memory) {
+        return records[id];
+    }
+
+    /// @notice Combined funding, FXN-only top-up, accountant-ordered remittance or final return.
+    /// @dev Merchant authenticates actual user; escrow binds every request to saved depositor and ID.
+    function transferLeaseAssets(uint256 id, address depositor, address lpToken,
+        uint256 lpAmount, uint256 fxnAmount, Action action) external override nonReentrant {
         if (msg.sender != MERCHANT) revert Unauthorized();
-        _;
+        DepositRecord storage r = records[id];
+        if (action == Action.Receive) {
+            if (r.depositor == address(0)) {
+                _open(id, r, depositor, lpToken, lpAmount);
+            } else if (r.depositor != depositor || r.lpToken != lpToken || lpAmount != 0 || fxnAmount == 0) {
+                revert InvalidCustody();
+            }
+            _pull(FXN, fxnAmount);
+            r.paidFXN += fxnAmount;
+            heldFXN += fxnAmount;
+        } else {
+            if (r.depositor == address(0) || r.depositor != depositor || r.lpToken != lpToken)
+                revert InvalidCustody();
+            FXNBoostAccountant.AssetDisposition memory a = ACCOUNTANT.assetDisposition(id);
+            if (a.depositor != depositor || a.retainedFXN > r.paidFXN
+                || a.taxedLP < r.taxedLP || a.liquidatedLP < r.liquidatedLP
+                || a.taxedLP + a.liquidatedLP > r.depositedLP) revert InvalidSettlement();
+            uint256 tax = a.taxedLP - r.taxedLP;
+            uint256 liquidation = a.liquidatedLP - r.liquidatedLP;
+            if (liquidation != 0 && !a.ready) revert InvalidSettlement();
+            uint256 fee = a.retainedFXN > r.remittedFXN ? a.retainedFXN - r.remittedFXN : 0;
+            if (action == Action.Remit) {
+                if (lpAmount != tax + liquidation || fxnAmount != fee) revert InvalidSettlement();
+                r.taxedLP = a.taxedLP;
+                r.liquidatedLP = a.liquidatedLP;
+                r.remittedFXN += fee;
+                heldFXN -= fee;
+                _remit(id, r.vault, tax, liquidation, fee);
+            } else {
+                // Exact record checks only. Accountant has already computed all economics.
+                if (!a.ready || fxnAmount != a.refundFXN || fxnAmount != r.paidFXN - a.retainedFXN
+                    || lpAmount != a.returnLP || lpAmount != r.depositedLP - a.taxedLP - a.liquidatedLP)
+                    revert InvalidSettlement();
+                uint256 leaseHeld = r.paidFXN - r.remittedFXN;
+                heldFXN -= leaseHeld;
+                // When prior remittance exceeds final retained fees, use only the unallocated
+                // FXN budget. No refund may consume the remaining balances of other leases.
+                if (FXN.balanceOf(address(this)) < heldFXN + fee + fxnAmount) revert InvalidSettlement();
+                address vault = r.vault;
+                delete records[id];
+                _remit(id, vault, tax, liquidation, fee);
+                if (lpAmount != 0 && IRewardVault(vault).withdraw(lpAmount, MERCHANT, address(this)) != lpAmount)
+                    revert InvalidCustody();
+                if (fxnAmount != 0) FXN.safeTransfer(MERCHANT, fxnAmount);
+            }
+        }
+        emit LeaseAssets(id, depositor, lpToken, action, lpAmount, fxnAmount);
     }
 
-    function paidFXN(uint256 id) external view returns (uint256) { return custody[id].paid; }
-
-    /// @notice Reserve in the lease accountant first, then fund directly from its recorded customer.
-    /// @dev Exact merchant v1 ingress signature; merchant v2 must use the accountant's ID.
-    function open(uint256 id, address payer, address vault, uint256 collateralLP, uint256 rentFXN)
-        external onlyMerchant nonReentrant {
-        if (custody[id].customer != address(0) || collateralLP == 0) revert InvalidCustody();
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        if (l.terms.customer != payer || payer == address(0)) revert InvalidCustody();
-        IRewardVault v = IRewardVault(vault);
-        (address registered, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(l.terms.gauge);
-        if (registered != vault || vault == address(0) || protocol != FXN_ID || shutdown
-            || v.gauge() != l.terms.gauge || v.asset() != asset
-            || IFxnGauge(l.terms.gauge).governanceToken() != address(FXN)
-            || v.ACCOUNTANT().REWARD_TOKEN() != address(FXN)) revert InvalidCustody();
-
-        _fundCollateral(v, IERC20(asset), payer, collateralLP);
-        _pull(FXN, payer, rentFXN);
-        custody[id] = Custody(payer, false, v, l.terms.beneficiary, collateralLP, rentFXN);
-        emit Funded(id, payer, vault, collateralLP, rentFXN);
-    }
-
-    function pay(uint256 id, address payer, uint256 rentFXN) external onlyMerchant nonReentrant {
-        Custody storage c = custody[id];
-        if (c.customer == address(0) || c.customer != payer || c.cancelled || rentFXN == 0)
-            revert InvalidCustody();
-        _pull(FXN, payer, rentFXN);
-        c.paid += rentFXN;
-        emit Paid(id, rentFXN);
-    }
-
-    /// @notice Called after holder cancellation, before closing the accountant's open lease.
-    /// @dev Escrow itself performs the native kick. Reverting kick never authorizes release.
-    /// Merchant must finish closure atomically. Collection separately checks the closed record and sharing state.
-    function confirmCancellation(uint256 id) external onlyMerchant nonReentrant {
-        Custody storage c = custody[id];
-        if (c.customer == address(0) || c.cancelled) revert InvalidCustody();
-        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
-        if (l.terms.customer != c.customer || l.terms.beneficiary != c.beneficiary
-            || l.terms.gauge != c.vault.gauge()) revert InvalidCustody();
-        IFXNBoostCancellationGauge g = IFXNBoostCancellationGauge(l.terms.gauge);
-        _requireRevoked(g, c.beneficiary);
-        g.kick(c.beneficiary);
-        c.cancelled = true;
-        emit CancellationConfirmed(id);
-    }
-
-    /// @notice Settle only the accountant's recorded closed claim, never a merchant-selected recipient.
-    /// @param additionalRent Customer-authorized final FXN payment toward recorded unpaid rent.
-    /// @dev Call accountant.collected only after this returns successfully, in the same transaction.
-    /// For reason 0, unpaid rent and excess liabilities are deducted in kind; reasons 1/2 forfeit all shares.
-    function collect(uint256 id, uint256 additionalRent) external onlyMerchant nonReentrant {
-        Custody memory c = custody[id];
-        if (c.customer == address(0) || !c.cancelled) revert BoostNotCancelled();
-        FXNBoostAccountant.Settlement memory s = ACCOUNTANT.closedLease(id);
-        if (s.customer != c.customer || s.credit > c.paid || additionalRent > s.due
-            || s.reason > 2 || (s.reason != 0 && additionalRent != 0)) revert InvalidSettlement();
-        address gauge = c.vault.gauge();
-        uint256 successor = ACCOUNTANT.leaseOf(gauge, c.beneficiary);
-        // A new paid lease may legitimately use the same beneficiary after the prior lease closed.
-        if (successor == 0) _requireRevoked(IFXNBoostCancellationGauge(gauge), c.beneficiary);
-        else if (successor <= id || custody[successor].customer == address(0)) revert BoostNotCancelled();
-
-        uint256 forfeited = s.reason == 0
-            ? _deduct(id, c, s.due - additionalRent + s.excess) : c.principalLP;
-        uint256 returned = c.principalLP - forfeited;
-        uint256 revenue = c.paid + additionalRent - s.credit;
-        delete custody[id]; // All state deletion and external effects roll back together on failure.
-        _pull(FXN, c.customer, additionalRent);
-        if (forfeited != 0) IERC20(address(c.vault)).safeTransfer(TREASURY, forfeited);
-        if (returned != 0 && c.vault.withdraw(returned, c.customer, address(this)) != returned)
-            revert InvalidCustody();
-        if (s.credit != 0) FXN.safeTransfer(c.customer, s.credit);
-        if (revenue != 0) FXN.safeTransfer(TREASURY, revenue);
-        emit Settled(id, s.credit, revenue, returned, forfeited);
-    }
-
-    /// @notice Native collateral rewards go directly to treasury, not into the FXN rent balance.
-    /// @dev Main and extra reward paths are separate: the native main claim reverts on zero rewards.
+    /// @notice Protocol-owned collateral rewards go directly to the fee splitter.
     function claimRewards(address vault, bool mainReward) external nonReentrant {
         IRewardVault v = IRewardVault(vault);
         address gauge = v.gauge();
@@ -151,44 +115,45 @@ abstract contract FXNBoostEscrow is ReentrancyGuardTransient {
         if (mainReward) {
             address[] memory gauges = new address[](1);
             gauges[0] = gauge;
-            v.ACCOUNTANT().claim(gauges, new bytes[](0), TREASURY);
+            v.ACCOUNTANT().claim(gauges, new bytes[](0), FEE_SPLITTER);
         } else {
-            v.claim(v.getRewardTokens(), TREASURY);
+            v.claim(v.getRewardTokens(), FEE_SPLITTER);
         }
     }
 
-    function _requireRevoked(IFXNBoostCancellationGauge gauge, address beneficiary) private view {
-        address locker = ACCOUNTANT.LOCKER();
-        if (gauge.isStakerAllowed(locker, beneficiary) || gauge.getStakerVoteOwner(beneficiary) == locker)
-            revert BoostNotCancelled();
-    }
-
-    function _fundCollateral(IRewardVault vault, IERC20 lp, address payer, uint256 amount) private {
-        uint256 beforeLP = _pull(lp, payer, amount);
-        uint256 beforeShares = vault.balanceOf(address(this));
-        lp.forceApprove(address(vault), amount);
-        if (vault.deposit(amount, address(this)) != amount
-            || vault.balanceOf(address(this)) - beforeShares != amount
+    function _open(uint256 id, DepositRecord storage r, address depositor, address lpToken, uint256 amount) private {
+        (FXNBoostAccountant.Lease memory l,) = ACCOUNTANT.openLease(id);
+        if (l.terms.customer != depositor || depositor == address(0) || amount == 0) revert InvalidCustody();
+        (address vault, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(l.terms.gauge);
+        IRewardVault v = IRewardVault(vault);
+        if (vault == address(0) || asset != lpToken || lpToken == address(FXN) || protocol != FXN_ID || shutdown
+            || v.gauge() != l.terms.gauge || v.asset() != asset
+            || IFxnGauge(l.terms.gauge).governanceToken() != address(FXN)
+            || v.ACCOUNTANT().REWARD_TOKEN() != address(FXN)) revert InvalidCustody();
+        IERC20 lp = IERC20(asset);
+        uint256 beforeLP = _pull(lp, amount);
+        uint256 beforeShares = v.balanceOf(address(this));
+        lp.forceApprove(vault, amount);
+        if (v.deposit(amount, address(this)) != amount || v.balanceOf(address(this)) - beforeShares != amount
             || lp.balanceOf(address(this)) != beforeLP) revert InvalidCustody();
-        lp.forceApprove(address(vault), 0);
+        lp.forceApprove(vault, 0);
+        r.depositor = depositor;
+        r.lpToken = lpToken;
+        r.vault = vault;
+        r.depositedLP = amount;
     }
 
-    function _pull(IERC20 token, address payer, uint256 amount) private returns (uint256 beforeBalance) {
+    function _remit(uint256 id, address vault, uint256 tax, uint256 liquidation, uint256 fee) private {
+        if (tax != 0) IERC20(vault).safeTransfer(SAFE, tax);
+        if (liquidation != 0) IERC20(vault).safeTransfer(FEE_SPLITTER, liquidation);
+        if (fee != 0) FXN.safeTransfer(FEE_SPLITTER, fee);
+        if (tax != 0 || liquidation != 0 || fee != 0) emit Remitted(id, tax, liquidation, fee);
+    }
+
+    function _pull(IERC20 token, uint256 amount) private returns (uint256 beforeBalance) {
         if (amount == 0) return 0;
         beforeBalance = token.balanceOf(address(this));
-        token.safeTransferFrom(payer, address(this), amount);
+        token.safeTransferFrom(MERCHANT, address(this), amount);
         if (token.balanceOf(address(this)) - beforeBalance != amount) revert InvalidCustody();
     }
-
-    function _deduct(uint256 id, Custody memory c, uint256 debt) private view returns (uint256) {
-        if (debt == 0) return 0;
-        uint256 value = _collateralValueFXN(id, c.vault, c.principalLP);
-        if (value == 0) revert InvalidSettlement();
-        return debt >= value ? c.principalLP : Math.mulDiv(c.principalLP, debt, value, Math.Rounding.Ceil);
-    }
-
-    // Authoritative normalized valuation for the recorded LP principal; must be shared with lease accountant.
-    // No caller-supplied price, unverified OmniSwapper ABI, or generic token transfer path.
-    function _collateralValueFXN(uint256 id, IRewardVault vault, uint256 principalLP)
-        internal view virtual returns (uint256);
 }
