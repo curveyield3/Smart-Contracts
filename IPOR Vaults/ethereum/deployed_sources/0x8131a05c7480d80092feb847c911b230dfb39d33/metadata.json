@@ -1,0 +1,170 @@
+{
+  "chain": "ethereum",
+  "address": "0x8131a05c7480d80092feb847c911b230dfb39d33",
+  "isContract": true,
+  "bytecodeBytes": 4033,
+  "codeHash": "0xffee33d187d2e2f15892b3eeab69cd65b5e6215a4d1d96922ff3b4697dff512e",
+  "verified": true,
+  "contractName": "cyWBTCMigrateFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc8000000000000000000000000817fbed2548b2ec7c01d8976dd32b7a88372eca60000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e0000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000000000000000000000047623c62f281807d615eeb4a2ceee9d97f9d3c49000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f1584",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "manager_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "harvest_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "convexFuse_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "usdc_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "feeReceiver_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "swapFuse_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "IncorrectExecutionContext",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidFeeReceiver",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "OutstandingVaultShares",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "feeReceiver",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "wbtc",
+          "type": "uint256"
+        }
+      ],
+      "name": "Migrated",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "FEE_RECEIVER",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "migrate",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "amountWBTC",
+          "type": "uint256"
+        }
+      ],
+      "name": "swapWBTCForFxUSD",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 323081,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:59:14.116Z",
+  "explorer": "https://etherscan.io/address/0x8131a05c7480d80092feb847c911b230dfb39d33#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/IFuseCommon.sol",
+    "contracts/fuses/IFuseInstantWithdraw.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol",
+    "contracts/fuses/fxmint/FXMintBalanceFuse.sol",
+    "contracts/fuses/fxmint/FXMintLTVManager.sol",
+    "contracts/fuses/fxmint/cyWBTCHarvestFuse.sol",
+    "contracts/fuses/fxmint/cyWBTCMigrateFuse.sol",
+    "contracts/interfaces/IPlasmaVault.sol",
+    "contracts/libraries/FuseStorageLib.sol",
+    "contracts/libraries/FusesLib.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol"
+  ],
+  "primaryUnit": "contracts/fuses/fxmint/cyWBTCMigrateFuse.sol"
+}

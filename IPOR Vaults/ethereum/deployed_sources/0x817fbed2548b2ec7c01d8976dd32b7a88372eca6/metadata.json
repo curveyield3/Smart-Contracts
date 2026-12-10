@@ -1,0 +1,117 @@
+{
+  "chain": "ethereum",
+  "address": "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6",
+  "isContract": true,
+  "bytecodeBytes": 1879,
+  "codeHash": "0xc63d8e3eb64a28c96a247160f12b8ec152ec951b1ed83e2b8eb56e6db0b66102",
+  "verified": true,
+  "contractName": "cyWBTCHarvestFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "200",
+  "evmVersion": "cancun",
+  "licenseType": "",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "0000000000000000000000004cc90788595992917f2c0177a8f83ba90f911fc80000000000000000000000005b27faf11abbbb814160364690177c7be6b1a9e0000000000000000000000000a301d6f34f2c8399e8564681cf675999cc1f1584000000000000000000000000365accfca291e7d3914637abf1f7635db165bb09",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "manager_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "convexFuse_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "swapFuse_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "fxn_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "IncorrectExecutionContext",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FXN",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "harvest",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 318792,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "private-ethereum-rpc",
+  "observedAt": "2026-12-10T13:59:10.559Z",
+  "explorer": "https://etherscan.io/address/0x817fbed2548b2ec7c01d8976dd32b7a88372eca6#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/IFuseCommon.sol",
+    "contracts/fuses/IFuseInstantWithdraw.sol",
+    "contracts/fuses/IMarketBalanceFuse.sol",
+    "contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol",
+    "contracts/fuses/fxmint/FXMintBalanceFuse.sol",
+    "contracts/fuses/fxmint/FXMintLTVManager.sol",
+    "contracts/fuses/fxmint/cyWBTCHarvestFuse.sol",
+    "contracts/interfaces/IPlasmaVault.sol",
+    "contracts/libraries/FuseStorageLib.sol",
+    "contracts/libraries/FusesLib.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol"
+  ],
+  "primaryUnit": "contracts/fuses/fxmint/cyWBTCHarvestFuse.sol"
+}
