@@ -1,0 +1,438 @@
+{
+  "chain": "ethereum",
+  "vault": "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+  "block": "0x195e31d",
+  "queue": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+  "fuses": [
+    "0x415ec245a02b1bcf39db342d3e4693c60a2b6027",
+    "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92",
+    "0xc50ecef96d6ffe39c9424b364418a00e8f87080c",
+    "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6",
+    "0x1ab18e86582ba37f52365023526093efd381dd8a",
+    "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+    "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+    "0xa301d6f34f2c8399e8564681cf675999cc1f1584",
+    "0x8131a05c7480d80092feb847c911b230dfb39d33"
+  ],
+  "withdrawManager": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+  "withdrawManagerSlot": "0x465d2ff0062318fe6f4c7e9ac78cfcd70bc86a1d992722875ef83a9770513100",
+  "withdrawManagerRaw": "0x000000000000000000000000bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+  "cloneRuntime": "0x363d3d373d3d3d363d730eda7e3d48e5c91c82e33c499711d9e4d3e960be5af43d82803e903d91602b57fd5bf3",
+  "implementation": "0x0eda7e3d48e5c91c82e33c499711d9e4d3e960be",
+  "results": [
+    {
+      "to": "0x415ec245a02b1bcf39db342d3e4693c60a2b6027",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "decoded": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000031",
+        "decoded": [
+          "49"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0xc50ecef96d6ffe39c9424b364418a00e8f87080c",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000031",
+        "decoded": [
+          "49"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000011",
+        "decoded": [
+          "17"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x1ab18e86582ba37f52365023526093efd381dd8a",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000010",
+        "decoded": [
+          "16"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000011",
+        "decoded": [
+          "17"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000031",
+        "decoded": [
+          "49"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0xa301d6f34f2c8399e8564681cf675999cc1f1584",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000c",
+        "decoded": [
+          "12"
+        ],
+        "provider": "ethereum-public-2"
+      }
+    },
+    {
+      "to": "0x8131a05c7480d80092feb847c911b230dfb39d33",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000031",
+        "decoded": [
+          "49"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "VAULT()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000045849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "decoded": [
+          "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "OWNER()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000047623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "decoded": [
+          "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "POSITION_REGISTRY()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000002fb9dc217595957309c1d9a3ae277ad4bea15a92",
+        "decoded": [
+          "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92"
+        ],
+        "provider": "ethereum-public-3"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "POOL()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000ab709e26fa6b0a30c119d8c55b887ded24952473",
+        "decoded": [
+          "0xab709e26fa6b0a30c119d8c55b887ded24952473"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "POOL_MANAGER()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000250893ca4ba5d05626c785e8da758026928fcd24",
+        "decoded": [
+          "0x250893ca4ba5d05626c785e8da758026928fcd24"
+        ],
+        "provider": "ethereum-public-1"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "FXMINT_ACTION_FUSE()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000c50ecef96d6ffe39c9424b364418a00e8f87080c",
+        "decoded": [
+          "0xc50ecef96d6ffe39c9424b364418a00e8f87080c"
+        ],
+        "provider": "ethereum-public-4"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "targetLtvWad()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000853a0d2313c0000",
+        "decoded": [
+          "600000000000000000"
+        ],
+        "provider": "private-ethereum-rpc"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "withdrawSlippageBps()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000014",
+        "decoded": [
+          "20"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+      "signature": "pendingRequest()",
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": null,
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "PLASMA_VAULT()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "ethereum",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "ethereum-public-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": "0x",
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "ASSET()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "ethereum",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "ethereum-public-5",
+                "error": {
+                  "code": "RPC_HTTP",
+                  "source": "rpc_transport",
+                  "message": "RPC endpoint returned HTTP 403",
+                  "details": {
+                    "httpStatus": 403,
+                    "retryable": false,
+                    "retryAfterMs": 0
+                  }
+                }
+              },
+              {
+                "provider": "private-ethereum-rpc",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": "0x",
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "strategyFuse()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "ethereum",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "private-ethereum-rpc",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": "0x",
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8",
+      "signature": "scheduledWithdrawalsEnabled()",
+      "outputs": [
+        "bool"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "ethereum",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "public-rpc-1",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": "0x",
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,490 @@
+{
+  "chain": "katana",
+  "vault": "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+  "block": "0x2fd80bd",
+  "queue": "0x40036425f36149b5c6e12d371620aae1bc693275",
+  "fuses": [
+    "0x44d368e85f419c59ac01b7270d234d8bf19df36e",
+    "0x40036425f36149b5c6e12d371620aae1bc693275",
+    "0x08095aef82a5b33b5b478d254052618a5366cd78",
+    "0xda9a20690a185daa3b0fd198c6232234835b6929",
+    "0xc66c3f5cc5e1550a0ff960c06d630a2fbb80e19d",
+    "0xb05770874500c7dc981af26afb95c7656e2545c5",
+    "0x431b0520a01b5ecd516b99f8080acb79fc7da143",
+    "0x1f657229ec2d261be7dcd63ca82abed334d1f28b"
+  ],
+  "withdrawManager": "0x10ef8913b382406303345e0471c93174afae1d3c",
+  "withdrawManagerSlot": "0x465d2ff0062318fe6f4c7e9ac78cfcd70bc86a1d992722875ef83a9770513100",
+  "withdrawManagerRaw": "0x00000000000000000000000010ef8913b382406303345e0471c93174afae1d3c",
+  "cloneRuntime": "0x363d3d373d3d3d363d73e0873c4f498ad4fd3ba9515ee69c545be084a3b85af43d82803e903d91602b57fd5bf3",
+  "implementation": "0xe0873c4f498ad4fd3ba9515ee69c545be084a3b8",
+  "results": [
+    {
+      "to": "0x44d368e85f419c59ac01b7270d234d8bf19df36e",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "decoded": [
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000007",
+        "decoded": [
+          "7"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x08095aef82a5b33b5b478d254052618a5366cd78",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000e",
+        "decoded": [
+          "14"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0xda9a20690a185daa3b0fd198c6232234835b6929",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000e",
+        "decoded": [
+          "14"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0xc66c3f5cc5e1550a0ff960c06d630a2fbb80e19d",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000e",
+        "decoded": [
+          "14"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0xb05770874500c7dc981af26afb95c7656e2545c5",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000000000000000000000000000000000000000186a1",
+        "decoded": [
+          "100001"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x431b0520a01b5ecd516b99f8080acb79fc7da143",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000000000000000000000000000000000000000000c",
+        "decoded": [
+          "12"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x1f657229ec2d261be7dcd63ca82abed334d1f28b",
+      "signature": "MARKET_ID()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000029",
+        "decoded": [
+          "41"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "VAULT()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000bfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e",
+        "decoded": [
+          "0xbfc4f3e84637c67dba95b856fcb1a4d98dbdcd3e"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "MORPHO()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000d50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+        "decoded": [
+          "0xd50f2dfffd62f94ee4aed9ca05c61d0753268abc"
+        ],
+        "provider": "public-rpc-1"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "CYVBUSDC()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x000000000000000000000000df9cbcb8b57a031e91cae673a6a5786d85ce2ec5",
+        "decoded": [
+          "0xdf9cbcb8b57a031e91cae673a6a5786d85ce2ec5"
+        ],
+        "provider": "public-rpc-2"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "EARN_BPS()",
+      "outputs": [
+        "uint256"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "decoded": [
+          "0"
+        ],
+        "provider": "private-drpc-2"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "EARN_GAUGE()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": true,
+        "returnData": "0x00000000000000000000000076a84525c5f61136cf562dc1bd5abb19fb8b53fc",
+        "decoded": [
+          "0x76a84525c5f61136cf562dc1bd5abb19fb8b53fc"
+        ],
+        "provider": "private-drpc-1"
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "FX_POOL()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "public-rpc-1",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "POOL_MANAGER()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "public-rpc-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "FXUSD()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "private-drpc-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x40036425f36149b5c6e12d371620aae1bc693275",
+      "signature": "WBTC()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "private-drpc-1",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "PLASMA_VAULT()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "public-rpc-1",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "ASSET()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "public-rpc-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "strategyFuse()",
+      "outputs": [
+        "address"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "private-drpc-2",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "to": "0x10ef8913b382406303345e0471c93174afae1d3c",
+      "signature": "scheduledWithdrawalsEnabled()",
+      "outputs": [
+        "bool"
+      ],
+      "result": {
+        "ok": false,
+        "error": {
+          "code": "CONTRACT_REVERT",
+          "source": "contract",
+          "message": "execution reverted",
+          "details": {
+            "chain": "katana",
+            "method": "eth_call",
+            "attempts": [
+              {
+                "provider": "private-drpc-1",
+                "error": {
+                  "code": "CONTRACT_REVERT",
+                  "source": "contract",
+                  "message": "execution reverted",
+                  "details": {
+                    "rpcCode": 3,
+                    "revertData": null,
+                    "retryable": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
