@@ -1,0 +1,315 @@
+{
+  "chain": "katana",
+  "address": "0x431b0520a01b5ecd516b99f8080acb79fc7da143",
+  "isContract": true,
+  "bytecodeBytes": 6775,
+  "codeHash": "0x2edf5a27781ee29aeea0607ce3c52fd77da9bea67e6b88814289d3c27675eee8",
+  "verified": true,
+  "contractName": "UniversalTokenSwapperFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "000000000000000000000000000000000000000000000000000000000000000c",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "target",
+          "type": "address"
+        }
+      ],
+      "name": "AddressEmptyCode",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "AddressInsufficientBalance",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedInnerCall",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "name": "SafeERC20FailedOperation",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseArrayLengthMismatch",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseEmptyTargets",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseInvalidMarketId",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "UniversalTokenSwapperFuseInvalidPrice",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseInvalidPriceOracleMiddleware",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "expected",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "actual",
+          "type": "uint256"
+        }
+      ],
+      "name": "UniversalTokenSwapperFuseMinAmountOutNotReached",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "slippageWad",
+          "type": "uint256"
+        }
+      ],
+      "name": "UniversalTokenSwapperFuseSlippageExceeds100Percent",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseSlippageFail",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "UniversalTokenSwapperFuseUnsupportedAsset",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "UniversalTokenSwapperFuseZeroAmount",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "tokenIn",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "tokenOut",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "tokenInDelta",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "tokenOutDelta",
+          "type": "uint256"
+        }
+      ],
+      "name": "UniversalTokenSwapperFuseEnter",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "DEFAULT_SLIPPAGE_WAD",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "EXECUTOR",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "tokenIn",
+              "type": "address"
+            },
+            {
+              "internalType": "address",
+              "name": "tokenOut",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "amountIn",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "minAmountOut",
+              "type": "uint256"
+            },
+            {
+              "components": [
+                {
+                  "internalType": "address[]",
+                  "name": "targets",
+                  "type": "address[]"
+                },
+                {
+                  "internalType": "bytes[]",
+                  "name": "data",
+                  "type": "bytes[]"
+                }
+              ],
+              "internalType": "struct UniversalTokenSwapperData",
+              "name": "data",
+              "type": "tuple"
+            }
+          ],
+          "internalType": "struct UniversalTokenSwapperEnterData",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "enter",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 253045,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "public-rpc-1",
+  "observedAt": "2026-12-10T13:58:39.635Z",
+  "explorer": "https://katanascan.com/address/0x431b0520a01b5ecd516b99f8080acb79fc7da143#code",
+  "recoveredCompleteUnits": [
+    "lib/ipor-fusion/contracts/fuses/universal_token_swapper/UniversalTokenSwapperFuse.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/ERC20.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/interfaces/IERC20Metadata.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol",
+    "lib/ipor-fusion/contracts/fuses/IFuseCommon.sol",
+    "lib/ipor-fusion/contracts/libraries/PlasmaVaultConfigLib.sol",
+    "lib/ipor-fusion/contracts/price_oracle/IPriceOracleMiddleware.sol",
+    "lib/ipor-fusion/contracts/libraries/PlasmaVaultLib.sol",
+    "lib/ipor-fusion/contracts/libraries/math/IporMath.sol",
+    "lib/ipor-fusion/contracts/fuses/universal_token_swapper/SwapExecutor.sol",
+    "lib/ipor-fusion/contracts/fuses/universal_token_swapper/UniversalTokenSwapperSubstrateLib.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/IERC20.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/Context.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/interfaces/draft-IERC6093.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/Address.sol"
+  ],
+  "primaryUnit": "lib/ipor-fusion/contracts/fuses/universal_token_swapper/UniversalTokenSwapperFuse.sol"
+}

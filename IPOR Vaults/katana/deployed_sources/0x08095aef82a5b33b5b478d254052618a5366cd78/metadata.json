@@ -1,0 +1,283 @@
+{
+  "chain": "katana",
+  "address": "0x08095aef82a5b33b5b478d254052618a5366cd78",
+  "isContract": true,
+  "bytecodeBytes": 3904,
+  "codeHash": "0xaf03ce0e096c414d39fafd420a0cf29497af968a55598ac931426885a07f894c",
+  "verified": true,
+  "contractName": "MorphoBorrowFuse",
+  "compilerVersion": "v0.8.26+commit.8a97fa7a",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "000000000000000000000000000000000000000000000000000000000000000e000000000000000000000000d50f2dfffd62f94ee4aed9ca05c61d0753268abc",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "morpho_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "target",
+          "type": "address"
+        }
+      ],
+      "name": "AddressEmptyCode",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "AddressInsufficientBalance",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedInnerCall",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "action",
+          "type": "string"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "morphoMarketId",
+          "type": "bytes32"
+        }
+      ],
+      "name": "MorphoBorrowFuseUnsupportedMarket",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "name": "SafeERC20FailedOperation",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "marketId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "morphoMarket",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "assetsBorrowed",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "sharesBorrowed",
+          "type": "uint256"
+        }
+      ],
+      "name": "MorphoBorrowFuseEvent",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "marketId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "morphoMarket",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "assetsRepaid",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "sharesRepaid",
+          "type": "uint256"
+        }
+      ],
+      "name": "MorphoBorrowFuseRepay",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "MORPHO",
+      "outputs": [
+        {
+          "internalType": "contract IMorpho",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "bytes32",
+              "name": "morphoMarketId",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "uint256",
+              "name": "amountToBorrow",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "sharesToBorrow",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct MorphoBorrowFuseEnterData",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "enter",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "bytes32",
+              "name": "morphoMarketId",
+              "type": "bytes32"
+            },
+            {
+              "internalType": "uint256",
+              "name": "amountToRepay",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "sharesToRepay",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct MorphoBorrowFuseExitData",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "exit",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 169174,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "public-rpc-1",
+  "observedAt": "2026-12-10T13:58:36.607Z",
+  "explorer": "https://katanascan.com/address/0x08095aef82a5b33b5b478d254052618a5366cd78#code",
+  "recoveredCompleteUnits": [
+    "contracts/fuses/morpho/MorphoBorrowFuse.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/ERC20.sol",
+    "contracts/fuses/IFuseCommon.sol",
+    "node_modules/@morpho-org/morpho-blue/src/interfaces/IMorpho.sol",
+    "contracts/libraries/PlasmaVaultConfigLib.sol",
+    "node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/IERC20.sol",
+    "node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol",
+    "node_modules/@openzeppelin/contracts/utils/Context.sol",
+    "node_modules/@openzeppelin/contracts/interfaces/draft-IERC6093.sol"
+  ],
+  "primaryUnit": "contracts/fuses/morpho/MorphoBorrowFuse.sol"
+}

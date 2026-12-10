@@ -1,0 +1,367 @@
+{
+  "chain": "katana",
+  "address": "0xb05770874500c7dc981af26afb95c7656e2545c5",
+  "isContract": true,
+  "bytecodeBytes": 6048,
+  "codeHash": "0x5b6535c53682ac01d53ea6023d19b75c74d7c7a05679a8776242b41f9a925164",
+  "verified": true,
+  "contractName": "Erc4626SupplyFuse",
+  "compilerVersion": "v0.8.30+commit.73712a01",
+  "optimizationUsed": "1",
+  "runs": "1000000",
+  "evmVersion": "cancun",
+  "licenseType": "BSL 1.1",
+  "proxy": false,
+  "implementation": null,
+  "constructorArguments": "00000000000000000000000000000000000000000000000000000000000186a1",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "marketId_",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "target",
+          "type": "address"
+        }
+      ],
+      "name": "AddressEmptyCode",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "AddressInsufficientBalance",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "sharesBurned",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "maxSharesBurned",
+          "type": "uint256"
+        }
+      ],
+      "name": "Erc4626SupplyFuseExcessiveSharesBurned",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "receivedShares",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "minSharesOut",
+          "type": "uint256"
+        }
+      ],
+      "name": "Erc4626SupplyFuseInsufficientShares",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "action",
+          "type": "string"
+        },
+        {
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "Erc4626SupplyFuseUnsupportedVault",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "FailedInnerCall",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "name": "SafeERC20FailedOperation",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "vault",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "vaultAssetAmount",
+          "type": "uint256"
+        }
+      ],
+      "name": "Erc4626SupplyFuseEnter",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "vault",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "vaultAssetAmount",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "shares",
+          "type": "uint256"
+        }
+      ],
+      "name": "Erc4626SupplyFuseExit",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "version",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "vault",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "vaultAssetAmount",
+          "type": "uint256"
+        }
+      ],
+      "name": "Erc4626SupplyFuseExitFailed",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "MARKET_ID",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VERSION",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "vault",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "vaultAssetAmount",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "minSharesOut",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct Erc4626SupplyFuseEnterData",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "enter",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "finalVaultAssetAmount",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "enterTransient",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "address",
+              "name": "vault",
+              "type": "address"
+            },
+            {
+              "internalType": "uint256",
+              "name": "vaultAssetAmount",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "maxSharesBurned",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct Erc4626SupplyFuseExitData",
+          "name": "data_",
+          "type": "tuple"
+        }
+      ],
+      "name": "exit",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "shares",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "exitTransient",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32[]",
+          "name": "params_",
+          "type": "bytes32[]"
+        }
+      ],
+      "name": "instantWithdraw",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "abiAvailable": true,
+  "sourceCodeBytes": 191230,
+  "sourceTruncated": true,
+  "indexedProvider": "etherscan-v2",
+  "rpcProvider": "public-rpc-1",
+  "observedAt": "2026-12-10T13:58:39.045Z",
+  "explorer": "https://katanascan.com/address/0xb05770874500c7dc981af26afb95c7656e2545c5#code",
+  "recoveredCompleteUnits": [
+    "lib/ipor-fusion/contracts/fuses/erc4626/Erc4626SupplyFuse.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/math/SafeCast.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/interfaces/IERC4626.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/ERC20.sol",
+    "lib/ipor-fusion/contracts/fuses/IFuseCommon.sol",
+    "lib/ipor-fusion/contracts/libraries/math/IporMath.sol",
+    "lib/ipor-fusion/contracts/fuses/IFuseInstantWithdraw.sol",
+    "lib/ipor-fusion/contracts/libraries/PlasmaVaultConfigLib.sol",
+    "lib/ipor-fusion/contracts/transient_storage/TransientStorageLib.sol",
+    "lib/ipor-fusion/contracts/libraries/TypeConversionLib.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/IERC20.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/Address.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/utils/Context.sol",
+    "lib/ipor-fusion/node_modules/@openzeppelin/contracts/interfaces/draft-IERC6093.sol"
+  ],
+  "primaryUnit": "lib/ipor-fusion/contracts/fuses/erc4626/Erc4626SupplyFuse.sol"
+}
