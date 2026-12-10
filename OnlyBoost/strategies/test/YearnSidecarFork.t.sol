@@ -18,8 +18,8 @@ interface IRouterQuote {
 contract YearnSidecarForkTest is Test {
     using SafeERC20 for IERC20;
     address constant ACCOUNTANT = 0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0;
-    address constant CONTROLLER = 0x2d8bce1FAE00a959354aCD9ebF9174337a64d4FB;
-    address constant YEARN = 0x241add131b9aaa7527132b752252b99420937adc;
+    address constant CONTROLLER = 0x2d8BcE1FaE00a959354aCD9eBf9174337A64d4fb;
+    address constant YEARN = 0x241AdD131B9aaa7527132b752252b99420937ADc;
     address constant LP = 0x390f3595bCa2Df7d23783dFd126427CCeb997BF4;
     address constant CRVUSD = 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E;
     address constant CRV = 0xD533a949740bb3306d119CC777fa900bA034cd52;
