@@ -55,7 +55,7 @@ contract YearnSidecarForkTest is Test {
         assertGt(quote, 0, "live route quote");
         // Fork test configuration only; production minimum is separately configured.
         minimumRate = quote * 95 / 100;
-        sidecar = new YearnSidecar(ACCOUNTANT, CONTROLLER, YEARN, treasury, 2200, minimumRate, route, params, pools);
+        sidecar = new YearnSidecar(ACCOUNTANT, CONTROLLER, YEARN, treasury, 2200, minimumRate, abi.encode(route, params, pools));
     }
 
     function _deposit(uint256 amount) internal {

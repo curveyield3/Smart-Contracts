@@ -63,9 +63,7 @@ contract YearnSidecar is Sidecar {
         address treasury,
         uint256 feeBps,
         uint256 minimumRate,
-        address[11] memory route,
-        uint256[5][5] memory swapParams,
-        address[5] memory pools
+        bytes memory route
     ) Sidecar(bytes4(keccak256("CURVE")), accountant, controller) {
         require(treasury != address(0), ZeroAddress());
         require(feeBps <= 10_000, InvalidFee());
@@ -76,7 +74,7 @@ contract YearnSidecar is Sidecar {
         TREASURY = treasury;
         protocolFeeBps = feeBps;
         minCrvPerLP = minimumRate;
-        swapRoute = abi.encode(route, swapParams, pools);
+        swapRoute = route;
         _initialize();
     }
 
