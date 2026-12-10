@@ -1,0 +1,101 @@
+{
+  "address": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+  "metadata": {
+    "chain": "ethereum",
+    "address": "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+    "isContract": true,
+    "bytecodeBytes": 2115,
+    "codeHash": "0xec17f0f42b4fbb691f7211164fc054ea2ff07eadf57f509181f80543f3dfe1aa",
+    "verified": true,
+    "contractName": "TransparentUpgradeableProxy",
+    "compilerVersion": "v0.8.26+commit.8a97fa7a",
+    "optimizationUsed": "1",
+    "runs": "200",
+    "evmVersion": "cancun",
+    "licenseType": "",
+    "proxy": true,
+    "implementation": "0x9cfefd90d4c8428d4cbac9baaa6d52c6ba7897f9",
+    "constructorArguments": "000000000000000000000000387568e1ea4ff4d003b8147739db69d87325e206000000000000000000000000d41d29fc53fe5ce9f0fb2328e54d35a2a03a324b00000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000000",
+    "abi": [
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "_logic",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "admin_",
+            "type": "address"
+          },
+          {
+            "internalType": "bytes",
+            "name": "_data",
+            "type": "bytes"
+          }
+        ],
+        "stateMutability": "payable",
+        "type": "constructor"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "previousAdmin",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "newAdmin",
+            "type": "address"
+          }
+        ],
+        "name": "AdminChanged",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "beacon",
+            "type": "address"
+          }
+        ],
+        "name": "BeaconUpgraded",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "implementation",
+            "type": "address"
+          }
+        ],
+        "name": "Upgraded",
+        "type": "event"
+      },
+      {
+        "stateMutability": "payable",
+        "type": "fallback"
+      },
+      {
+        "stateMutability": "payable",
+        "type": "receive"
+      }
+    ],
+    "abiAvailable": true,
+    "sourceCodeBytes": 875297,
+    "sourceTruncated": false,
+    "indexedProvider": "etherscan-v2",
+    "rpcProvider": "private-ethereum-rpc"
+  }
+}
