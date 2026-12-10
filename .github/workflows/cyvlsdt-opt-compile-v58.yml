@@ -1,14 +1,15 @@
-name: Vault admin fee share 20 percent v1 compile only
+name: cyvlSDT simplification v2 vault compile only
 on:
   push:
-    branches: [cyvlsdt-vault-admin-share-v1]
+    branches: [cyvlsdt-simplification-v2]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
+      - cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-vault-admin-share-v1
+  group: cyvlsdt-simplification-v2
   cancel-in-progress: false
 jobs:
   compile:
@@ -36,6 +37,7 @@ jobs:
           2ba73adf9ba847ae9818b4b4d3d419c2b4af70d5807786b97a4c9d173e4ae7c4  package.json
           EOF
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/BeefyVaultCurveYieldV8cyvlSDT.sol" contracts/BeefyVaultCurveYieldV8cyvlSDT.sol
+          echo '786639562965bb2d69b90fdfde7ee921610edde639fe88b5787cc408109855f5  contracts/BeefyVaultCurveYieldV8cyvlSDT.sol' | sha256sum -c -
       - name: Install pinned compiler and dependencies
         shell: bash
         run: |
@@ -62,13 +64,6 @@ jobs:
             }
           }
           add(target);
-          const assert=require('node:assert/strict');
-          const current=sources[target].content;
-          assert.equal(current.split('ADMIN_FEE_SHARE_BPS = 2_000;').length,2);
-          const baseline=current.replace('ADMIN_FEE_SHARE_BPS = 2_000;','ADMIN_FEE_SHARE_BPS = 3_000;');
-          let h=2166136261;for(let i=0;i<baseline.length;i++)h=Math.imul(h^baseline.charCodeAt(i),16777619)>>>0;
-          assert.equal(h,789528018);
-          assert.equal(baseline.length,38177);
           const input = {language:'Solidity', sources, settings:{optimizer:{enabled:true,runs:25},viaIR:true,evmVersion:'cancun',metadata:{bytecodeHash:'ipfs'},outputSelection:{'*':{'*':['abi','metadata','evm.bytecode.object','evm.deployedBytecode.object','evm.deployedBytecode.immutableReferences','evm.methodIdentifiers']}}}};
           fs.mkdirSync('out',{recursive:true});
           fs.writeFileSync('out/standard-input.json',JSON.stringify(input));
@@ -87,6 +82,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-vault-admin-share-v1-compiler
+          name: cyvlsdt-simplification-v2-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

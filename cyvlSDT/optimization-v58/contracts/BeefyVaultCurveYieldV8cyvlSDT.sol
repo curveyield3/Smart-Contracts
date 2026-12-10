@@ -30,7 +30,7 @@ pragma solidity ^0.8.20;
 // Based on beefyfinance/beefy-contracts/contracts/BIFI/vaults/BeefyVaultV7.sol
 // Original blob SHA: ac3e92ec59a18d728ae57575202c4f31d05a4786
 // v63: ERC-4626 entrypoints reuse original v61 Beefy accounting and valuation.
-// v2: Send 100% of the fee from the final share withdrawal to adminFeeReceiver.
+// cyvlSDT upgrade candidate: fee-free immediate withdrawals; 24-hour PPS checkpoints, 15 observations.
 import "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import "@openzeppelin-4/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts-upgradeable/security/ReentrancyGuardUpgradeable.sol";
@@ -40,15 +40,6 @@ import "./interfaces/IStrategyBoostHubV1.sol";
 
 interface IEmergencyDualFXNMasterV54 {
     function emergencyWithdraw(uint256 amount) external;
-}
-
-/// @notice Optional cyvlSDT revenue-staking API; the other Beefy V8 strategies do not expose it.
-interface IBeefyRevenueQueueStrategy {
-    function immediateWithdrawFeePpm() external view returns (uint256);
-    function grossBalanceOf() external view returns (uint256);
-    function requestWithdrawal(uint256 amount) external returns (uint256 id, uint256 unlockTime);
-    function completeWithdrawal(uint256 id) external returns (uint256 received);
-    function withdrawPendingInstant(uint256 id) external returns (uint256 received);
 }
 
 contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeable, OwnableUpgradeable {
@@ -61,8 +52,6 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     error VaultStrategyNotBoundToVault();
     error VaultInvalidUnderlying();
     error VaultDepositFeeExceeds1();
-    error VaultInvalidStakingExitFee();
-    error Vault100WithdrawalFee();
     error VaultEmptyNav();
     error VaultApySampleOob();
     error VaultZeroShares();
@@ -71,12 +60,6 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     error VaultInvalidReceiver();
     error VaultNoNetAssetsAdded();
     error VaultMintExecutionShortfall();
-    error VaultPendingWithdrawalExists();
-    error VaultInvalidShares();
-    error VaultUnlockOverflow();
-    error VaultNoPendingWithdrawal();
-    error VaultWithdrawalNotReady();
-    error VaultQueuedWithdrawalShortfall();
     error VaultInsufficientShares();
     error VaultStrategyWithdrawalShortfall();
     error VaultInsufficientNetAssets();
@@ -89,8 +72,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
 
     IStrategyBoostHubV1 public strategy;
     IERC20 public underlying;
-    uint256 public withdrawalFeeBps;
-    bool private queueEnabled;
+    uint256 public constant withdrawalFeeBps = 0;
     bool private fixedStrategy;
     bool private supportsEmergencyWithdraw;
     error StrategyFixed();
@@ -100,32 +82,19 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     uint256 public adminFeeReceiverChangeReadyAt;
 
     uint256 public constant FEE_DENOMINATOR = 10_000;
-    uint256 public constant STAKING_FEE_DENOMINATOR = 1_000_000;
 
-    /// @dev User shares are burned when the queue is requested; the corresponding
-    ///      unstaked/queued assets are excluded from NAV by the revenue strategy.
-    struct PendingWithdrawal {
-        uint256 shares;
-        uint256 grossAssets;
-        uint256 strategyRequestId;
-        uint64 unlockTime;
-        address sourceStrategy;
-        bool finalHolder;
-    }
-    mapping(address => PendingWithdrawal) public pendingWithdrawal;
     uint256 public constant MAX_DEPOSIT_FEE_BPS = 100;
-    uint256 public constant ADMIN_FEE_SHARE_BPS = 2_000;
     uint256 public constant RECEIVER_CHANGE_DELAY = 7 days;
 
     // One vault-level ring; every observation contains its actual timestamp and PPS.
-    // A checkpoint may be recorded at most once per 12 hours, including manual updates.
+    // A checkpoint may be recorded at most once per 24 hours, including manual updates.
     struct APYSample { uint40 timestamp; uint216 pps; }
-    APYSample[10] private apyHistory;
+    APYSample[15] private apyHistory;
     uint40 public lastAPYCheckpoint;
     uint8 public apyNext;
     uint8 public apyCount;
-    uint256 public constant APY_MIN_INTERVAL = 12 hours;
-    uint256 public constant APY_SAMPLES = 10;
+    uint256 public constant APY_MIN_INTERVAL = 24 hours;
+    uint256 public constant APY_SAMPLES = 15;
     uint256 private constant APY_HOOK_GAS = 300_000;
     uint256 private constant APY_HOOK_RESERVE = 250_000;
     uint256 private constant WAD = 1e18;
@@ -145,12 +114,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     event DepositFeeChanged(uint256 oldFeeBps, uint256 newFeeBps);
     event AdminFeeReceiverProposed(address indexed previousReceiver, address indexed proposedReceiver, uint256 readyAt);
     event AdminFeeReceiverChanged(address indexed previousReceiver, address indexed newReceiver);
-    event WithdrawalFeeCharged(address indexed account, uint256 grossUnderlying, uint256 shareholderRetention, uint256 administratorPayment);
     event EmergencyWithdrawal(address indexed account, uint256 sharesBurned, uint256 grossUnderlying, uint256 assetsPaid);
-    event StakingExitFeeRetained(address indexed owner, uint256 feePpm, uint256 amount);
-    event TimelockedWithdrawalRequested(address indexed owner, uint256 shares, uint256 grossAssets, uint256 indexed strategyRequestId, uint256 unlockTime);
-    event TimelockedWithdrawalCompleted(address indexed owner, uint256 shares, uint256 netAssets);
-    event TimelockedWithdrawalExitedImmediately(address indexed owner, uint256 shares, uint256 netAssets);
 
     address private immutable initialSetupOwner;
     uint256 public immutable mintAllowanceBps;
@@ -178,18 +142,17 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         __ReentrancyGuard_init();
         __Ownable_init();
         if (owner() != _owner) _transferOwnership(_owner);
-        queueEnabled = _queueEnabled;
+        if (_queueEnabled) revert QueueDisabled();
         fixedStrategy = _fixedStrategy;
         supportsEmergencyWithdraw = _supportsEmergencyWithdraw;
         if (!(address(_strategy) != address(0) && address(_strategy).code.length > 0)) revert VaultInvalidStrategy();
         if (!(_adminFeeReceiver != address(0))) revert VaultInvalidFeeReceiver();
-        if (!(_withdrawalFeeBps <= FEE_DENOMINATOR)) revert VaultInvalidWithdrawalFee();
+        if (_withdrawalFeeBps != 0) revert VaultInvalidWithdrawalFee();
         if (!(_strategy.vault() == address(this))) revert VaultStrategyNotBoundToVault();
         IERC20 _want = IERC20(_strategy.want());
         if (!(address(_want) != address(0))) revert VaultInvalidUnderlying();
         strategy = _strategy;
         underlying = _want;
-        withdrawalFeeBps = _withdrawalFeeBps;
         adminFeeReceiver = _adminFeeReceiver;
     }
 
@@ -267,82 +230,29 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
             bps * (FEE_DENOMINATOR - mintAllowanceBps), Math.Rounding.Up);
     }
 
-    /// @notice Current StakeDAO immediate-exit fee, in parts per million.
-    /// @dev Only revenue strategies expose this optional selector. Other Beefy V8
-    ///      strategies keep their original constructor-only withdrawal fee.
-    function stakingExitFeePpm() public view returns (uint256) {
-        if (!queueEnabled) return 0;
-        try IBeefyRevenueQueueStrategy(address(strategy)).immediateWithdrawFeePpm() returns (uint256 ppm) {
-            if (!(ppm <= STAKING_FEE_DENOMINATOR)) revert VaultInvalidStakingExitFee();
-            return ppm;
-        } catch { return 0; }
-    }
+    /// @notice Compatibility read: instant staking withdrawals have no exit fee.
+    function stakingExitFeePpm() public pure returns (uint256) { return 0; }
 
-    /// @dev This fee is retained 100% for the other shareholders. No remaining
-    ///      shareholders means there is nobody to receive it, so it is waived.
-    function _retainedStakingFee(uint256 gross, bool hasRemainingShares) private view returns (uint256) {
-        return hasRemainingShares ? Math.mulDiv(gross, stakingExitFeePpm(), STAKING_FEE_DENOMINATOR) : 0;
-    }
-
-    /// @notice Minimum share burn to receive exactly `assets` after both instant-exit fees.
+    /// @notice Minimum share burn to receive exactly `assets`, without exit fees.
     function previewWithdraw(uint256 assets) public view returns (uint256) {
-        if (!queueEnabled) { (uint256 shares,,) = _previewWithdrawWithNav(assets); return shares; }
-        if (assets == 0) return 0;
-        uint256 supply = totalSupply();
-        if (supply == 0) return assets;
-        // Full-vault exit does not collect a fee for nonexistent remaining holders.
-        uint256 allNet = previewRedeem(supply);
-        if (assets == allNet) return supply;
-        // Fee is live but consistent within a single view; do not re-query per rounding step.
-        uint256 liveFeePpm = stakingExitFeePpm();
-        uint256 combinedPpm = withdrawalFeeBps * 100 + liveFeePpm;
-        if (!(combinedPpm < STAKING_FEE_DENOMINATOR)) revert Vault100WithdrawalFee();
-        uint256 gross = Math.mulDiv(assets, STAKING_FEE_DENOMINATOR,
-            STAKING_FEE_DENOMINATOR - combinedPpm, Math.Rounding.Up);
-        // Both fee components round down independently; correct the quoted gross
-        // for those integer roundings without affecting the original share math.
-        while (gross > 0) {
-            uint256 smaller = gross - 1;
-            uint256 net = smaller - Math.mulDiv(smaller, withdrawalFeeBps, FEE_DENOMINATOR)
-                - Math.mulDiv(smaller, liveFeePpm, STAKING_FEE_DENOMINATOR);
-            if (net < assets) break;
-            gross = smaller;
-        }
-        uint256 pool = balance();
-        if (!(pool != 0)) revert VaultEmptyNav();
-        return Math.mulDiv(gross, supply, pool, Math.Rounding.Up);
+        (uint256 shares,,) = _previewWithdrawWithNav(assets);
+        return shares;
     }
+
     function _previewWithdrawWithNav(uint256 assets)
         private view returns (uint256 shares, uint256 supply, uint256 pool)
     {
         if (assets == 0) return (0, 0, 0);
-        uint256 netBps = FEE_DENOMINATOR - withdrawalFeeBps;
-        if (!(netBps != 0)) revert Vault100WithdrawalFee();
-        uint256 gross = Math.mulDiv(assets, FEE_DENOMINATOR, netBps, Math.Rounding.Up);
-        // The fee rounds DOWN. Adjust away the at-most-one-unit overestimate.
-        if (gross != 0) {
-            uint256 smaller = gross - 1;
-            if (smaller - Math.mulDiv(smaller, withdrawalFeeBps, FEE_DENOMINATOR) >= assets) gross = smaller;
-        }
         supply = totalSupply();
-        if (supply == 0) return (gross, 0, 0);
+        if (supply == 0) return (assets, 0, 0);
         pool = balance();
         if (!(pool != 0)) revert VaultEmptyNav();
-        shares = Math.mulDiv(gross, supply, pool, Math.Rounding.Up);
+        shares = Math.mulDiv(assets, supply, pool, Math.Rounding.Up);
     }
 
-
-    /// @notice Assets delivered after the constructor fee and current instant-exit fee.
+    /// @notice Assets represented by shares, without exit fees.
     function previewRedeem(uint256 shares) public view returns (uint256) {
-        if (!queueEnabled) {
-        uint256 gross = convertToAssets(shares);
-        return gross - Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
-    
-        }
-        uint256 gross = convertToAssets(shares);
-        uint256 fixedFee = Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
-        uint256 liveFee = _retainedStakingFee(gross, shares < totalSupply());
-        return gross - fixedFee - (liveFee > gross - fixedFee ? gross - fixedFee : liveFee);
+        return convertToAssets(shares);
     }
 
     /// @dev No configured deposit cap. A failing strategy deposit can still revert.
@@ -362,7 +272,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         return previewRedeem(balanceOf(owner));
     }
 
-    /// @notice Permissionless vault-only PPS snapshot. Never more than once every 12 hours.
+    /// @notice Permissionless vault-only PPS snapshot. Never more than once every 24 hours.
     /// @dev All vault accounting actions also best-effort call this same updater.
     function updateAPY() external { _updateAPY(); }
 
@@ -379,7 +289,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         if (totalSupply() == 0) { _resetAPY(); return; }
         uint8 count = apyCount;
         if (count != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        // Preserve one 12-hour checkpoint maximum and failure-isolated APY updates.
+        // Preserve one 24-hour checkpoint maximum and failure-isolated APY updates.
         // A failing strategy valuation must never block a user withdrawal/deposit.
         if (gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) {
             try this.updateAPY{gas: APY_HOOK_GAS}() {} catch {}
@@ -430,7 +340,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     }
 
     /// @notice True once at least one stored PPS and a later live PPS can be compared.
-    /// @dev APY remains readable when fewer than all 10 history slots are filled.
+    /// @dev APY remains readable when fewer than all 15 history slots are filled.
     function apyReady() external view returns (bool) {
         (bool ready,,) = _readGrowth();
         return ready;
@@ -547,111 +457,6 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         withdraw(balanceOf(msg.sender));
     }
 
-    /// @notice Fee-free queue value (before the constructor fee): gross active
-    ///         principal rather than the staking-fee-discounted instant NAV.
-    function previewQueuedRedeem(uint256 shares) public view returns (uint256) {
-        if (!queueEnabled) revert QueueDisabled();
-        uint256 supply = totalSupply();
-        if (shares == 0 || supply == 0) return 0;
-        uint256 grossPool = available() + IBeefyRevenueQueueStrategy(address(strategy)).grossBalanceOf();
-        uint256 gross = Math.mulDiv(grossPool, shares, supply);
-        return gross - Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR);
-    }
-
-    /// @notice Burn shares and begin a fee-free seven-day StakeDAO withdrawal.
-    /// @dev Existing queued positions do not participate in NAV, APY or new deposits.
-    function requestWithdrawal(uint256 shares) external nonReentrant returns (uint256 requestId, uint256 unlockTime) {
-        if (!queueEnabled) revert QueueDisabled();
-        if (!(pendingWithdrawal[msg.sender].shares == 0)) revert VaultPendingWithdrawalExists();
-        if (!(shares != 0 && shares <= balanceOf(msg.sender))) revert VaultInvalidShares();
-        // A queued exit avoids the backend's instant withdrawal loss. Quote the
-        // actual pro-rata gross staking principal (plus unreserved idle) so a
-        // full queued redemption leaves no unclaimed staked principal behind.
-        uint256 idle = available();
-        uint256 supply = totalSupply();
-        uint256 grossPool = idle + IBeefyRevenueQueueStrategy(address(strategy)).grossBalanceOf();
-        uint256 grossAssets = Math.mulDiv(grossPool, shares, supply);
-        if (!(grossAssets != 0)) revert VaultZeroAssets();
-        bool finalHolder = shares == supply;
-        _burn(msg.sender, shares);
-
-        // The already-read vault idle balance is unchanged by _burn().
-        // Isolate this share's idle assets before queueing in the strategy.
-        uint256 seed = idle < grossAssets ? idle : grossAssets;
-        if (seed != 0) want().safeTransfer(address(strategy), seed);
-        (requestId, unlockTime) = IBeefyRevenueQueueStrategy(address(strategy)).requestWithdrawal(grossAssets);
-        if (!(unlockTime <= type(uint64).max)) revert VaultUnlockOverflow();
-        pendingWithdrawal[msg.sender] = PendingWithdrawal(
-            shares, grossAssets, requestId, uint64(unlockTime), address(strategy), finalHolder
-        );
-        emit TimelockedWithdrawalRequested(msg.sender, shares, grossAssets, requestId, unlockTime);
-        _tryUpdateAPY();
-    }
-
-    /// @notice Complete a matured fee-free staking exit; only the constructor
-    ///         withdrawal fee applies, with its existing administrator/share split.
-    function completeWithdrawal() external nonReentrant returns (uint256 assetsOut) {
-        if (!queueEnabled) revert QueueDisabled();
-        PendingWithdrawal memory p = pendingWithdrawal[msg.sender];
-        if (!(p.shares != 0)) revert VaultNoPendingWithdrawal();
-        if (!(block.timestamp >= p.unlockTime)) revert VaultWithdrawalNotReady();
-        delete pendingWithdrawal[msg.sender];
-        uint256 received = IBeefyRevenueQueueStrategy(p.sourceStrategy).completeWithdrawal(p.strategyRequestId);
-        if (!(received == p.grossAssets)) revert VaultQueuedWithdrawalShortfall();
-        assetsOut = _settleQueuedWithdrawal(msg.sender, p, received, false);
-        emit TimelockedWithdrawalCompleted(msg.sender, p.shares, assetsOut);
-        _tryUpdateAPY();
-    }
-
-    /// @notice Cancel a queued exit before/after maturity using StakeDAO's live
-    ///         instant rate. Applies both vault exit fees to the actual returned assets.
-    function withdrawQueuedImmediate() external nonReentrant returns (uint256 assetsOut) {
-        if (!queueEnabled) revert QueueDisabled();
-        PendingWithdrawal memory p = pendingWithdrawal[msg.sender];
-        if (!(p.shares != 0)) revert VaultNoPendingWithdrawal();
-        delete pendingWithdrawal[msg.sender];
-        uint256 received = IBeefyRevenueQueueStrategy(p.sourceStrategy).withdrawPendingInstant(p.strategyRequestId);
-        assetsOut = _settleQueuedWithdrawal(msg.sender, p, received, true);
-        emit TimelockedWithdrawalExitedImmediately(msg.sender, p.shares, assetsOut);
-        _tryUpdateAPY();
-    }
-
-    /// @dev Used by both ordinary and queued exits; constructor fee is split
-    ///      30/70 while the extra live staking-exit fee stays with shareholders.
-    function _exitFeeBreakdown(uint256 gross, bool hasOtherShares, uint256 livePpm)
-        private view returns (uint256 adminPayment, uint256 retainedForShares,
-            uint256 netAssets, uint256 shareholderExitFee)
-    {
-        uint256 fixedFee = queueEnabled ? Math.mulDiv(gross, withdrawalFeeBps, FEE_DENOMINATOR) : gross * withdrawalFeeBps / FEE_DENOMINATOR;
-        adminPayment = hasOtherShares
-            ? (queueEnabled ? Math.mulDiv(fixedFee, ADMIN_FEE_SHARE_BPS, FEE_DENOMINATOR) : fixedFee * ADMIN_FEE_SHARE_BPS / FEE_DENOMINATOR) : fixedFee;
-        shareholderExitFee = Math.mulDiv(gross, livePpm, STAKING_FEE_DENOMINATOR);
-        if (shareholderExitFee > gross - fixedFee) shareholderExitFee = gross - fixedFee;
-        retainedForShares = fixedFee - adminPayment + shareholderExitFee;
-        netAssets = gross - fixedFee - shareholderExitFee;
-    }
-
-    function _settleQueuedWithdrawal(
-        address receiver, PendingWithdrawal memory p, uint256 received, bool early
-    ) private returns (uint256 assetsOut) {
-        // A final-holder request was made when no other shareholders existed.
-        bool hasOtherShares = !p.finalHolder && totalSupply() != 0;
-        uint256 livePpm = early && hasOtherShares
-            ? IBeefyRevenueQueueStrategy(p.sourceStrategy).immediateWithdrawFeePpm() : 0;
-        (uint256 adminPayment, uint256 retainedForShares, uint256 netAssets,
-            uint256 shareholderExitFee) = _exitFeeBreakdown(received, hasOtherShares, livePpm);
-        assetsOut = netAssets;
-        if (adminPayment != 0) want().safeTransfer(adminFeeReceiver, adminPayment);
-        if (assetsOut != 0) want().safeTransfer(receiver, assetsOut);
-        if (retainedForShares != 0) {
-            want().safeTransfer(address(strategy), retainedForShares);
-            strategy.lockVaultProfit(retainedForShares);
-        }
-        emit WithdrawalFeeCharged(receiver, received, retainedForShares, adminPayment);
-        if (shareholderExitFee != 0) emit StakingExitFeeRetained(receiver, livePpm, shareholderExitFee);
-        emit Withdraw(msg.sender, receiver, receiver, assetsOut, p.shares);
-    }
-
     /// @notice Emergency share redemption bypasses only the Convex Curve output guard.
     function emergencyWithdraw(uint256 shares, uint256 minAssetsOut) external nonReentrant {
         _withdrawShares(shares, msg.sender, msg.sender, true, minAssetsOut, 0, 0, 0);
@@ -668,8 +473,7 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
     {
         if (!(assets != 0)) revert VaultZeroAssets();
         uint256 quotedSupply; uint256 quotedPool;
-        if (queueEnabled) shares = previewWithdraw(assets);
-        else (shares, quotedSupply, quotedPool) = _previewWithdrawWithNav(assets);
+        (shares, quotedSupply, quotedPool) = _previewWithdrawWithNav(assets);
         _withdrawShares(shares, receiver, owner, false, 0, assets, quotedSupply, quotedPool);
     }
 
@@ -680,8 +484,8 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         return _withdrawShares(shares, receiver, owner, false, 0, 0, 0, 0);
     }
 
-    /// @dev The same v61 gross-assets calculation, strategy settlement, fee split,
-    ///      retained-profit lock, and APY ordering for legacy and ERC-4626 callers.
+    /// @dev Preserve gross-assets calculation, strategy settlement and APY ordering
+    ///      for both legacy and ERC-4626 callers, without exit fees.
     function _withdrawShares(
         uint256 _shares, address receiver, address owner, bool emergency,
         uint256 minAssetsOut, uint256 exactAssets, uint256 quotedSupply, uint256 quotedPool
@@ -690,8 +494,8 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
         if (!(receiver != address(0))) revert VaultInvalidReceiver();
         if (!(_shares <= balanceOf(owner))) revert VaultInsufficientShares();
         if (msg.sender != owner) _spendAllowance(owner, msg.sender, _shares);
-        uint256 supply = (!queueEnabled && exactAssets != 0) ? quotedSupply : totalSupply();
-        uint256 pool = (!queueEnabled && exactAssets != 0) ? quotedPool : balance();
+        uint256 supply = (exactAssets != 0) ? quotedSupply : totalSupply();
+        uint256 pool = (exactAssets != 0) ? quotedPool : balance();
         uint256 r = (pool * _shares) / supply;
         _burn(owner, _shares);
         uint256 remainingSupply = supply - _shares;
@@ -709,30 +513,16 @@ contract BeefyVaultCurveYieldV8cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgra
             if (!(_diff >= _withdraw)) revert VaultStrategyWithdrawalShortfall();
         }
 
-        bool hasOtherShares = remainingSupply != 0;
-        // Live exit fee applies only if another shareholder remains.
-        uint256 stakingFeePpm = hasOtherShares ? stakingExitFeePpm() : 0;
-        (uint256 adminPayment, uint256 retainedForShares, uint256 netAssets,
-            uint256 shareholderExitFee) = _exitFeeBreakdown(r, hasOtherShares, stakingFeePpm);
-        if (adminPayment != 0) underlying.safeTransfer(adminFeeReceiver, adminPayment);
-        // An ERC-4626 withdraw() promises a specified number of net assets;
-        // existing Beefy withdraw()/redeem() pay the original full net amount.
-        assetsOut = exactAssets == 0 ? netAssets : exactAssets;
+        // Preserve exact-asset ERC-4626 settlement and the full-share exit path.
+        assetsOut = exactAssets == 0 ? r : exactAssets;
         if (exactAssets != 0) {
-            if (!(netAssets >= exactAssets)) revert VaultInsufficientNetAssets();
-            // Do not strand a final holder's unclaimed assets in a zero-supply vault.
-            if (!(remainingSupply != 0 || exactAssets == netAssets)) revert VaultFinalExitMustRedeemAll();
+            if (!(r >= exactAssets)) revert VaultInsufficientNetAssets();
+            if (!(remainingSupply != 0 || exactAssets == r)) revert VaultFinalExitMustRedeemAll();
         }
-        if (netAssets < minAssetsOut) revert VaultEmergencyMinAssetsOut();
+        if (r < minAssetsOut) revert VaultEmergencyMinAssetsOut();
         want().safeTransfer(receiver, assetsOut);
-        if (retainedForShares != 0) {
-            want().safeTransfer(address(strategy), retainedForShares);
-            strategy.lockVaultProfit(retainedForShares);
-        }
-        emit WithdrawalFeeCharged(owner, r, retainedForShares, adminPayment);
-        if (shareholderExitFee != 0) emit StakingExitFeeRetained(owner, stakingFeePpm, shareholderExitFee);
         emit Withdraw(msg.sender, receiver, owner, assetsOut, _shares);
-        if (emergency) emit EmergencyWithdrawal(owner, _shares, r, netAssets);
+        if (emergency) emit EmergencyWithdrawal(owner, _shares, r, r);
         _tryUpdateAPY(); // optional, after all withdrawal accounting and transfers
     }
 
