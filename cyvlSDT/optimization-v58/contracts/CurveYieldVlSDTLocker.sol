@@ -77,10 +77,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     bool public systemConfigured;
     uint256 public grossSDTPrincipalForBase;
 
-    struct BoostCommitment { uint128 amount; uint64 endtime; bool active; }
-    mapping(BoostLane => uint256) public committedBoost;
-    mapping(BoostLane => uint256) public lastCommitmentId;
-    mapping(BoostLane => mapping(uint256 => BoostCommitment)) public boostCommitments;
+    // The existing duration ceiling permits at most 14 distinct future week boundaries.
+    uint256 private constant EXPIRY_SLOTS = MAX_BOOST_DURATION_WEEKS + 1;
+    struct BoostExpiry { uint256 endtime; uint256 amount; }
+    mapping(BoostLane => mapping(uint256 => BoostExpiry)) private boostExpiries;
 
     error ZeroAddress();
     error ZeroAmount();
@@ -89,14 +89,11 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     error OnlyBoostMerchant();
     error InvalidBoostDuration();
     error InsufficientBoostCapacity();
-    error CommitmentNotExpired();
-    error InvalidCommitment();
     error InvalidBoostLane();
     error InvalidPoLShare();
     error InvalidRevenueToken();
     error InvalidStakeAmount();
     error InvalidFeeDistributor();
-    error ValueTooLarge();
 
     event SystemConfigured(address indexed staking, address indexed merchant);
     event RevenueStakingRebound(address indexed previous, address indexed next);
@@ -110,11 +107,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     event BasePrincipalUpdated(uint256 value);
     event RevenueForwarded(address indexed token, uint256 amount);
     event RevenueClaimed(uint256 usdc, uint256 sdt);
-    event AladdinBoostDelegated(uint256 indexed commitmentId, uint256 amount, uint256 endtime);
+    event AladdinBoostDelegated(uint256 indexed endtime, uint256 amount);
     event BoostDelegated(address indexed operator, address indexed recipient, uint256 amount, uint256 endtime);
     event MarketplaceOperatorSet(bool approved);
-    event BoostCommitmentCreated(uint8 indexed lane, uint256 indexed id, uint256 amount, uint256 endtime);
-    event BoostCommitmentReleased(uint8 indexed lane, uint256 indexed id, uint256 amount);
+    event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
     event DaoMarketplaceRevenue(address indexed token, uint256 amount);
 
     constructor(
@@ -268,6 +264,14 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         emit RevenueForwarded(token, amount);
     }
 
+    /// @notice Only commitments with a future native expiry consume capacity.
+    function committedBoost(BoostLane lane) public view returns (uint256 amount) {
+        for (uint256 i; i < EXPIRY_SLOTS; ++i) {
+            BoostExpiry storage expiry = boostExpiries[lane][i];
+            if (expiry.endtime > block.timestamp) amount += expiry.amount;
+        }
+    }
+
     /// @notice One commercial capacity view; the Locker owns the custody-side limits.
     function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
@@ -276,16 +280,17 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         if (lane == BoostLane.Merchant) {
             bps = BPS - DAO_BOOST_BPS - ADMIN_BOOST_BPS;
             uint256 delegated = total > free ? total - free : 0;
-            uint256 recorded = committedBoost[BoostLane.Dao] + committedBoost[BoostLane.Admin]
-                + committedBoost[BoostLane.Merchant];
-            used = committedBoost[lane] + (delegated > recorded ? delegated - recorded : 0)
+            uint256 merchantCommitted = committedBoost(lane);
+            uint256 recorded = committedBoost(BoostLane.Dao) + committedBoost(BoostLane.Admin)
+                + merchantCommitted;
+            used = merchantCommitted + (delegated > recorded ? delegated - recorded : 0)
                 + BOOST_MARKETPLACE.committedBalance(address(this));
         } else if (lane == BoostLane.Dao) {
             bps = DAO_BOOST_BPS;
-            used = committedBoost[lane];
+            used = committedBoost(lane);
         } else if (lane == BoostLane.Admin) {
             bps = ADMIN_BOOST_BPS;
-            used = committedBoost[lane];
+            used = committedBoost(lane);
         } else revert InvalidBoostLane();
         cap = Math.mulDiv(total, bps, BPS);
         if (used < cap) available = Math.min(cap - used, free);
@@ -301,30 +306,34 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         if (amount > available) revert InsufficientBoostCapacity();
     }
 
-    function _record(BoostLane lane, uint256 amount, uint256 endtime) private returns (uint256 id) {
-        if (amount > type(uint128).max || endtime > type(uint64).max) revert ValueTooLarge();
-        id = ++lastCommitmentId[lane];
-        boostCommitments[lane][id] = BoostCommitment(uint128(amount), uint64(endtime), true);
-        committedBoost[lane] += amount;
-        emit BoostCommitmentCreated(uint8(lane), id, amount, endtime);
+    function _record(BoostLane lane, uint256 amount, uint256 endtime) private returns (uint256 expiry) {
+        // Match native vlBoost rounding. Live expiries cannot collide within the duration ceiling.
+        expiry = endtime / WEEK * WEEK;
+        BoostExpiry storage bucket = boostExpiries[lane][(expiry / WEEK) % EXPIRY_SLOTS];
+        if (bucket.endtime == expiry) bucket.amount += amount;
+        else {
+            bucket.endtime = expiry;
+            bucket.amount = amount;
+        }
+        emit BoostCommitted(uint8(lane), expiry, amount);
     }
 
-    function _delegate(BoostLane lane, uint256 amount, uint256 endtime, address recipient) private returns (uint256 id) {
+    function _delegate(BoostLane lane, uint256 amount, uint256 endtime, address recipient) private returns (uint256 expiry) {
         if (recipient == address(0)) revert ZeroAddress();
         uint256 ceiling = Math.ceilDiv(block.timestamp + MAX_BOOST_DURATION_WEEKS * WEEK, WEEK) * WEEK;
         if (endtime <= block.timestamp || endtime > ceiling) revert InvalidBoostDuration();
         _checkCapacity(lane, amount);
-        id = _record(lane, amount, endtime);
+        expiry = _record(lane, amount, endtime);
         if (lane == BoostLane.Merchant && recipient == ALADDIN_DELEGATION) {
             if (endtime % WEEK != 0) revert InvalidBoostDuration();
             if (!VLBOOST.isOperator(address(this), ALADDIN_DELEGATION))
                 VLBOOST.setOperator(ALADDIN_DELEGATION, true);
             IAladdinVlSDTDelegation(ALADDIN_DELEGATION).boost(amount, endtime, address(this));
-            emit AladdinBoostDelegated(id, amount, endtime);
+            emit AladdinBoostDelegated(expiry, amount);
         } else {
             VLBOOST.boost(address(this), amount, endtime, recipient);
         }
-        if (lane == BoostLane.Merchant) emit BoostDelegated(msg.sender, recipient, amount, endtime);
+        if (lane == BoostLane.Merchant) emit BoostDelegated(msg.sender, recipient, amount, expiry);
     }
 
     function _listing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
@@ -376,16 +385,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
                 (BoostLane lane, uint256 amount, uint256 endtime, address recipient) =
                     abi.decode(c.data, (BoostLane,uint256,uint256,address));
                 results[j] = _delegate(lane, amount, endtime, recipient);
-            } else if (c.action == BoostAction.Release) {
-                (BoostLane lane, uint256 id) = abi.decode(c.data, (BoostLane,uint256));
-                BoostCommitment storage commitment = boostCommitments[lane][id];
-                if (!commitment.active) revert InvalidCommitment();
-                if (block.timestamp < commitment.endtime) revert CommitmentNotExpired();
-                commitment.active = false;
-                uint256 amount = commitment.amount;
-                committedBoost[lane] -= amount;
-                results[j] = amount;
-                emit BoostCommitmentReleased(uint8(lane), id, amount);
             } else if (c.action == BoostAction.Listing) {
                 (uint256 id,uint256 amount,uint256 price,uint256 minDuration,uint256 maxDuration,uint256 expiry) =
                     abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));

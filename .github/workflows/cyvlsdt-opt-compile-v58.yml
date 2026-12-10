@@ -1,7 +1,7 @@
-name: cyvlSDT simplification v7 compile only
+name: cyvlSDT simplification v8 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v7]
+    branches: [cyvlsdt-simplification-v8]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v7
+  group: cyvlsdt-simplification-v8
   cancel-in-progress: false
 jobs:
   compile:
@@ -59,9 +59,9 @@ jobs:
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
-          f4f73b5f5f58708fe76632d7c7d743e606daa7c53e5a6f19a5587f99209f3012  contracts/CurveYieldVlSDTLocker.sol
-          f39776780d621ece7f9319dc6ee5ec06d51e9c81bafbb52d5721b54e28b7d97b  contracts/CurveYieldVlSDTBoostMerchant.sol
-          d1f4979414ed4ffe1c75516f0f155da71a44940950bde4d8a125fbd443a78f1b  contracts/interfaces/ICurveYield.sol
+          4835b9d00c90e86412f9b5fe43d190036be4f61641f01730cd9b8740d9f93daf  contracts/CurveYieldVlSDTLocker.sol
+          9c967537a07d5b7cf3464196fd0e0e2070442bea2f57fcf183200cf7eebff20b  contracts/CurveYieldVlSDTBoostMerchant.sol
+          416234e299458d94dc4e29233391f157e2dcaa11ccbf648519582f8bd034c257  contracts/interfaces/ICurveYield.sol
           8693022ab2b33b18dc5da31ce6e46283e7a66531ca4a4576e7ce79e098ccf9b3  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
@@ -112,6 +112,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v7-compiler
+          name: cyvlsdt-simplification-v8-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

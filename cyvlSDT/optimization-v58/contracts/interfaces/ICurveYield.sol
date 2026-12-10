@@ -62,7 +62,7 @@ interface ICurveYieldvlSDTStaking {
 
 // Commercial calls use a closed set of typed operations, never arbitrary targets.
 enum BoostLane { None, Merchant, Dao, Admin }
-enum BoostAction { Delegate, Release, Listing, FillOffer, ConfigureMarketplace }
+enum BoostAction { Delegate, Listing, FillOffer, ConfigureMarketplace }
 struct BoostCall { BoostAction action; bytes data; }
 
 interface ICurveYieldvlSDTLocker {

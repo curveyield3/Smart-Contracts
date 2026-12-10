@@ -93,6 +93,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     error InvalidOffer();
     error NotOwnerOrKeeper();
     error BelowMinimumLease();
+    error InsufficientBoostCapacity();
     error StaleAladdinEpoch();
     error NoAladdinDelegations();
     error BelowAladdinPremium();
@@ -108,7 +109,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     event KeeperSet(address indexed keeper, bool allowed);
     event MinimumLeaseBoostSet(uint256 amount);
     event PostListingFallbackSet(bool enabled);
-    event AladdinDelegationSelected(uint256 indexed commitmentId, uint256 amount, uint256 endtime);
+    event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
     event RouteSelected(Route indexed route, uint256 indexed referenceId, uint256 amount);
     event LockerRebound(address indexed previous,address indexed next);
     error UnauthorizedLane();
@@ -171,36 +172,34 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit PostListingFallbackSet(listingFallback);
     }
 
-    /// @notice Last completed UNIX/Thursday week, priced in SDT wei per 1e18 vlBoost per week.
-    /// @dev Fail closed if that week's rewards are not checkpointed or global power is missing.
-    function aladdinLastEpochRate() public view returns (uint256 week, uint256 sdtWeiPerBoostWeek) {
+    /// @dev Sum the rates of completed epochs, requiring checkpointed reward data.
+    function _aladdinRateSum(uint256 weeksBack) private view returns (uint256 week, uint256 sumRate) {
         week = (block.timestamp / WEEK) * WEEK - WEEK;
         (, uint128 checkpointTime) = ALADDIN.lastSDTReward();
         if (checkpointTime < week + WEEK) revert StaleAladdinEpoch();
-        uint256 totalPower = ALADDIN.historyBoosts(address(0), week);
-        if (totalPower == 0) revert NoAladdinDelegations();
-        sdtWeiPerBoostWeek = Math.mulDiv(ALADDIN.weeklyRewards(week), PRECISION, totalPower);
+        for (uint256 i; i < weeksBack; ++i) {
+            uint256 epoch = week - i * WEEK;
+            uint256 totalPower = ALADDIN.historyBoosts(address(0), epoch);
+            if (totalPower == 0) revert NoAladdinDelegations();
+            sumRate += Math.mulDiv(ALADDIN.weeklyRewards(epoch), PRECISION, totalPower);
+        }
     }
 
+    /// @notice Last completed UNIX/Thursday week, priced in SDT wei per 1e18 vlBoost per week.
+    function aladdinLastEpochRate() public view returns (uint256 week, uint256 sdtWeiPerBoostWeek) {
+        return _aladdinRateSum(1);
+    }
+
+    /// @notice Existing premium over the arithmetic mean of the last four completed epochs.
     function aladdinMinimumPriceInSDT() public view returns (uint256) {
-        (, uint256 rate) = aladdinLastEpochRate();
-        return Math.mulDiv(rate, MIN_ALADDIN_PREMIUM_BPS, BPS, Math.Rounding.Ceil);
+        (, uint256 sumRate) = _aladdinRateSum(4);
+        return Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
     }
 
     /// @notice Arithmetic average of weekly annualized SDT-on-vlBoost rates.
-    /// @dev Read-only historical indicator; sale guards use ONLY the last completed epoch.
     function aladdinAverageAprBps(uint256 weeksBack) external view returns (uint256) {
         if (weeksBack == 0 || weeksBack > 12) revert InvalidDuration();
-        uint256 week = (block.timestamp / WEEK) * WEEK - WEEK;
-        (, uint128 lastCheckpoint) = ALADDIN.lastSDTReward();
-        if (lastCheckpoint < week + WEEK) revert StaleAladdinEpoch();
-        uint256 sumRate;
-        for (uint256 i; i < weeksBack; ++i) {
-            uint256 totalPower = ALADDIN.historyBoosts(address(0), week);
-            if (totalPower == 0) revert NoAladdinDelegations();
-            sumRate += Math.mulDiv(ALADDIN.weeklyRewards(week), PRECISION, totalPower);
-            week -= WEEK;
-        }
+        (, uint256 sumRate) = _aladdinRateSum(weeksBack);
         return Math.mulDiv(sumRate, 365 days * BPS, PRECISION * WEEK * weeksBack);
     }
 
@@ -239,6 +238,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         public view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
         _checkLeaseAmount(boostAmount);
         pricePerWeek = salePricePerWeek(false);
+        // Price every unit at post-lease utilization; the base rate doubles at full capacity.
+        (uint256 cap,, uint256 available) = LOCKER.boostCapacity(BoostLane.Merchant);
+        if (boostAmount > available) revert InsufficientBoostCapacity();
+        uint256 utilization = Math.mulDiv(cap - (available - boostAmount), PRECISION, cap, Math.Rounding.Ceil);
+        pricePerWeek += Math.mulDiv(pricePerWeek, utilization * utilization, PRECISION * PRECISION, Math.Rounding.Ceil);
         endtime = _alignedEndtime(durationWeeks);
         totalPayment = Math.mulDiv(boostAmount, pricePerWeek * (endtime - block.timestamp), WEEK * PRECISION);
     }
@@ -334,19 +338,12 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         return _execute(BoostAction.Delegate, abi.encode(lane, amount, endtime, recipient));
     }
 
-    /// @notice Anyone may release expired commitments in any lane, individually or in a batch.
-    function releaseBoostCommitments(BoostLane lane, uint256[] calldata ids) external nonReentrant {
-        BoostCall[] memory calls = new BoostCall[](ids.length);
-        for (uint256 j; j < ids.length; ++j) calls[j] = BoostCall(BoostAction.Release, abi.encode(lane, ids[j]));
-        LOCKER.merchantExecute(calls);
-    }
-
     function _delegateAladdinBoost(uint256 amount, uint256 endtime)
-        internal returns (uint256 commitmentId) {
+        internal returns (uint256 expiry) {
         uint256 aligned = endtime / WEEK * WEEK;
         _checkEndtime(aligned);
-        commitmentId = _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, amount, aligned, address(ALADDIN)));
-        emit AladdinDelegationSelected(commitmentId, amount, aligned);
+        expiry = _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, amount, aligned, address(ALADDIN)));
+        emit AladdinDelegationSelected(expiry, amount);
     }
 
     /// @notice Public profitable fills; keeper-controlled best route or Aladdin delegation;
