@@ -47,7 +47,7 @@ interface IFXNBoostPaymentReader {
 }
 
 /// @notice Lease economics and native checkpoint confirmation. No token custody or boost-grant authority.
-/// @dev Abstract until excess-duration and unused-prepayment policies are finalized. The immutable
+/// @dev Abstract until excess-duration policy is finalized. The immutable
 /// verifier must authenticate epoch-opening data before calling recordRates; this is NOT a proof verifier.
 abstract contract FXNBoostAccountant {
     uint256 private constant WAD = 1e18;
@@ -143,12 +143,19 @@ abstract contract FXNBoostAccountant {
         uint256 taxedLP;
         uint256 liquidatedLP;
     }
+    // Nominal rent attributed to the remaining duration of a particular prepaid epoch.
+    // Not a receipt ledger: actual paid FXN is always read from escrow.
+    struct Prepayment {
+        uint192 amount;
+        uint64 from;
+    }
     mapping(uint256 => Lease) private leases;
     mapping(uint256 => Settlement) private settlements;
     mapping(address => mapping(address => uint256)) public leaseOf;
     mapping(address => uint256[]) private active;
     mapping(address => uint256) public reserved;
     uint256 public lastId;
+    mapping(uint256 => mapping(uint256 => Prepayment)) private prepayments;
 
     error Unauthorized();
     error InvalidTerms();
@@ -267,6 +274,10 @@ abstract contract FXNBoostAccountant {
         leaseOf[t.gauge][t.beneficiary] = id;
         reserved[t.gauge] += t.allocation;
         ++pending[t.gauge][t.start / WEEK];
+        uint256 nextRent = _rent(t.chargeable, q.rate, WEEK, t.fee);
+        uint256 nextEpoch = uint256(t.start) / WEEK + 1;
+        _setPrepayment(id, nextEpoch - 1, t.start, q.initialRent - nextRent);
+        _setPrepayment(id, nextEpoch, nextEpoch * WEEK, nextRent);
         emit Opened(id, t.gauge, t.beneficiary, t.allocation);
     }
 
@@ -348,10 +359,9 @@ abstract contract FXNBoostAccountant {
         _confirmRevocation(l.terms.gauge, l.terms.beneficiary);
         uint256 rent = l.rent;
         if (early && reason == 0 && paid > rent && refundBps != 10_000) {
-            // Distinguish genuinely unused future prepayment from fully refundable rate credits.
-            // The existing specification does not yet define allocation of all top-ups to epochs.
-            uint256 unused = _unusedPrepayment(id, l, paid - rent);
-            if (unused > paid - rent) revert IncompleteAccounting();
+            // Only the unearned part of attributed prepayment is subject to the cancellation fee.
+            // Actual elapsed rent takes priority over the nominal schedule.
+            uint256 unused = Math.min(paid - rent, _unearnedPrepayment(id, l.through, l.terms.end));
             rent += unused - Math.mulDiv(unused, refundBps, 10_000);
         }
         // No interim LP taxes are authorized by this increment. Future interim taxation must
@@ -413,6 +423,7 @@ abstract contract FXNBoostAccountant {
             rent += _rent(t.chargeable, rate, stop - origin, t.fee)
                 - _rent(t.chargeable, rate, cursor - origin, t.fee);
             excess += _excessCharge(id, l, cursor, stop, rate);
+            if (stop % WEEK == 0 && prepayments[id][epoch].amount != 0) delete prepayments[id][epoch];
             cursor = stop;
         }
         l.rent += rent;
@@ -479,6 +490,7 @@ abstract contract FXNBoostAccountant {
         if (l.terms.customer != address(0)) {
             _accrue(id, l);
             if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+            _allocatePrepayment(id, l, amount);
             return l.rent;
         }
         Settlement storage s = settlements[id];
@@ -549,6 +561,9 @@ abstract contract FXNBoostAccountant {
         ids.pop();
         reserved[t.gauge] -= t.allocation;
         delete leaseOf[t.gauge][t.beneficiary];
+        for (uint256 epoch = uint256(l.through) / WEEK; epoch < t.end / WEEK; ++epoch) {
+            if (prepayments[id][epoch].amount != 0) delete prepayments[id][epoch];
+        }
         emit Closed(id, due, credit, settlements[id].excess, reason);
         delete leases[id];
     }
@@ -568,9 +583,50 @@ abstract contract FXNBoostAccountant {
         return Math.mulDiv(principalLP, quote, WAD);
     }
 
-    // Exact allocation of payments between unused prepayment and ordinary rate credits remains unresolved.
-    function _unusedPrepayment(uint256 id, Lease storage lease, uint256 totalCredit)
-        internal view virtual returns (uint256);
+    function _setPrepayment(uint256 id, uint256 epoch, uint256 from, uint256 amount) private {
+        if (amount == 0) return;
+        if (amount > type(uint192).max) revert InvalidTerms();
+        prepayments[id][epoch] = Prepayment(uint192(amount), uint64(from));
+    }
+
+    // Calculate from the saved anchor, not successive rounded deductions on each keeper call.
+    function _unearned(uint256 id, uint256 epoch, uint256 at) private view returns (uint256) {
+        Prepayment memory p = prepayments[id][epoch];
+        if (p.amount == 0) return 0;
+        if (at <= p.from) return p.amount;
+        uint256 end = (epoch + 1) * WEEK;
+        if (at >= end) return 0;
+        return Math.mulDiv(p.amount, end - at, end - p.from);
+    }
+
+    function _unearnedPrepayment(uint256 id, uint256 at, uint256 end) internal view returns (uint256 amount) {
+        for (uint256 epoch = at / WEEK; epoch < end / WEEK; ++epoch) amount += _unearned(id, epoch, at);
+    }
+
+    // A top-up first funds actual accrued debt and any previously attributed future prepayment.
+    // Allocate only the new surplus, in epoch order, against the latest established estimate.
+    // An amount above the remaining estimated rent is unallocated (fully refundable) credit.
+    function _allocatePrepayment(uint256 id, Lease storage l, uint256 amount) private {
+        Terms storage t = l.terms;
+        uint256 at = l.through;
+        if (at >= t.end) return;
+        uint256 paid = ESCROW.bookkeeping(id).paidFXN + amount;
+        if (paid <= l.rent) return;
+        uint256 existing = _unearnedPrepayment(id, at, t.end);
+        if (paid - l.rent <= existing) return;
+        uint256 available = Math.min(amount, paid - l.rent - existing);
+        // Estimates may use the last established rate; actual rent still requires the epoch's proof.
+        uint256 rate = rewardRate(t.gauge, Math.min(at / WEEK, uint256(histories[t.gauge].latestPlusOne) - 1));
+        for (uint256 epoch = at / WEEK; epoch < t.end / WEEK && available != 0; ++epoch) {
+            uint256 from = Math.max(at, epoch * WEEK);
+            uint256 remaining = _unearned(id, epoch, at);
+            uint256 estimate = _rent(t.chargeable, rate, (epoch + 1) * WEEK - from, t.fee);
+            if (estimate <= remaining) continue;
+            uint256 added = Math.min(available, estimate - remaining);
+            _setPrepayment(id, epoch, from, remaining + added);
+            available -= added;
+        }
+    }
     // Duration policy remains unresolved. Must produce nonduplicated interval charges in FXN, including rounding;
     // a current balance alone does not prove past exposure. No invented continuous-balance assumption.
     function _excessCharge(uint256 id, Lease storage lease, uint256 from, uint256 until, uint256 rate)
