@@ -32,6 +32,7 @@ pragma solidity 0.8.28;
 
 interface ICurveYieldVlSDTToken {
     function mint(address receiver, uint256 amount) external;
+    function burnFrom(address account, uint256 amount) external;
     function balanceOf(address account) external view returns (uint256);
     function totalSupply() external view returns (uint256);
 }

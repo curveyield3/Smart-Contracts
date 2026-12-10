@@ -33,6 +33,7 @@ pragma solidity 0.8.28;
 interface IVlSDT {
     function stake(uint256 amount, address recipient) external;
     function unstake(uint256 amount) external returns (uint256 id);
+    function unstakeRequests(uint256 id) external view returns (uint160 amount, uint48 deadline, uint48 createdAt);
     function withdraw(uint256 id, address recipient) external;
     function withdrawEarly(uint256 id, address recipient) external;
     function balanceOf(address account) external view returns (uint256);

@@ -1,7 +1,7 @@
-name: cyvlSDT simplification v9 compile only
+name: cyvlSDT simplification v10 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v9]
+    branches: [cyvlsdt-simplification-v10]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -11,13 +11,14 @@ on:
       - cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTToken.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol
       - cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol
       - cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v9
+  group: cyvlsdt-simplification-v10
   cancel-in-progress: false
 jobs:
   compile:
@@ -50,6 +51,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol" contracts/CurveYieldVaultV9cyvlSDT.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol" contracts/CurveYieldPoLHarvestModule.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol" contracts/CurveYieldVlSDTLocker.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTToken.sol" contracts/CurveYieldVlSDTToken.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol" contracts/CurveYieldVlSDTBoostMerchant.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol" contracts/interfaces/ICurveYield.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol" contracts/interfaces/IStakeDao.sol
@@ -59,10 +61,11 @@ jobs:
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
-          26c6d090f17f9e89e56f339c5bfb998571058e2181bde4f8f85085a9957084fa  contracts/CurveYieldVlSDTLocker.sol
+          44413ec638d45d7fcb18d851753d54e1755636fa82efd6f359b5bd8d4105f326  contracts/CurveYieldVlSDTLocker.sol
+          ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           d00953762396630a877cd2afb5d3831e7214bdadb3e70308f358b8eea2bfad34  contracts/CurveYieldVlSDTBoostMerchant.sol
-          6e425d921f027cfbc6ea92bc9895db7ead6aa8e127061fe80f4dd5626beddb1a  contracts/interfaces/ICurveYield.sol
-          8693022ab2b33b18dc5da31ce6e46283e7a66531ca4a4576e7ce79e098ccf9b3  contracts/interfaces/IStakeDao.sol
+          8f0e8893851c760d5e2713746c2340d9c48a72d1bdd896707511bd3c83aea47e  contracts/interfaces/ICurveYield.sol
+          13541b48490f70339a5f085427d1985ff145cde647eb23fa689b7e2c6036393f  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -77,7 +80,7 @@ jobs:
           cd "$RUNNER_TEMP/gross-nav"
           node <<'JS'
           const fs = require('node:fs'), path = require('node:path'), solc = require('solc');
-          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/CurveYieldVaultV9cyvlSDT.sol","CurveYieldVaultV9cyvlSDT"],["contracts/CurveYieldPoLHarvestModule.sol","CurveYieldPoLHarvestModule"],["contracts/CurveYieldVlSDTLocker.sol","CurveYieldVlSDTLocker"],["contracts/CurveYieldVlSDTBoostMerchant.sol","CurveYieldVlSDTBoostMerchant"]];
+          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/CurveYieldVaultV9cyvlSDT.sol","CurveYieldVaultV9cyvlSDT"],["contracts/CurveYieldPoLHarvestModule.sol","CurveYieldPoLHarvestModule"],["contracts/CurveYieldVlSDTLocker.sol","CurveYieldVlSDTLocker"],["contracts/CurveYieldVlSDTToken.sol","CurveYieldVlSDTToken"],["contracts/CurveYieldVlSDTBoostMerchant.sol","CurveYieldVlSDTBoostMerchant"]];
           if (!solc.version().startsWith('0.8.28+commit.7893614a')) throw Error('compiler mismatch');
           const sources = {};
           function add(p) {
@@ -112,6 +115,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v9-compiler
+          name: cyvlsdt-simplification-v10-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
