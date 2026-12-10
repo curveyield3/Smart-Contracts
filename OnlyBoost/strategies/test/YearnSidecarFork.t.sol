@@ -153,4 +153,24 @@ contract YearnSidecarForkTest is Test {
         assertEq(IYearnV2(YEARN).balanceOf(address(sidecar)), 0);
         assertEq(IERC20(LP).balanceOf(address(this)) - recipientBefore, DEPOSIT);
     }
+
+    function testFullExitBeforeClaimRetainsEarnedRewards() public {
+        _deposit(DEPOSIT);
+        vm.warp(block.timestamp + 5 days);
+
+        uint256 beforeLP = IERC20(LP).balanceOf(address(this));
+        vm.prank(strategy);
+        sidecar.withdraw(DEPOSIT, address(this));
+        assertEq(IERC20(LP).balanceOf(address(this)) - beforeLP, DEPOSIT);
+        assertEq(sidecar.principal(), 0);
+        assertEq(IYearnV2(YEARN).balanceOf(address(sidecar)), 0);
+
+        vm.prank(strategy);
+        uint256 pending = sidecar.getPendingRewards();
+        assertGt(pending, 0);
+        uint256 beforeCRV = IERC20(CRV).balanceOf(ACCOUNTANT);
+        vm.prank(strategy);
+        assertEq(sidecar.claim(), pending);
+        assertEq(IERC20(CRV).balanceOf(ACCOUNTANT) - beforeCRV, pending);
+    }
 }
