@@ -1,0 +1,180 @@
+{
+  "source": "cyBTCv69.zip; v68 GitHub compiler artifact run 47093176716",
+  "chainId": 1,
+  "safe": "0x47623C62f281807D615eeb4A2CEee9d97F9D3C49",
+  "vault": "0x45849CE33dd49dB664D37af44D0E0aa3d3Dd61de",
+  "deploymentFactory": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+  "deployment": [
+    {
+      "contract": "FXMintBalanceFuse",
+      "address": "0x2FB9DC217595957309c1D9A3aE277aD4bEA15a92",
+      "salt": "0x3bd234c2e4f97c6b5c6d75b551dd1efe54b8e1a17a1831db2741d1bc460a388e",
+      "initCodeHash": "0xa3e98fdc510d4804e201c621854056c322a673053cee39aeb92802390e2ad96f",
+      "initCodeBytes": 3437,
+      "runtimeBytes": 2401,
+      "compilerArtifact": "FXMintBalanceFuse.sol/FXMintBalanceFuse.json",
+      "constructorArguments": [
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+        "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+        "0x085780639cc2cacd35e474e71f4d000e2405d8f6"
+      ]
+    },
+    {
+      "contract": "FXMintActionFuse",
+      "address": "0xc50ECef96D6fFe39C9424B364418a00E8f87080C",
+      "salt": "0x723250cfe424212f76bdd06b9fc93085750add4283c45fe716b330f3dcdec79f",
+      "initCodeHash": "0x0fb86a7fe3d3287c7b3e6ba8889f585e5bd7527def6ed5780c0b121d0e3ef124",
+      "initCodeBytes": 10162,
+      "runtimeBytes": 9022,
+      "compilerArtifact": "FXMintActionFuse.sol/FXMintActionFuse.json",
+      "constructorArguments": [
+        "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+        "0x250893ca4ba5d05626c785e8da758026928fcd24",
+        "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+        "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de"
+      ]
+    },
+    {
+      "contract": "FxSPSupplyFuse",
+      "address": "0x1Ab18e86582BA37F52365023526093EFd381dd8a",
+      "salt": "0x5e6825f7fac53d3f635bc2cc2f8cb8bdcfc81980aabe6effc9fc3a6ffdcd7b43",
+      "initCodeHash": "0x70de6286629ed06c500fcbf71e5921f4e238697c8d83bb116bfd58c31ffa86e3",
+      "initCodeBytes": 4090,
+      "runtimeBytes": 3719,
+      "compilerArtifact": "FxSPSupplyFuse.sol/FxSPSupplyFuse.json",
+      "constructorArguments": [
+        16,
+        "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+        "0x085780639cc2cacd35e474e71f4d000e2405d8f6"
+      ]
+    },
+    {
+      "contract": "FxSPCurveBalanceFuse",
+      "address": "0x482Dbddfe30C0fe610cab2a45Ad269f0092592Cd",
+      "salt": "0x8d6fc87b5e092a720455c1acc61cc6eea2c9e9912419d9465119dea6dca9b703",
+      "initCodeHash": "0xbc557f35a961607a41100d23d9cad3bbab2f45984a9d44af07544a7874de068c",
+      "initCodeBytes": 1023,
+      "runtimeBytes": 873,
+      "compilerArtifact": "FxSPCurveBalanceFuse.sol/FxSPCurveBalanceFuse.json",
+      "constructorArguments": [
+        16
+      ]
+    },
+    {
+      "contract": "ConvexFXGaugeSupplyFuse",
+      "address": "0x5B27Faf11abBbb814160364690177c7be6b1A9E0",
+      "salt": "0x4742339c8a1a180bbc6c3647078f25e928f70fabba8f4604b71b5e625f1c6a62",
+      "initCodeHash": "0x7df3213d3a6d7b527a735a6dc392c45ec38cf9d5f1b1a0239830f7a55aeb1d99",
+      "initCodeBytes": 4891,
+      "runtimeBytes": 4214,
+      "compilerArtifact": "ConvexFXGaugeSupplyFuse.sol/ConvexFXGaugeSupplyFuse.json",
+      "constructorArguments": [
+        17,
+        "0xaffe966b27ba3e4ebb8a0ec124c7b7019cc762f8",
+        "0xdb95d646012bb87ac2e6cd63eab2c42323c1f5af"
+      ]
+    },
+    {
+      "contract": "ConvexFXGaugeBalanceFuse",
+      "address": "0xe704c12a2EB8e0dc383af728b6163bDB0b7dD1F9",
+      "salt": "0x133933697a59a7d1f6b8ae1b6847ed72c5870707851e93ce009cf2aa68d1b0e5",
+      "initCodeHash": "0x2ed30c06087977d37ba1e1a655a934335967c691ddf672237c04dbb4ae2d3d82",
+      "initCodeBytes": 1691,
+      "runtimeBytes": 1465,
+      "compilerArtifact": "ConvexFXGaugeBalanceFuse.sol/ConvexFXGaugeBalanceFuse.json",
+      "constructorArguments": [
+        17,
+        "0xdb95d646012bb87ac2e6cd63eab2c42323c1f5af"
+      ]
+    },
+    {
+      "contract": "FXNPriceFeedEthereum",
+      "address": "0xfCE9A44B09fc4D8865F5c35fb512b4E12725CD7E",
+      "salt": "0x8b6ee5004399f141b1fc3a27aaf28a36bf858c2902f7f4bb43957876d02d9856",
+      "initCodeHash": "0x0f938a03d01b2092c3cfed033bc3a2d6595c84d274ddc9982d162c415fad22f5",
+      "initCodeBytes": 1699,
+      "runtimeBytes": 1131,
+      "compilerArtifact": "FXNPriceFeedEthereum_v1.sol/FXNPriceFeedEthereum.json",
+      "constructorArguments": []
+    },
+    {
+      "contract": "FXMintLTVManager",
+      "address": "0x4Cc90788595992917f2C0177A8F83ba90f911fC8",
+      "salt": "0x351863b2db56bea8a08d7a2f8d40f94fefcc6b60738192eb5bdddf41bb8625d2",
+      "initCodeHash": "0x80ceed787f85bc7d7d79c95161050407d32a7933f6d78c43d100f067c3e70ad6",
+      "initCodeBytes": 23108,
+      "runtimeBytes": 20811,
+      "compilerArtifact": "FXMintLTVManager.sol/FXMintLTVManager.json",
+      "constructorArguments": [
+        [
+          "0x45849ce33dd49db664d37af44d0e0aa3d3dd61de",
+          "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+          "0x2fb9dc217595957309c1d9a3ae277ad4bea15a92",
+          "0xab709e26fa6b0a30c119d8c55b887ded24952473",
+          "0x250893ca4ba5d05626c785e8da758026928fcd24",
+          "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+          "0x085780639cc2cacd35e474e71f4d000e2405d8f6",
+          "0xc50ecef96d6ffe39c9424b364418a00e8f87080c",
+          "0x1ab18e86582ba37f52365023526093efd381dd8a",
+          "0x65c9a641afceb9c0e6034e558a319488fa0fa3be",
+          "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+          "0x215d87bd3c7482e2348338815e059de07daf798a",
+          "0xa301d6f34f2c8399e8564681cf675999cc1f1584",
+          "0xa4a533025fef8d3446e7cb8a434824e1ee865b00",
+          "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8"
+        ],
+        600000000000000000
+      ]
+    },
+    {
+      "contract": "cyWBTCHarvestFuse",
+      "address": "0x817FBed2548B2eC7C01D8976dd32b7a88372eCa6",
+      "salt": "0x13d6c40a4b9034f5681b0b26810c61982a896ec455ded9cb44e69ffbbdcaa61e",
+      "initCodeHash": "0xbecb930534f4df0ecb27c1afd3ba8d6bbe1236c7262775e472132c7cbd283de0",
+      "initCodeBytes": 2633,
+      "runtimeBytes": 1879,
+      "compilerArtifact": "cyWBTCHarvestFuse.sol/cyWBTCHarvestFuse.json",
+      "constructorArguments": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+        "0xa301d6f34f2c8399e8564681cf675999cc1f1584",
+        "0x365accfca291e7d3914637abf1f7635db165bb09"
+      ]
+    },
+    {
+      "contract": "cyWBTCMigrateFuse",
+      "address": "0x8131A05c7480D80092fEb847c911B230DfB39D33",
+      "salt": "0x45e3bf315b984bf0be122f4e5a5ab4c67a423753ffafcc1852678f651e6d7fe8",
+      "initCodeHash": "0xb7b0ab16e030b8d4742bff25967badee1267535efa492c137b6f8cbb79bfb226",
+      "initCodeBytes": 4875,
+      "runtimeBytes": 4033,
+      "compilerArtifact": "cyWBTCMigrateFuse.sol/cyWBTCMigrateFuse.json",
+      "constructorArguments": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6",
+        "0x5b27faf11abbbb814160364690177c7be6b1a9e0",
+        "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+        "0x47623c62f281807d615eeb4a2ceee9d97f9d3c49",
+        "0xa301d6f34f2c8399e8564681cf675999cc1f1584"
+      ]
+    },
+    {
+      "contract": "cyWBTCPublicActionFuse",
+      "address": "0x40bA4c7004F6C6e92CE26cc6D59B3Ed97463b292",
+      "salt": "0x5f72331a47b66c1a296808b2c625ea6e2e0b8ec6dae88ae15601c612dcc8ea91",
+      "initCodeHash": "0xffb6ee5c05f1c27b82837fbb725b0cb86e412d2d3dbd512a37da5b041a147cfa",
+      "initCodeBytes": 1744,
+      "runtimeBytes": 1352,
+      "compilerArtifact": "cyWBTCPublicActionFuse.sol/cyWBTCPublicActionFuse.json",
+      "constructorArguments": [
+        "0x4cc90788595992917f2c0177a8f83ba90f911fc8",
+        "0x817fbed2548b2ec7c01d8976dd32b7a88372eca6"
+      ]
+    }
+  ],
+  "excluded": "Qualification-only role 800 grant to 0xB001; not a production depositor.",
+  "status": "Prepared files only; no Safe submission or execution. Not fork-qualified with 5% and new fee settings.",
+  "provenance": "Historical v69 manifest; source and live addresses were reconciled separately. Configuration proposal payload not archived in this reference."
+}
