@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IFuseCommon} from "../IFuseCommon.sol";
 import {IMarketBalanceFuse} from "../IMarketBalanceFuse.sol";
 import {IPriceOracleMiddleware} from "../../price_oracle/IPriceOracleMiddleware.sol";
+import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
 import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
 import {IporMath} from "../../libraries/math/IporMath.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -40,7 +41,9 @@ library FXMintPositionStorage {
 /// @notice A single fxMINT WBTC collateral minus fxUSD debt position in USD WAD.
 /// @dev Passive IPOR balance fuse; the position ID is stored in PlasmaVault storage.
 contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
-    uint256 public constant MARKET_ID = 49; // Official IPOR AAVE_V4 market
+    // Keep the existing Vault registration slot for this accounting repair.
+    // A recognized market ID alone does not give this custom fuse a frontend adapter.
+    uint256 public constant MARKET_ID = 49;
     address public immutable VERSION; // Self address when delegatecalled as a fuse
 
     address public immutable VAULT;
@@ -52,6 +55,9 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
     error ZeroAddress();
     error NetPositionInsolvent(uint256 collateralUsd,uint256 debtUsd);
     error ZeroScalingFactor();
+    error InvalidAssetPrice(address asset);
+    error PoolNotGranted(address pool);
+    error ERC721NonexistentToken(uint256 tokenId);
     error MustExecuteThroughPlasmaVault();
 
     /// @param vault_ Exact PlasmaVault whose fxMINT position is reported.
@@ -90,13 +96,26 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
         if(address(this)!=VAULT) revert MustExecuteThroughPlasmaVault();
         (uint256 rawCollateral,uint256 rawDebt)=_readPosition();
         if(rawCollateral==0&&rawDebt==0) return 0;
-        uint256 scale=IFXMintPoolManagerScaling(FXMINT_POOL_MANAGER).getTokenScalingFactor(WBTC);
-        if(scale==0) revert ZeroScalingFactor();
-        address middleware=PlasmaVaultLib.getPriceOracleMiddleware();
-        (uint256 wbtcPrice,uint256 wbtcDecimals)=IPriceOracleMiddleware(middleware).getAssetPrice(WBTC);
-        (uint256 fxusdPrice,uint256 fxusdDecimals)=IPriceOracleMiddleware(middleware).getAssetPrice(FXUSD);
-        uint256 collateralUSD=Math.mulDiv(rawCollateral,IporMath.convertToWad(wbtcPrice,wbtcDecimals)*1e10,scale);
-        uint256 debtUSD=IporMath.convertToWad(rawDebt*fxusdPrice,18+fxusdDecimals);
+        if (!PlasmaVaultConfigLib.isSubstrateAsAssetGranted(MARKET_ID, FXMINT_WBTC_POOL)) {
+            revert PoolNotGranted(FXMINT_WBTC_POOL);
+        }
+        IPriceOracleMiddleware middleware = IPriceOracleMiddleware(PlasmaVaultLib.getPriceOracleMiddleware());
+        uint256 collateralUSD;
+        if (rawCollateral != 0) {
+            uint256 scale = IFXMintPoolManagerScaling(FXMINT_POOL_MANAGER).getTokenScalingFactor(WBTC);
+            if (scale == 0) revert ZeroScalingFactor();
+            (uint256 price, uint256 decimals) = middleware.getAssetPrice(WBTC);
+            if (price == 0) revert InvalidAssetPrice(WBTC);
+            // Apply the pool's scaling in one operation; never round through 8-decimal WBTC first.
+            collateralUSD = Math.mulDiv(rawCollateral, IporMath.convertToWad(price, decimals) * 1e10, scale);
+        }
+        uint256 debtUSD;
+        if (rawDebt != 0) {
+            (uint256 price, uint256 decimals) = middleware.getAssetPrice(FXUSD);
+            if (price == 0) revert InvalidAssetPrice(FXUSD);
+            // fxUSD raw debt is already 18-decimal token units; use a full-precision product.
+            debtUSD = Math.mulDiv(rawDebt, price, 10 ** decimals);
+        }
         if(debtUSD>collateralUSD) revert NetPositionInsolvent(collateralUSD,debtUSD);
         return collateralUSD-debtUSD;
     }
@@ -109,8 +128,13 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
         // Unexpected getPosition failures propagate rather than silently hide real debt.
         try pool.ownerOf(id) returns (address observedOwner) {
             if (observedOwner != VAULT) return (0, 0);
-        } catch {
-            return (0, 0);
+        } catch (bytes memory reason) {
+            // The exact live implementation reports a burned ID via this ERC-721 error.
+            // Any other failure is unknown accounting, not a zero-valued position.
+            if (keccak256(reason) == keccak256(abi.encodeWithSelector(ERC721NonexistentToken.selector, id))) {
+                return (0, 0);
+            }
+            assembly ("memory-safe") { revert(add(reason, 0x20), mload(reason)) }
         }
         return pool.getPosition(id);
     }
