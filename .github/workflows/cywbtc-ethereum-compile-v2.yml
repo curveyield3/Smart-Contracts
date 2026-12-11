@@ -7,6 +7,7 @@ on:
       - 'IPOR Vaults/ethereum/implementation-v1/lib/**'
       - 'IPOR Vaults/ethereum/implementation-v1/test/fork/EthereumFuseRepairFork.t.sol'
       - 'IPOR Vaults/ethereum/implementation-v1/test/fork/qualify-staged-withdrawal.sh'
+      - 'IPOR Vaults/ethereum/implementation-v1/test/fork/qualify-split-harvests.py'
       - 'IPOR Vaults/ethereum/implementation-v1/foundry.toml'
       - '.github/workflows/cywbtc-ethereum-compile-v2.yml'
 permissions:
