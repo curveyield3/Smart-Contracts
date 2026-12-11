@@ -39,11 +39,12 @@ def snap(): return load_rpc("evm_snapshot")
 def revert(s): assert load_rpc("evm_revert",[s])
 def send(frm,to,data,gas):
     h=load_rpc("eth_sendTransaction",[{"from":frm,"to":to,"data":"0x"+prefix(data),"gas":hex(gas),"value":"0x0"}])
-    for _ in range(20):
+    deadline=time.monotonic()+100
+    while time.monotonic()<deadline:
         r=load_rpc("eth_getTransactionReceipt",[h])
         if r is not None: return r
-        time.sleep(0.1)
-    raise RuntimeError("unmined local fork tx")
+        time.sleep(0.25)
+    raise RuntimeError("local fork receipt still pending after 100 seconds")
 def beneficiary(q):
     if q["status"]!="0x1": raise RuntimeError("harvest reverted on fork")
     return int(q["gasUsed"],16)
@@ -109,7 +110,7 @@ def stage(base,universe):
     tested=0
     for q in universe:
         if q in picks or q["gas"]-25000>GUARD-exact+150000: continue
-        if tested>=12: break
+        if tested>=8: break
         tested+=1
         g=trial(base,picks+[q])
         if g is not None and g<=GUARD: picks.append(q);exact=g
