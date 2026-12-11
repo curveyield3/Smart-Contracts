@@ -35,7 +35,33 @@ jobs:
           forge --version
           cat foundry.toml
           forge build --sizes
+      - name: Export exact explorer verification inputs
+        if: ${{ contains(github.event.head_commit.message, '[etherscan-inputs]') }}
+        working-directory: 'IPOR Vaults/ethereum/implementation-v1'
+        run: |
+          set -euo pipefail
+          mkdir -p out/etherscan-inputs
+          while read -r name address; do
+            artifact="$(find out -type f -name "$name.json" ! -path 'out/etherscan-inputs/*' -print -quit)"
+            test -n "$artifact"
+            qual="$(jq -er '.metadata.settings.compilationTarget | to_entries[0] | .key + ":" + .value' "$artifact")"
+            compiler="$(jq -er '.metadata.compiler.version' "$artifact")"
+            forge verify-contract --show-standard-json-input "$address" "$qual" > "out/etherscan-inputs/$name.standard.json"
+            jq -e '.language == "Solidity" and (.sources | length > 0)' "out/etherscan-inputs/$name.standard.json" >/dev/null
+            jq -n --arg name "$name" --arg address "$address" --arg qual "$qual" --arg compiler "$compiler" --arg artifact "$artifact" '{name:$name,address:$address,qual:$qual,compiler:$compiler,artifact:$artifact}' >> out/etherscan-inputs/contracts.ndjson
+          done <<'TARGETS'
+          FxSPNavPriceFeedEthereum 0x4e3a51e95684a8dda5a5571d6feb65516d3e4bc9
+          FXMintActionFuse 0x16385712b7cb457743e5ff05d0036ac3052eb081
+          FXMintNetEquityAccountingAdapter 0xa1d95ab58f8253cd1e64d074b910b584efe0e07e
+          ZeroBalanceFuse 0x8c53a3b546d68884dc8f96fa49993ed3828555f6
+          ConvexFXGaugeSupplyFuse 0x93225bb346d60dd2bb63fb2c3b8b678c466f7d95
+          ConvexFxSPAccountingAdapter 0xb3dbbd4c5b816f126a85774589116bae95c33ee6
+          FXMintLTVManager 0xadca92f5bc9ab4a080379ecd183bf493df8ec97a
+          cyWBTCHarvestFuse 0x6e1f95f26a6dd3c60268ac9415c25a9fafa4df75
+          cyWBTCPublicActionFuse 0xa80eb4f658690f0e003fdf574e5000181f6e4894
+          TARGETS
       - name: Qualify fuse accounting on isolated pinned Ethereum fork
+        if: ${{ !contains(github.event.head_commit.message, '[etherscan-inputs]') }}
         working-directory: 'IPOR Vaults/ethereum/implementation-v1'
         env:
           ETH_FORK_RPC: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
