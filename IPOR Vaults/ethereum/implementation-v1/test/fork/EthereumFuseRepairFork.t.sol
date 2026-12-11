@@ -274,6 +274,7 @@ contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
     address private constant DONOR = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
     address private constant FXSP_ACTION = address(bytes20(hex"1ab18e86582ba37f52365023526093efd381dd8a"));
     address private constant SWAP_FUSE = address(bytes20(hex"a301d6f34f2c8399e8564681cf675999cc1f1584"));
+    address private constant FXUSD_FUNDING_HOLDER = address(bytes20(hex"5018be882dcce5e3f2f3b0913ae2096b9b3fb61f"));
     address private constant ROUTER = address(bytes20(hex"a4a533025fef8d3446e7cb8a434824e1ee865b00"));
     address private constant USDC = address(bytes20(hex"a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
     address private constant WITHDRAW_MANAGER = address(bytes20(hex"bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8"));
@@ -413,6 +414,11 @@ contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
         require(!ok, "settled before fxSP cooldown");
 
         vm.warp(unlock + 2);
+        // Qualify the funded full-close branch without combining separately
+        // mined recovery stages into this single Forge test transaction.
+        // Use real fxUSD to cover withdrawal/reserve costs, not altered debt.
+        vm.prank(FXUSD_FUNDING_HOLDER);
+        require(IERC20(FXUSD).transfer(VAULT, 50e18), "fxUSD repay reserve seed");
         vm.prank(PUBLIC_CALLER);
         dispatcher.fulfillScheduledWithdrawal(INVESTOR);
         (pending,,,,,,,) = ltv.pendingRequest();
