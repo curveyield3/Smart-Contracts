@@ -388,6 +388,13 @@ contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
     }
 
     function test_InvestorFullScheduledExitAfterFxSPCooldownClosesCollateralAndDebt() public {
+        // The pinned vault has 92,283 existing investor shares held by the Safe.
+        // Consolidate those in the fork so this test, unlike the partial test,
+        // requests every non-fee share and actually exercises full closure.
+        uint256 existing = IERC20(VAULT).balanceOf(SAFE);
+        require(existing > 0, "fixture lost existing holder");
+        vm.prank(SAFE);
+        require(IERC20(VAULT).transfer(INVESTOR, existing), "consolidate fork shares");
         uint256 shares = IERC20(VAULT).balanceOf(INVESTOR);
         uint256 beforeAssets = IERC20(WBTC).balanceOf(INVESTOR);
         require(shares > 0 && convex.stakedBalanceOf(VAULT) > 0, "leveraged fixture lacks fxSP exposure");
