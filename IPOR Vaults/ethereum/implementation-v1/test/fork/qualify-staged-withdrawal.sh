@@ -68,7 +68,7 @@ create() {
   if [ "$#" -gt 0 ]; then data=$(cast abi-encode "$@"); code+="${data#0x}"; fi
   tx "$safe" --create "$code" | jq -er '.contractAddress'
 }
-owner=0xb0f96d1d0c9eef6265285f33056ed46eab058250
+owner=0x0b0f96d1d0c9eef6265285f33056ed46eab05825
 fee=0x3be66678baac9ec9f2514a2e31b18a186173c15c
 max=0xbc2907d76964510a4232878e7ac6e2b18c474efb
 multi=0x40a2accbd92bca938b02010e17a5b8929b49130d
@@ -84,7 +84,7 @@ done
 echo "Rehearsing only the compatible official balance pair and 40 bp rates"
 test "$(one "$safe" 'getThreshold()(uint256)')" = 1
 owner_found=$(one "$safe" 'isOwner(address)(bool)' "$owner")
-test "$owner_found" = true
+if [[ "$owner_found" != true ]]; then call "$safe" 'getOwners()(address[])'; exit 1; fi
 test "$(one "$max" 'MARKET_ID()(uint256)')" = 115792089237316195423570985008687907853269984665640564039457584007913129639935
 test "$(one "$erc20" 'MARKET_ID()(uint256)')" = 7
 pre_assets=$(one "$v" 'totalAssets()(uint256)')
@@ -151,6 +151,7 @@ test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" =
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$dispatch")" = false
 # Dust-share cleanup on a separate snapshot of the pre-deposit configuration.
 # Supply and the original owned NFT are unchanged; cover its real tiny debt.
+ : >out/staged-fork-withdraw-logs.ndjson
 m_snapshot=$(rpc evm_snapshot | jq -r '.')
 m_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
 test "$(one "$v" 'totalSupply()(uint256)')" -lt 2000000
@@ -235,4 +236,8 @@ readarray -t result < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' "$i
 test "${result[0]}" = 0
 test "${result[1]}" = 0
 jq -se 'map(.blockNumber)|length == (unique|length)' out/staged-fork-receipts.ndjson >/dev/null
+normal_topic=$(cast keccak 'Redeem(address,address,uint256,uint256,uint256)')
+instant_topic=$(cast keccak 'InstantRedeem(address,address,uint256,uint256,uint256)')
+jq -se --arg pool "$fxsp" --arg scheduled "$normal_topic" --arg instant "$instant_topic" '([.[] | select((.address|ascii_downcase)==$pool and .topics[0]==$scheduled)] | length) == 1 and ([.[] | select((.address|ascii_downcase)==$pool and .topics[0]==$instant)] | length) == 0' out/staged-fork-withdraw-logs.ndjson >/dev/null
+printf 'Verified fxSP scheduled Redeem event and zero InstantRedeem events. Configured instant fee WAD: %s.\n' "$(one "$fxsp" 'instantRedeemFeeRatio()(uint256)')"
 echo "Unfunded FXMint exit finished after $n individually mined advances; shares, collateral and debt cleared."
