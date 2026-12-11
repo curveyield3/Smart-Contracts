@@ -228,8 +228,35 @@ jq -c '{stage:"cutover",gasUsed,transactionHash}' <<<"$receipt"
 # The separate fork executions generated and checked the three component payloads.
 # Now rewind all of them, flatten only the inner calls into a single full MultiSend,
 # and use the real Safe path before the investor lifecycle below.
-python3 - <<'PY'
+# Append a single cyPAXG governance call to the same atomic Safe transaction.
+gold=0x6db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6
+gold_token=0x45804880de22913dafe09f4980848ece6ecbaf78
+gold_fee=0xe1a265a19233cf09fd91926020b61171a6690deb
+gold_wm=0x0c19df41415b79eda7646c29a5b46c1b7509f246
+gold_holders=0xf977814e90da44bfa03b6295a0616a897441acec
+gold_pause=0x7846bed0b55048db0e6a5388b89e92f091984d59
+gold_refresh=0x0cf053385492fef81e538f849e1e5308befc1a5c
+gold_old_pause=0x7f066d22c6a915d5dce8a450afec3000d8698d62
+gold_old_refresh=0x243d8402e44a54f0281777f18adb58680b18a9a4
+gold_selectors=(0x6e553f65 0x94bf804d 0xb460af94 0xba087652 0x50921b23)
+test "$(one "$gold" 'getPreHookImplementation(bytes4)(address)' 0xa64099d2 | tr A-Z a-z)" = "$gold_old_pause"
+for sel in "${gold_selectors[@]}"; do
+  test "$(one "$gold" 'getPreHookImplementation(bytes4)(address)' "$sel" | tr A-Z a-z)" = "$gold_old_refresh"
+done
+gold_assets=$(one "$gold" 'totalAssets()(uint256)')
+gold_supply=$(one "$gold" 'totalSupply()(uint256)')
+gold_request_fee=$(one "$gold_wm" 'getRequestFee()(uint256)')
+test "$(one "$gold_fee" 'getDepositFee()(uint256)')" = 1000000000000000
+test "$(one "$gold_wm" 'getWithdrawFee()(uint256)')" = 1000000000000000
+zero_32=0x$(printf '%064d' 0)
+gold_hookdata=$(cast calldata 'setPreHookImplementations(bytes4[],address[],bytes32[][])' \
+  '[0xa64099d2,0x6e553f65,0x94bf804d,0xb460af94,0xba087652,0x50921b23]' \
+  "[$gold_pause,$gold_refresh,$gold_refresh,$gold_refresh,$gold_refresh,$gold_refresh]" \
+  "[[],[$zero_32],[$zero_32],[$zero_32],[$zero_32],[$zero_32]]")
+printf '%s\n' "$gold_hookdata" > out/cypaxg-hooks-calldata.txt
+python3 - "$gold" "$gold_hookdata" <<'PY'
 from pathlib import Path
+import sys
 names=("cywbtc-deploy-1-calldata.txt","cywbtc-deploy-2-calldata.txt","market7-accounting-safe-calldata.txt")
 out=[]
 for name in names:
@@ -241,7 +268,17 @@ for name in names:
     chunk=arg[128:128+2*size]
     assert len(chunk)==2*size
     out.append(chunk)
+target,calldata=sys.argv[1:]
+assert target=="0x6db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6" and calldata.startswith("0x")
+out.append("00"+target[2:]+"0"*64+f"{(len(calldata)-2)//2:064x}"+calldata[2:])
 raw="".join(out)
+cursor=0
+ops=[]
+while cursor<len(raw):
+    ops.append(raw[cursor:cursor+2])
+    size=int(raw[cursor+106:cursor+170],16)
+    cursor+=170+size*2
+assert cursor==len(raw) and len(ops)==32 and ops[-1]=="00"
 data="0x8d80ff0a"+f"{32:064x}{len(raw)//2:064x}"+raw.ljust((len(raw)+63)//64*64,"0")
 Path("out/cywbtc-single-safe-calldata.txt").write_text(data+"\n")
 PY
@@ -282,6 +319,37 @@ for file in out/cywbtc-deploy-1-addresses.tsv out/cywbtc-deploy-2-addresses.tsv;
   done < "$file"
 done
 printf 'Verified exact single Safe rollout: gas=%s calldataHash=%s\n' "$((gashex))" "$(tr -d '\n' < out/cywbtc-single-safe-calldata.txt | cast keccak)"
+
+# Validate the gold cutover before running the complete cyWBTC lifecycle.
+test "$(one "$gold" 'getPreHookImplementation(bytes4)(address)' 0xa64099d2 | tr A-Z a-z)" = "$gold_pause"
+for sel in "${gold_selectors[@]}"; do
+  test "$(one "$gold" 'getPreHookImplementation(bytes4)(address)' "$sel" | tr A-Z a-z)" = "$gold_refresh"
+done
+test "$(one "$gold_fee" 'getDepositFee()(uint256)')" = 1000000000000000
+test "$(one "$gold_wm" 'getWithdrawFee()(uint256)')" = 1000000000000000
+test "$(one "$gold_wm" 'getRequestFee()(uint256)')" = "$gold_request_fee"
+test "$(one "$gold" 'totalAssets()(uint256)')" = "$gold_assets"
+test "$(one "$gold" 'totalSupply()(uint256)')" = "$gold_supply"
+gold_snapshot=$(rpc evm_snapshot | jq -r '.')
+gold_rows=$(wc -l < out/staged-fork-receipts.ndjson)
+rpc anvil_impersonateAccount "$gold_holders" >/dev/null
+rpc anvil_setBalance "$gold_holders" 0x56bc75e2d63100000 >/dev/null
+tx "$gold_holders" "$gold_token" 'transfer(address,uint256)' "$user" 1000000000000000000 >/dev/null
+tx "$user" "$gold_token" 'approve(address,uint256)' "$gold" 1000000000000000000 >/dev/null
+tx "$user" "$gold" 'deposit(uint256,address)' 50000000000000000 "$user" >/dev/null
+tx "$user" "$gold" 'mint(uint256,address)' 10000000000000000 "$user" >/dev/null
+# The underlying may not implement permit; the official vault's existing allowance fallback must work.
+tx "$user" "$gold" 'depositWithPermit(uint256,address,uint256,uint8,bytes32,bytes32)' 10000000000000000 "$user" 2000000000 27 "$zero_32" "$zero_32" >/dev/null
+tx "$user" "$gold" 'withdraw(uint256,address,address)' 1000000000000000 "$user" "$user" >/dev/null
+tx "$user" "$gold" 'redeem(uint256,address,address)' 1000000000000000 "$user" "$user" >/dev/null
+tx "$user" "$gold_wm" 'requestShares(uint256)' 1 >/dev/null
+if pause_result=$(call --from "$user" "$gold" 'redeemFromRequest(uint256,address,address)(uint256)' 1 "$user" "$user" 2>&1); then
+  echo 'Expected cyPAXG scheduled redemption to remain paused' >&2; exit 1
+fi
+grep -Eiq '4b97281fa64099d2|FunctionPaused' <<< "$pause_result"
+rpc evm_revert "$gold_snapshot" | jq -e '. == true' >/dev/null
+sed -i "$((gold_rows+1)),\$d" out/staged-fork-receipts.ndjson
+echo "Verified cyPAXG official hooks: deposit, mint, depositWithPermit, withdraw, redeem; scheduled redemption still paused; fees still 10 bps; NAV and supply unchanged by cutover."
 
 for market in 16 17 49; do
   test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' "$market")" = 0
