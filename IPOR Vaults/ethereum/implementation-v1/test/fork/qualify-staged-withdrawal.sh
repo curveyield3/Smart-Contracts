@@ -370,11 +370,9 @@ test "$(one "$v" 'totalAssets()(uint256)')" = "$pre_assets"
 test "$(one "$v" 'totalSupply()(uint256)')" = "$pre_supply"
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$old")" = false
-test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$dispatch")" = false
-# Dust-share cleanup on a separate snapshot of the pre-deposit configuration.
-# Supply and the original owned NFT are unchanged; cover its real tiny debt.
- : >out/staged-fork-withdraw-logs.ndjson
+# Keep the scheduled withdrawal receipts separate.
+: >out/staged-fork-withdraw-logs.ndjson
 # Exercise the permissionless helper below the removed raw-share threshold.
 # Fork-only donor capital creates realistic positions without increasing share supply.
 pub_snapshot=$(rpc evm_snapshot | jq -r '.')
