@@ -1,0 +1,39 @@
+name: cyWBTC Ethereum repair compile
+on:
+  push:
+    branches: [ipor-ethereum-repair-v1]
+    paths:
+      - 'IPOR Vaults/ethereum/implementation-v1/contracts/**'
+      - 'IPOR Vaults/ethereum/implementation-v1/lib/**'
+      - 'IPOR Vaults/ethereum/implementation-v1/foundry.toml'
+      - '.github/workflows/cywbtc-ethereum-compile-v2.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cywbtc-ethereum-repair-v1-compile
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Compile checked-in repair source with pinned config
+        working-directory: 'IPOR Vaults/ethereum/implementation-v1'
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          forge --version
+          cat foundry.toml
+          forge build --sizes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cywbtc-ethereum-repair-compiler-artifacts
+          path: 'IPOR Vaults/ethereum/implementation-v1/out/'
+          if-no-files-found: error
