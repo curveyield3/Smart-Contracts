@@ -31,29 +31,25 @@ pragma solidity ^0.8.20;
 // Original blob SHA: ac3e92ec59a18d728ae57575202c4f31d05a4786
 // v63: ERC-4626 entrypoints reuse original v61 Beefy accounting and valuation.
 // cyvlSDT upgrade candidate: fee-free immediate withdrawals; 24-hour PPS checkpoints, 15 observations.
-import "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
+import "@openzeppelin-4/contracts/token/ERC20/ERC20.sol";
 import "@openzeppelin-4/contracts/token/ERC20/utils/SafeERC20.sol";
-import "@openzeppelin/contracts-upgradeable/security/ReentrancyGuardUpgradeable.sol";
-import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import "@openzeppelin-4/contracts/security/ReentrancyGuard.sol";
+import "@openzeppelin-4/contracts/access/Ownable.sol";
 import "@openzeppelin-4/contracts/utils/math/Math.sol";
-import "./interfaces/IStrategyBoostHubV1.sol";
-
-interface IEmergencyDualFXNMasterV54 {
-    function emergencyWithdraw(uint256 amount) external;
-}
-
-// This candidate vault binds only to the cyvlSDT revenue strategy, not the old shared SDT vault.
-interface IRevenueGrossBalance {
+interface IRevenueStrategy {
+    function vault() external view returns (address);
+    function want() external view returns (address);
+    function deposit() external;
+    function withdraw(uint256 amount, address receiver) external;
+    function balanceOf() external view returns (uint256);
     function grossBalanceOf() external view returns (uint256);
+    function paused() external view returns (bool);
 }
 
-contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeable, OwnableUpgradeable {
+contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     using SafeERC20 for IERC20;
-    error QueueDisabled();
-    error VaultInvalidCloneInitialization();
     error VaultInvalidStrategy();
     error VaultInvalidFeeReceiver();
-    error VaultInvalidWithdrawalFee();
     error VaultStrategyNotBoundToVault();
     error VaultInvalidUnderlying();
     error VaultDepositFeeExceeds1();
@@ -66,7 +62,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
     error VaultNoNetAssetsAdded();
     error VaultMintExecutionShortfall();
     error VaultInsufficientShares();
-    error VaultStrategyWithdrawalShortfall();
     error VaultInsufficientNetAssets();
     error VaultFinalExitMustRedeemAll();
     error VaultEmergencyMinAssetsOut();
@@ -75,12 +70,10 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
     error VaultNoProposal();
     error VaultSevenDayDelay();
 
-    IStrategyBoostHubV1 public strategy;
-    IERC20 public underlying;
+    IRevenueStrategy public immutable strategy;
+    IERC20 public immutable underlying;
+    error VaultInvalidOwner();
     uint256 public constant withdrawalFeeBps = 0;
-    bool private fixedStrategy;
-    bool private supportsEmergencyWithdraw;
-    error StrategyFixed();
     uint256 public depositFeeBps;
     address public adminFeeReceiver;
     address public pendingAdminFeeReceiver;
@@ -100,8 +93,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
     uint8 public apyCount;
     uint256 public constant APY_MIN_INTERVAL = 24 hours;
     uint256 public constant APY_SAMPLES = 15;
-    uint256 private constant APY_HOOK_GAS = 300_000;
-    uint256 private constant APY_HOOK_RESERVE = 250_000;
     uint256 private constant WAD = 1e18;
     uint256 private constant YEAR = 365 days;
     // Saturation prevents an extreme PPS movement from reverting public APY reads.
@@ -114,61 +105,26 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
 
     event APYUpdated(uint256 indexed timestamp, uint256 pps, uint8 observations);
     event APYHistoryReset();
-    event StrategyRebound(address indexed previous,address indexed next);
 
     event DepositFeeChanged(uint256 oldFeeBps, uint256 newFeeBps);
     event AdminFeeReceiverProposed(address indexed previousReceiver, address indexed proposedReceiver, uint256 readyAt);
     event AdminFeeReceiverChanged(address indexed previousReceiver, address indexed newReceiver);
     event EmergencyWithdrawal(address indexed account, uint256 sharesBurned, uint256 grossUnderlying, uint256 assetsPaid);
 
-    address private immutable initialSetupOwner;
-    uint256 public immutable mintAllowanceBps;
-    error VaultInvalidMintAllowance();
-    constructor(address setupOwner_, uint256 mintAllowanceBps_) {
-        if (mintAllowanceBps_ > 400) revert VaultInvalidMintAllowance();
-        initialSetupOwner = setupOwner_;
-        mintAllowanceBps = mintAllowanceBps_;
-        _disableInitializers();
-    }
-
-    function initialize(
-        IStrategyBoostHubV1 _strategy,
-        string memory _name,
-        string memory _symbol,
-        uint256 _withdrawalFeeBps,
-        address _adminFeeReceiver,
-        address _owner,
-        bool _queueEnabled,
-        bool _fixedStrategy,
-        bool _supportsEmergencyWithdraw
-    ) external initializer {
-        if (msg.sender != initialSetupOwner || _owner != initialSetupOwner) revert VaultInvalidCloneInitialization();
-        __ERC20_init(_name, _symbol);
-        __ReentrancyGuard_init();
-        __Ownable_init();
-        if (owner() != _owner) _transferOwnership(_owner);
-        if (_queueEnabled) revert QueueDisabled();
-        fixedStrategy = _fixedStrategy;
-        supportsEmergencyWithdraw = _supportsEmergencyWithdraw;
-        if (!(address(_strategy) != address(0) && address(_strategy).code.length > 0)) revert VaultInvalidStrategy();
-        if (!(_adminFeeReceiver != address(0))) revert VaultInvalidFeeReceiver();
-        if (_withdrawalFeeBps != 0) revert VaultInvalidWithdrawalFee();
-        if (!(_strategy.vault() == address(this))) revert VaultStrategyNotBoundToVault();
+    constructor(
+        IRevenueStrategy _strategy, string memory _name, string memory _symbol,
+        address _adminFeeReceiver, address _owner
+    ) ERC20(_name, _symbol) {
+        if (_owner == address(0)) revert VaultInvalidOwner();
+        if (address(_strategy).code.length == 0) revert VaultInvalidStrategy();
+        if (_adminFeeReceiver == address(0)) revert VaultInvalidFeeReceiver();
+        if (_strategy.vault() != address(this)) revert VaultStrategyNotBoundToVault();
         IERC20 _want = IERC20(_strategy.want());
-        if (!(address(_want) != address(0))) revert VaultInvalidUnderlying();
+        if (address(_want) == address(0)) revert VaultInvalidUnderlying();
         strategy = _strategy;
         underlying = _want;
         adminFeeReceiver = _adminFeeReceiver;
-    }
-
-    /// @notice Owner-selected strategy replacement; caller handles asset migration.
-    function setStrategy(address next, bool _supportsEmergencyWithdraw) external onlyOwner {
-        if (fixedStrategy) revert StrategyFixed();
-        IStrategyBoostHubV1 candidate = IStrategyBoostHubV1(next);
-        emit StrategyRebound(address(strategy), next);
-        strategy = candidate;
-        supportsEmergencyWithdraw = _supportsEmergencyWithdraw;
-        _resetAPY();
+        if (owner() != _owner) _transferOwnership(_owner);
     }
 
     function setDepositFeeBps(uint256 _feeBps) external onlyOwner {
@@ -187,15 +143,12 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
 
     /// @dev The final shareholder must not leave still-locked harvest proceeds behind.
     function _grossBalance() private view returns (uint256) {
-        return want().balanceOf(address(this)) + IRevenueGrossBalance(address(strategy)).grossBalanceOf();
-    }
-
-    function available() public view returns (uint256) {
-        return want().balanceOf(address(this));
+        return underlying.balanceOf(address(this)) + strategy.grossBalanceOf();
     }
 
     function getPricePerFullShare() public view returns (uint256) {
-        return totalSupply() == 0 ? 1e18 : balance() * 1e18 / totalSupply();
+        uint256 supply = totalSupply();
+        return supply == 0 ? WAD : Math.mulDiv(balance(), WAD, supply);
     }
 
     /// @notice ERC-4626 asset metadata used by Curve StableSwap-NG (asset type 3).
@@ -218,26 +171,22 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
     /// @dev Curve calls this with 10**decimals() shares to derive its normalized pool rate.
     function convertToAssets(uint256 shares) public view returns (uint256) {
         uint256 supply = totalSupply();
-        return supply == 0 ? shares : shares * balance() / supply;
+        return supply == 0 ? shares : Math.mulDiv(shares, balance(), supply);
     }
 
-    /// @dev Investment entry losses cannot be quoted exactly before execution.
-    ///      The preview includes the configured deposit fee but assumes unchanged
-    ///      market liquidity; final minting uses actual post-investment NAV.
     function previewDeposit(uint256 assets) public view returns (uint256) {
-        uint256 netAssets = assets - Math.mulDiv(assets, depositFeeBps, FEE_DENOMINATOR);
-        return convertToShares(netAssets);
+        return convertToShares(assets - Math.mulDiv(assets, depositFeeBps, FEE_DENOMINATOR));
     }
 
-    /// @dev Quotes the deposit fee and constructor-set investment-loss allowance.
-    ///      Excess NAV stays in the vault; insufficient NAV reverts at execution.
     function previewMint(uint256 shares) public view returns (uint256) {
-        if (shares == 0) return 0;
-        uint256 supply = totalSupply();
-        uint256 netAssets = supply == 0 ? shares : Math.mulDiv(shares, balance(), supply, Math.Rounding.Up);
-        uint256 bps = FEE_DENOMINATOR - depositFeeBps;
-        return Math.mulDiv(netAssets, FEE_DENOMINATOR * FEE_DENOMINATOR,
-            bps * (FEE_DENOMINATOR - mintAllowanceBps), Math.Rounding.Up);
+        return _mintAssets(shares, totalSupply(), balance());
+    }
+
+    /// @dev Minimal gross amount covering exact shares after the rounded-down fee.
+    function _mintAssets(uint256 shares, uint256 supply, uint256 pool) private view returns (uint256) {
+        uint256 net = supply == 0 ? shares : Math.mulDiv(shares, pool, supply, Math.Rounding.Up);
+        if (net == 0) return 0;
+        return Math.mulDiv(net - 1, FEE_DENOMINATOR, FEE_DENOMINATOR - depositFeeBps) + 1;
     }
 
     /// @notice Compatibility read: instant staking withdrawals have no exit fee.
@@ -245,23 +194,14 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
 
     /// @notice Minimum share burn to receive exactly `assets`, without exit fees.
     function previewWithdraw(uint256 assets) public view returns (uint256) {
-        (uint256 shares,,) = _previewWithdrawWithNav(assets);
-        return shares;
+        return _sharesForWithdraw(assets, totalSupply(), balance());
     }
 
-    function _previewWithdrawWithNav(uint256 assets)
-        private view returns (uint256 shares, uint256 supply, uint256 pool)
-    {
-        if (assets == 0) return (0, 0, 0);
-        supply = totalSupply();
-        if (supply == 0) return (assets, 0, 0);
-        pool = balance();
-        if (assets >= pool) {
-            uint256 gross = _grossBalance();
-            if (assets == gross) return (supply, supply, gross);
-        }
-        if (!(pool != 0)) revert VaultEmptyNav();
-        shares = Math.mulDiv(assets, supply, pool, Math.Rounding.Up);
+    function _sharesForWithdraw(uint256 assets, uint256 supply, uint256 pool) private view returns (uint256) {
+        if (assets == 0 || supply == 0) return assets;
+        if (assets >= pool && assets == _grossBalance()) return supply;
+        if (pool == 0) revert VaultEmptyNav();
+        return Math.mulDiv(assets, supply, pool, Math.Rounding.Up);
     }
 
     /// @notice Assets represented by shares, without exit fees.
@@ -270,13 +210,12 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
         return convertToAssets(shares);
     }
 
-    /// @dev No configured deposit cap. A failing strategy deposit can still revert.
-    function maxDeposit(address receiver) external pure returns (uint256) {
-        return receiver == address(0) ? 0 : type(uint256).max;
+    function maxDeposit(address receiver) public view returns (uint256) {
+        return receiver == address(0) || strategy.paused() ? 0 : type(uint256).max;
     }
 
-    function maxMint(address receiver) external pure returns (uint256) {
-        return receiver == address(0) ? 0 : type(uint256).max;
+    function maxMint(address receiver) external view returns (uint256) {
+        return maxDeposit(receiver);
     }
 
     function maxRedeem(address owner) external view returns (uint256) {
@@ -289,7 +228,12 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
 
     /// @notice Permissionless vault-only PPS snapshot. Never more than once every 24 hours.
     /// @dev All vault accounting actions also best-effort call this same updater.
-    function updateAPY() external { _updateAPY(); }
+    function updateAPY() external {
+        uint256 supply = totalSupply();
+        if (supply == 0) { _resetAPY(); return; }
+        if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
+        _recordAPY(balance(), supply);
+    }
 
     /// @notice Chronological observations, index zero is oldest retained checkpoint.
     function apySample(uint256 index) external view returns (uint256 timestamp, uint256 pps) {
@@ -297,18 +241,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
         uint256 oldest = (uint256(apyNext) + APY_SAMPLES - uint256(apyCount)) % APY_SAMPLES;
         APYSample memory sample = apyHistory[(oldest + index) % APY_SAMPLES];
         return (sample.timestamp, sample.pps);
-    }
-
-    function _tryUpdateAPY() private {
-        // The empty-vault transition invalidates earlier share-price history.
-        if (totalSupply() == 0) { _resetAPY(); return; }
-        uint8 count = apyCount;
-        if (count != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        // Preserve one 24-hour checkpoint maximum and failure-isolated APY updates.
-        // A failing strategy valuation must never block a user withdrawal/deposit.
-        if (gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) {
-            try this.updateAPY{gas: APY_HOOK_GAS}() {} catch {}
-        }
     }
 
     function _resetAPY() private {
@@ -319,10 +251,12 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
         emit APYHistoryReset();
     }
 
-    function _updateAPY() private {
-        if (totalSupply() == 0) { _resetAPY(); return; }
+    /// @dev Reuse already-settled NAV; no optional external valuation during user settlement.
+    function _recordAPY(uint256 nav, uint256 supply) private {
+        if (supply == 0) { _resetAPY(); return; }
         if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        uint256 pps = getPricePerFullShare();
+        if (nav > type(uint256).max / WAD) return;
+        uint256 pps = nav * WAD / supply;
         if (pps == 0 || pps > type(uint216).max) return;
         apyHistory[apyNext] = APYSample(uint40(block.timestamp), uint216(pps));
         apyNext = uint8((uint256(apyNext) + 1) % APY_SAMPLES);
@@ -404,141 +338,98 @@ contract CurveYieldVaultV9cyvlSDT is ERC20Upgradeable, ReentrancyGuardUpgradeabl
         deposit(want().balanceOf(msg.sender));
     }
 
-    /// @notice Legacy Beefy deposit; no change to its original selector.
+    /// @notice Legacy Beefy exact-asset deposit.
     function deposit(uint256 assets) public nonReentrant {
         _depositAssets(assets, msg.sender, 0);
     }
 
-    /// @notice ERC-4626 exact-asset deposit, shares minted to `receiver`.
     function deposit(uint256 assets, address receiver) external nonReentrant returns (uint256 shares) {
-        return _depositAssets(assets, receiver, 0);
+        (shares,) = _depositAssets(assets, receiver, 0);
     }
 
-    /// @notice ERC-4626 exact-share mint; reverts if NAV after investing is insufficient.
     function mint(uint256 shares, address receiver) external nonReentrant returns (uint256 assets) {
-        if (!(shares != 0)) revert VaultZeroShares();
-        assets = previewMint(shares);
-        if (!(assets != 0)) revert VaultZeroAssets();
-        _depositAssets(assets, receiver, shares);
+        if (shares == 0) revert VaultZeroShares();
+        (,assets) = _depositAssets(0, receiver, shares);
     }
 
-    /// @dev Exactly the v61 deposit economic path; the new ERC-4626 caller may
-    ///      choose a shares receiver or ask to mint exactly the quoted shares.
-    function _depositAssets(uint256 _amount, address receiver, uint256 exactShares) private returns (uint256 shares) {
-        if (!(_amount != 0)) revert VaultZeroDeposit();
-        if (!(receiver != address(0))) revert VaultInvalidReceiver();
-        uint256 grossAssets = _amount;
+    /// @dev Direct principal transfer; price shares from actual added NAV.
+    function _depositAssets(uint256 assets, address receiver, uint256 exactShares)
+        private returns (uint256 shares, uint256 paid) {
+        if (receiver == address(0)) revert VaultInvalidReceiver();
         uint256 supply = totalSupply();
-        uint256 wantBefore = underlying.balanceOf(address(this));
-        uint256 _pool = wantBefore + strategy.balanceOf();
-        underlying.safeTransferFrom(msg.sender, address(this), _amount);
-        uint256 idleAfterFee = underlying.balanceOf(address(this));
-        _amount = idleAfterFee - wantBefore;
-        uint256 fee = _amount * depositFeeBps / FEE_DENOMINATOR;
-        if (fee != 0) {
-            underlying.safeTransfer(adminFeeReceiver, fee);
-            idleAfterFee = underlying.balanceOf(address(this));
-        }
-        // Reuse the already-observed post-fee balance instead of reading the
-        // vault's idle token balance a third time in _earn().
-        _earn(idleAfterFee);
-        // Price actual post-investment NAV; it is still read after strategy deposit.
+        uint256 idle = underlying.balanceOf(address(this));
+        uint256 pool = idle + strategy.balanceOf();
+        if (supply != 0 && pool == 0) revert VaultEmptyNav();
+        if (exactShares != 0) assets = _mintAssets(exactShares, supply, pool);
+        if (assets == 0) revert VaultZeroDeposit();
+        paid = assets;
+        uint256 fee = Math.mulDiv(assets, depositFeeBps, FEE_DENOMINATOR);
+        if (fee != 0) underlying.safeTransferFrom(msg.sender, adminFeeReceiver, fee);
+        underlying.safeTransferFrom(msg.sender, address(strategy), assets - fee);
+        // Any unsolicited vault principal remains accounted for and is invested on deposit.
+        if (idle != 0) underlying.safeTransfer(address(strategy), idle);
+        strategy.deposit();
         uint256 afterPool = balance();
-        if (!(afterPool > _pool)) revert VaultNoNetAssetsAdded();
-        _amount = afterPool - _pool;
-        uint256 affordableShares = supply == 0 ? _amount : (_amount * supply) / _pool;
-        if (!(affordableShares != 0)) revert VaultZeroShares();
-        shares = exactShares == 0 ? affordableShares : exactShares;
-        if (!(shares <= affordableShares)) revert VaultMintExecutionShortfall();
+        if (afterPool <= pool) revert VaultNoNetAssetsAdded();
+        uint256 added = afterPool - pool;
+        uint256 affordable = supply == 0 ? added : Math.mulDiv(added, supply, pool);
+        shares = exactShares == 0 ? affordable : exactShares;
+        if (shares == 0) revert VaultZeroShares();
+        if (shares > affordable) revert VaultMintExecutionShortfall();
         _mint(receiver, shares);
-        emit Deposit(msg.sender, receiver, grossAssets, shares);
-        // Best-effort observation only after all deposit accounting; never required for minting.
-        _tryUpdateAPY();
-    }
-
-    function earn() public {
-        _earn(available());
-        _tryUpdateAPY();
-    }
-
-    function _earn(uint256 idleAssets) private {
-        if (idleAssets != 0) {
-            underlying.safeTransfer(address(strategy), idleAssets);
-            strategy.deposit();
-        }
+        emit Deposit(msg.sender, receiver, assets, shares);
+        _recordAPY(afterPool, supply + shares);
     }
 
     function withdrawAll() external {
         withdraw(balanceOf(msg.sender));
     }
 
-    /// @notice Emergency share redemption bypasses only the Convex Curve output guard.
+    /// @notice Compatibility selector; same fee-free withdrawal path, with minimum output.
     function emergencyWithdraw(uint256 shares, uint256 minAssetsOut) external nonReentrant {
-        _withdrawShares(shares, msg.sender, msg.sender, true, minAssetsOut, 0, 0, 0);
+        (,uint256 assets) = _withdrawShares(shares, msg.sender, msg.sender, 0);
+        if (assets < minAssetsOut) revert VaultEmergencyMinAssetsOut();
+        emit EmergencyWithdrawal(msg.sender, shares, assets, assets);
     }
 
-    /// @notice Legacy Beefy share withdrawal, preserving its original selector.
     function withdraw(uint256 shares) public nonReentrant {
-        _withdrawShares(shares, msg.sender, msg.sender, false, 0, 0, 0, 0);
+        _withdrawShares(shares, msg.sender, msg.sender, 0);
     }
 
-    /// @notice ERC-4626 exact-net-asset withdrawal, burning the required shares.
     function withdraw(uint256 assets, address receiver, address owner)
-        external nonReentrant returns (uint256 shares)
-    {
-        if (!(assets != 0)) revert VaultZeroAssets();
-        uint256 quotedSupply; uint256 quotedPool;
-        (shares, quotedSupply, quotedPool) = _previewWithdrawWithNav(assets);
-        _withdrawShares(shares, receiver, owner, false, 0, assets, quotedSupply, quotedPool);
+        external nonReentrant returns (uint256 shares) {
+        if (assets == 0) revert VaultZeroAssets();
+        (shares,) = _withdrawShares(0, receiver, owner, assets);
     }
 
-    /// @notice ERC-4626 exact-share redemption, transferring net assets to receiver.
     function redeem(uint256 shares, address receiver, address owner)
-        external nonReentrant returns (uint256 assets)
-    {
-        return _withdrawShares(shares, receiver, owner, false, 0, 0, 0, 0);
+        external nonReentrant returns (uint256 assets) {
+        (,assets) = _withdrawShares(shares, receiver, owner, 0);
     }
 
-    /// @dev Preserve gross-assets calculation, strategy settlement and APY ordering
-    ///      for both legacy and ERC-4626 callers, without exit fees.
-    function _withdrawShares(
-        uint256 _shares, address receiver, address owner, bool emergency,
-        uint256 minAssetsOut, uint256 exactAssets, uint256 quotedSupply, uint256 quotedPool
-    ) private returns (uint256 assetsOut) {
-        if (!(_shares > 0)) revert VaultZeroShares();
-        if (!(receiver != address(0))) revert VaultInvalidReceiver();
-        if (!(_shares <= balanceOf(owner))) revert VaultInsufficientShares();
-        if (msg.sender != owner) _spendAllowance(owner, msg.sender, _shares);
-        uint256 supply = (exactAssets != 0) ? quotedSupply : totalSupply();
-        uint256 pool = (exactAssets != 0) ? quotedPool : balance();
-        uint256 r = _shares == supply ? _grossBalance() : Math.mulDiv(pool, _shares, supply);
-        _burn(owner, _shares);
-        uint256 remainingSupply = supply - _shares;
-
-        uint256 b = available();
-        if (b < r) {
-            uint256 _withdraw = r - b;
-            if (emergency && supportsEmergencyWithdraw) {
-                IEmergencyDualFXNMasterV54(address(strategy)).emergencyWithdraw(_withdraw);
-            } else {
-                strategy.withdraw(_withdraw);
-            }
-            uint256 _after = available();
-            uint256 _diff = _after - b;
-            if (!(_diff >= _withdraw)) revert VaultStrategyWithdrawalShortfall();
-        }
-
-        // Preserve exact-asset ERC-4626 settlement and the full-share exit path.
-        assetsOut = exactAssets == 0 ? r : exactAssets;
-        if (exactAssets != 0) {
-            if (!(r >= exactAssets)) revert VaultInsufficientNetAssets();
-            if (!(remainingSupply != 0 || exactAssets == r)) revert VaultFinalExitMustRedeemAll();
-        }
-        if (r < minAssetsOut) revert VaultEmergencyMinAssetsOut();
-        want().safeTransfer(receiver, assetsOut);
-        emit Withdraw(msg.sender, receiver, owner, assetsOut, _shares);
-        if (emergency) emit EmergencyWithdrawal(owner, _shares, r, r);
-        _tryUpdateAPY(); // optional, after all withdrawal accounting and transfers
+    /// @dev Shared exact-asset/exact-share settlement; final holder receives all locked profit.
+    function _withdrawShares(uint256 shares, address receiver, address owner, uint256 exactAssets)
+        private returns (uint256 burned, uint256 assetsOut) {
+        if (receiver == address(0)) revert VaultInvalidReceiver();
+        uint256 supply = totalSupply();
+        uint256 idle = underlying.balanceOf(address(this));
+        uint256 pool = idle + strategy.balanceOf();
+        if (exactAssets != 0) shares = _sharesForWithdraw(exactAssets, supply, pool);
+        if (shares == 0) revert VaultZeroShares();
+        if (shares > balanceOf(owner)) revert VaultInsufficientShares();
+        if (msg.sender != owner) _spendAllowance(owner, msg.sender, shares);
+        uint256 remainingSupply = supply - shares;
+        uint256 gross = remainingSupply == 0 ? idle + strategy.grossBalanceOf() : Math.mulDiv(pool, shares, supply);
+        assetsOut = exactAssets == 0 ? gross : exactAssets;
+        if (assetsOut > gross) revert VaultInsufficientNetAssets();
+        if (remainingSupply == 0 && assetsOut != gross) revert VaultFinalExitMustRedeemAll();
+        burned = shares;
+        _burn(owner, shares);
+        uint256 fromIdle = Math.min(idle, assetsOut);
+        if (fromIdle != 0) underlying.safeTransfer(receiver, fromIdle);
+        if (assetsOut > fromIdle) strategy.withdraw(assetsOut - fromIdle, receiver);
+        emit Withdraw(msg.sender, receiver, owner, assetsOut, shares);
+        _recordAPY(remainingSupply == 0 ? 0 : pool - assetsOut, remainingSupply);
     }
 
     function proposeAdminFeeReceiver(address _newReceiver) external {
