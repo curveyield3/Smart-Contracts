@@ -1,7 +1,7 @@
-name: cyvlSDT simplification v13 compile only
+name: cyvlSDT simplification v14 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v13]
+    branches: [cyvlsdt-simplification-v14]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -11,6 +11,7 @@ on:
       - cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol
+      - cyvlSDT/optimization-v58/contracts/CurveYieldvlSDTStaking.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTToken.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol
       - cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTDaoDelegation.sol
@@ -19,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v13
+  group: cyvlsdt-simplification-v14
   cancel-in-progress: false
 jobs:
   compile:
@@ -52,22 +53,24 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol" contracts/CurveYieldVaultV9cyvlSDT.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol" contracts/CurveYieldPoLHarvestModule.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol" contracts/CurveYieldVlSDTLocker.sol
+          cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldvlSDTStaking.sol" contracts/CurveYieldvlSDTStaking.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTToken.sol" contracts/CurveYieldVlSDTToken.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol" contracts/CurveYieldVlSDTBoostMerchant.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTDaoDelegation.sol" contracts/CurveYieldVlSDTDaoDelegation.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol" contracts/interfaces/ICurveYield.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol" contracts/interfaces/IStakeDao.sol
           sha256sum -c <<'EOF'
-          7651f57a90400422319a9d627daa4a71f8bf1db76c528f587f0d58db282ab7a4  contracts/CurveYieldPoLSafeModule.sol
+          b29e65254a5fc3cc6ec7c04f7ff1c3e86c3c529b8875627121cc7a8cb5b3727d  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
           d870b2632f0e046547456c8c77c9baeba962e21f85a412f324da19319c490037  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          a28adcdf301f7820b17a7be7e725fc9ec118ca566b8e3e3a7fd9ffa2cb2118cf  contracts/CurveYieldVlSDTLocker.sol
+          3d770887649c0ce11430c190b8a1895c8aa7168edf1799242b4e37c7a580b6df  contracts/CurveYieldVlSDTLocker.sol
+          200bea1af3dc01faa0673c0616c1549fd56de81f2ad2d2040960800b1eda02e0  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           d9f2b282f6b071c9cb14d8f59612f9d0dd645db332bfddc13b783285cc540e08  contracts/CurveYieldVlSDTBoostMerchant.sol
           ec66ab3c58c988b995b6cee976427baa17023d698247b53327e0c3c5c2027689  contracts/CurveYieldVlSDTDaoDelegation.sol
-          bd448e89846ae476888d3e6d33b754e49a5de34f19f0179e86eb5a57557e640e  contracts/interfaces/ICurveYield.sol
+          4b0ea85664d39ff0fc453ec2abf1ae6b857b8d4a971803bf0a83958c7897f1aa  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
@@ -83,7 +86,7 @@ jobs:
           cd "$RUNNER_TEMP/gross-nav"
           node <<'JS'
           const fs = require('node:fs'), path = require('node:path'), solc = require('solc');
-          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/CurveYieldVaultV9cyvlSDT.sol","CurveYieldVaultV9cyvlSDT"],["contracts/CurveYieldPoLHarvestModule.sol","CurveYieldPoLHarvestModule"],["contracts/CurveYieldVlSDTLocker.sol","CurveYieldVlSDTLocker"],["contracts/CurveYieldVlSDTToken.sol","CurveYieldVlSDTToken"],["contracts/CurveYieldVlSDTBoostMerchant.sol","CurveYieldVlSDTBoostMerchant"],["contracts/CurveYieldVlSDTDaoDelegation.sol","CurveYieldVlSDTDaoDelegation"]];
+          const targets = [["contracts/CurveYieldPoLSafeModule.sol","CurveYieldPoLSafeModule"],["contracts/CurveYieldPoLSafeOwner.sol","CurveYieldPoLSafeOwner"],["contracts/CurveYieldRevenueStrategyV8.sol","CurveYieldRevenueStrategyV8"],["contracts/CurveYieldVaultV9cyvlSDT.sol","CurveYieldVaultV9cyvlSDT"],["contracts/CurveYieldPoLHarvestModule.sol","CurveYieldPoLHarvestModule"],["contracts/CurveYieldVlSDTLocker.sol","CurveYieldVlSDTLocker"],["contracts/CurveYieldvlSDTStaking.sol","CurveYieldvlSDTStaking"],["contracts/CurveYieldVlSDTToken.sol","CurveYieldVlSDTToken"],["contracts/CurveYieldVlSDTBoostMerchant.sol","CurveYieldVlSDTBoostMerchant"],["contracts/CurveYieldVlSDTDaoDelegation.sol","CurveYieldVlSDTDaoDelegation"]];
           if (!solc.version().startsWith('0.8.28+commit.7893614a')) throw Error('compiler mismatch');
           const sources = {};
           function add(p) {
@@ -118,6 +121,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v13-compiler
+          name: cyvlsdt-simplification-v14-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

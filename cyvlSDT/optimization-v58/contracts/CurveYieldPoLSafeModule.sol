@@ -209,10 +209,9 @@ contract CurveYieldPoLSafeModule {
             IERC20 token = IERC20(rewards[i]);
             uint256 amount = token.balanceOf(safe) - initial[i];
             if (amount == 0) continue;
-            uint256 previous = _setAllowance(token, address(router), amount);
+            // Governance grants the immutable router its persistent allowance once.
             _call(address(router), 0, abi.encodeCall(router.swapExactInput,
                 (address(token), address(SDT), amount, 0, safe, block.timestamp)), false);
-            _setAllowance(token, address(router), previous);
             if (token.balanceOf(safe) != initial[i]) revert BalanceMismatch();
         }
         sdtAmount = SDT.balanceOf(safe) - initialSDT;

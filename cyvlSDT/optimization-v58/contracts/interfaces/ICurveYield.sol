@@ -38,21 +38,9 @@ interface ICurveYieldVlSDTToken {
 }
 
 interface ICurveYieldvlSDTStaking {
-    function admin() external view returns (address);
-    function notifyReward(address token, uint256 amount) external;
+    function deposit_reward_token(address token, uint256 amount) external;
     function stake(uint256 amount) external;
-    function immediateWithdrawFeePpm() external view returns (uint32);
-    function previewImmediateWithdrawal(uint256 amount) external view returns (uint256 received);
     function withdrawImmediate(uint256 amount, address receiver) external returns (uint256 received);
-    function requestWithdrawal(uint256 amount) external returns (uint256 id);
-    function completeQueuedWithdrawal(uint256 id, address receiver) external returns (uint256 amount);
-    function withdrawQueuedImmediate(uint256 id, address receiver) external returns (uint256 received);
-    function WITHDRAWAL_DELAY() external view returns (uint256);
-    function queuedBalance(address user) external view returns (uint256);
-    function withdrawalRequests(uint256 id)
-        external
-        view
-        returns (address owner, uint128 amount, uint64 unlockTime, bool completed);
     function claimRewardsSelf() external;
     function activeBalance(address user) external view returns (uint256);
     function rewardTokenCount() external view returns (uint256);
@@ -70,7 +58,6 @@ interface ICurveYieldvlSDTLocker {
     function deposit(uint256 amount, address receiver) external returns (uint256 minted);
     function poLDepositShareBps() external view returns (uint16);
     function cyvlSdtPoLContract() external view returns (address);
-    function baseSDTEquivalent(uint256 shares) external view returns (uint256);
     function owner() external view returns (address);
     function BOOST_MARKETPLACE() external view returns (address);
     function listingId() external view returns (uint256);

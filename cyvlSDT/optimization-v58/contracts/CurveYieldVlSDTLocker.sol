@@ -79,7 +79,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     enum MigrationState { Undecided, Enabled, Disabled }
     MigrationState public migrationState;
     mapping(address => mapping(uint8 => uint256)) public migrationRequests;
-    uint256 public grossSDTPrincipalForBase;
 
     // The existing duration ceiling permits at most 14 distinct future week boundaries.
     uint256 private constant EXPIRY_SLOTS = MAX_BOOST_DURATION_WEEKS + 1;
@@ -114,7 +113,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     event PoLDepositShareSet(uint16 shareBps, address indexed recipient);
     event PoLDepositSent(uint256 amount);
     event Deposited(address indexed caller, address indexed receiver, uint256 minted);
-    event BasePrincipalUpdated(uint256 value);
     event RevenueForwarded(address indexed token, uint256 amount);
     event RevenueClaimed(uint256 usdc, uint256 sdt);
     event AladdinBoostDelegated(uint256 indexed endtime, uint256 amount);
@@ -219,12 +217,9 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         uint256 id = migrationRequests[msg.sender][slot];
         if (id == 0) {
             if (amount == 0) revert ZeroAmount();
-            // Preserve benchmark principal per remaining cyvlSDT share.
-            grossSDTPrincipalForBase -= Math.mulDiv(grossSDTPrincipalForBase, amount, CYVLSDT.totalSupply());
             CYVLSDT.burnFrom(msg.sender, amount);
             id = VLSDT.unstake(amount);
             migrationRequests[msg.sender][slot] = id;
-            emit BasePrincipalUpdated(grossSDTPrincipalForBase);
             emit MigrationRequested(msg.sender, slot, id, amount);
         } else {
             // A failed native withdrawal reverts the deletion too. No balance sweeping.
@@ -245,7 +240,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Deposit SDT: send PoL allocation as SDT, stake the remainder, mint 1 cyvlSDT per SDT.
-    /// @dev The PoL principal is virtual benchmark principal, not redeemable vlSDT backing.
+    /// @dev SDT allocated to PoL is not redeemable vlSDT backing.
     function deposit(uint256 amount, address receiver) external configured nonReentrant returns (uint256 minted) {
         if (migrationState == MigrationState.Enabled) revert MigrationEnabled();
         if (amount == 0) revert ZeroAmount();
@@ -265,15 +260,8 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         VLSDT.stake(net, address(this));
         if (VLSDT.balanceOf(address(this)) - beforeBalance != net) revert InvalidStakeAmount();
         minted = amount;
-        grossSDTPrincipalForBase += amount;
-        emit BasePrincipalUpdated(grossSDTPrincipalForBase);
         CYVLSDT.mint(receiver, minted);
         emit Deposited(msg.sender, receiver, minted);
-    }
-
-    function baseSDTEquivalent(uint256 shares) external view returns (uint256) {
-        uint256 supply = CYVLSDT.totalSupply();
-        return supply == 0 ? 0 : Math.mulDiv(shares, grossSDTPrincipalForBase, supply);
     }
 
     /// @notice One claim operation for the SDT and USDC distributors and Aladdin.
@@ -307,7 +295,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     function _notifyStaking(address token, uint256 amount) private {
-        ICurveYieldvlSDTStaking(revenueStaking).notifyReward(token, amount);
+        ICurveYieldvlSDTStaking(revenueStaking).deposit_reward_token(token, amount);
         emit RevenueForwarded(token, amount);
     }
 
