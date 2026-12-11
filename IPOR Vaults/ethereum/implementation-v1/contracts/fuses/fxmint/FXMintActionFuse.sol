@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IFuseCommon} from "../IFuseCommon.sol";
 import {FXMintPositionStorage} from "./FXMintBalanceFuse.sol";
+import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
 import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
 
 interface IFXMintCollateralManager {
@@ -39,6 +40,7 @@ contract FXMintActionFuse is IFuseCommon {
     uint256 private constant INITIAL_FXUSD = 1e11; // 0.0000001 fxUSD
 
     error InvalidAddress();
+    error PoolNotGranted(address pool);
     error InvalidAmount();
     error IncorrectPositionOwner(uint256 positionId);
     error InsufficientReceived(uint256 actual, uint256 minimum);
@@ -73,6 +75,7 @@ contract FXMintActionFuse is IFuseCommon {
 
     function openNewPosition() external returns (uint256 actualPositionId) {
         if (address(this) != VAULT) revert IncorrectExecutionContext();
+        _requirePool();
         uint256 old = FXMintPositionStorage.get();
         if (old != 0) {
             address oldOwner;
@@ -218,7 +221,12 @@ contract FXMintActionFuse is IFuseCommon {
         return fuses[0];
     }
 
+    function _requirePool() private view {
+        if (!PlasmaVaultConfigLib.isSubstrateAsAssetGranted(MARKET_ID, POOL)) revert PoolNotGranted(POOL);
+    }
+
     function _onlyOwned(uint256 positionId) private view {
+        _requirePool();
         if (positionId == 0 || IFXMintCollateralPool(POOL).ownerOf(positionId) != address(this)) {
             revert IncorrectPositionOwner(positionId);
         }

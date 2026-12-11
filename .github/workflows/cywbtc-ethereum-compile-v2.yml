@@ -5,6 +5,7 @@ on:
     paths:
       - 'IPOR Vaults/ethereum/implementation-v1/contracts/**'
       - 'IPOR Vaults/ethereum/implementation-v1/lib/**'
+      - 'IPOR Vaults/ethereum/implementation-v1/test/fork/EthereumFuseRepairFork.t.sol'
       - 'IPOR Vaults/ethereum/implementation-v1/foundry.toml'
       - '.github/workflows/cywbtc-ethereum-compile-v2.yml'
 permissions:
@@ -32,7 +33,21 @@ jobs:
           forge --version
           cat foundry.toml
           forge build --sizes
+      - name: Qualify fuse accounting on isolated pinned Ethereum fork
+        working-directory: 'IPOR Vaults/ethereum/implementation-v1'
+        env:
+          ETH_FORK_RPC: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
+        run: |
+          set -euo pipefail
+          RPC="${ETH_FORK_RPC:-https://ethereum-rpc.publicnode.com}"
+          height=26600221
+          expected=0xa4a98161efc4831d2f05291d3fcae401d9c771ef5ad47143c8a958dc6070076d
+          test "$(cast chain-id --rpc-url "$RPC")" = 1
+          test "$(cast block "$height" --json --rpc-url "$RPC" | jq -r .hash)" = "$expected"
+          printf '%s %s\n' "$height" "$expected" > out/fork-block.txt
+          forge test --fork-url "$RPC" --fork-block-number "$height" --match-contract EthereumFuseRepairForkTest -vv | tee out/fork-fuse-results.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cywbtc-ethereum-repair-compiler-artifacts
           path: 'IPOR Vaults/ethereum/implementation-v1/out/'
