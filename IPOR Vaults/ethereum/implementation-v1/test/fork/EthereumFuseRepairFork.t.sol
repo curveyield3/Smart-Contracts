@@ -32,6 +32,13 @@ interface IRepairVault {
     function grantMarketSubstrates(uint256 marketId, bytes32[] calldata substrates) external;
     function getMarketSubstrates(uint256 marketId) external view returns (bytes32[] memory);
 }
+interface IRepairInvestorVault {
+    function deposit(uint256 assets, address receiver) external returns (uint256);
+    function withdraw(uint256 assets, address receiver, address owner) external returns (uint256);
+}
+interface IRepairAccess {
+    function grantRole(uint64 role, address account, uint32 executionDelay) external;
+}
 interface IRepairOracle {
     function getAssetPrice(address token) external view returns (uint256, uint256);
     function setAssetsPriceSources(address[] calldata assets, address[] calldata feeds) external;
@@ -42,29 +49,55 @@ interface IRepairPosition {
 }
 interface IRepairNav { function nav() external view returns (uint256); }
 
-contract EthereumFuseRepairForkTest {
-    VmRepair private constant vm = VmRepair(address(uint160(uint256(keccak256("hevm cheat code")))));
-    address private constant VAULT = address(bytes20(hex"45849ce33dd49db664d37af44d0e0aa3d3dd61de"));
-    address private constant SAFE = address(bytes20(hex"47623c62f281807d615eeb4a2ceee9d97f9d3c49"));
-    address private constant ORACLE = address(bytes20(hex"f6b4484a3e1d727059a930ed9972e125bf8d6901"));
-    address private constant POOL = address(bytes20(hex"ab709e26fa6b0a30c119d8c55b887ded24952473"));
-    address private constant MANAGER = address(bytes20(hex"250893ca4ba5d05626c785e8da758026928fcd24"));
-    address private constant WBTC = address(bytes20(hex"2260fac5e5542a773aa44fbcfedf7c193bc2c599"));
-    address private constant FXUSD = address(bytes20(hex"085780639cc2cacd35e474e71f4d000e2405d8f6"));
-    address private constant FXSP = address(bytes20(hex"65c9a641afceb9c0e6034e558a319488fa0fa3be"));
-    address private constant GAUGE = address(bytes20(hex"215d87bd3c7482e2348338815e059de07daf798a"));
-    address private constant BOOSTER = address(bytes20(hex"affe966b27ba3e4ebb8a0ec124c7b7019cc762f8"));
-    address private constant REGISTRY = address(bytes20(hex"db95d646012bb87ac2e6cd63eab2c42323c1f5af"));
-    address private constant OLD_FX = address(bytes20(hex"2fb9dc217595957309c1d9a3ae277ad4bea15a92"));
-    address private constant OLD_FXSP = address(bytes20(hex"482dbddfe30c0fe610cab2a45ad269f0092592cd"));
+abstract contract EthereumFuseRepairFixture {
+    VmRepair internal constant vm = VmRepair(address(uint160(uint256(keccak256("hevm cheat code")))));
+    address internal constant VAULT = address(bytes20(hex"45849ce33dd49db664d37af44d0e0aa3d3dd61de"));
+    address internal constant SAFE = address(bytes20(hex"47623c62f281807d615eeb4a2ceee9d97f9d3c49"));
+    address internal constant ORACLE = address(bytes20(hex"f6b4484a3e1d727059a930ed9972e125bf8d6901"));
+    address internal constant POOL = address(bytes20(hex"ab709e26fa6b0a30c119d8c55b887ded24952473"));
+    address internal constant MANAGER = address(bytes20(hex"250893ca4ba5d05626c785e8da758026928fcd24"));
+    address internal constant WBTC = address(bytes20(hex"2260fac5e5542a773aa44fbcfedf7c193bc2c599"));
+    address internal constant FXUSD = address(bytes20(hex"085780639cc2cacd35e474e71f4d000e2405d8f6"));
+    address internal constant FXSP = address(bytes20(hex"65c9a641afceb9c0e6034e558a319488fa0fa3be"));
+    address internal constant GAUGE = address(bytes20(hex"215d87bd3c7482e2348338815e059de07daf798a"));
+    address internal constant BOOSTER = address(bytes20(hex"affe966b27ba3e4ebb8a0ec124c7b7019cc762f8"));
+    address internal constant REGISTRY = address(bytes20(hex"db95d646012bb87ac2e6cd63eab2c42323c1f5af"));
+    address internal constant OLD_FX = address(bytes20(hex"2fb9dc217595957309c1d9a3ae277ad4bea15a92"));
+    address internal constant OLD_FXSP = address(bytes20(hex"482dbddfe30c0fe610cab2a45ad269f0092592cd"));
 
-    address private constant ACTIVE_ERC20 = address(bytes20(hex"9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745"));
-    address private constant UPDATER = address(bytes20(hex"4cc90788595992917f2c0177a8f83ba90f911fc8"));
-    address private constant OLD_CONVEX = address(bytes20(hex"e704c12a2eb8e0dc383af728b6163bdb0b7dd1f9"));
+    address internal constant ACTIVE_ERC20 = address(bytes20(hex"9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745"));
+    address internal constant UPDATER = address(bytes20(hex"4cc90788595992917f2c0177a8f83ba90f911fc8"));
+    address internal constant OLD_CONVEX = address(bytes20(hex"e704c12a2eb8e0dc383af728b6163bdb0b7dd1f9"));
 
-    function setUp() public view {
+    function _requirePinnedFork() internal view {
         require(block.chainid == 1 && block.number == 26600221 && VAULT.code.length != 0, "wrong fork");
     }
+
+    function _positionId(FXMintBalanceFuse fuse) internal view returns (uint256) {
+        return abi.decode(IRepairVault(VAULT).read(address(fuse), abi.encodeCall(FXMintBalanceFuse.positionId, ())).data, (uint256));
+    }
+
+    function _register(address fuse) internal {
+        address[] memory fuses = new address[](1);
+        fuses[0] = fuse;
+        vm.prank(SAFE);
+        IRepairVault(VAULT).addFuses(fuses);
+    }
+
+    function _execute(address fuse, bytes memory data) internal {
+        FuseAction[] memory actions = new FuseAction[](1);
+        actions[0] = FuseAction(fuse, data);
+        vm.prank(SAFE);
+        IRepairVault(VAULT).execute(actions);
+    }
+
+    function _balance(address fuse) internal view returns (uint256) {
+        return abi.decode(IRepairVault(VAULT).read(fuse, abi.encodeWithSignature("balanceOf()")).data, (uint256));
+    }
+}
+
+contract EthereumFuseRepairForkTest is EthereumFuseRepairFixture {
+    function setUp() public view { _requirePinnedFork(); }
 
     function test_FxSPNetBalancePreservesLiveNavAfterNativeFeedRegistration() public {
         FxSPNavPriceFeedEthereum feed = new FxSPNavPriceFeedEthereum();
@@ -227,25 +260,74 @@ contract EthereumFuseRepairForkTest {
         return bytes32((uint256(action.RISK_MANAGER_SUBSTRATE_TAG()) << 160) | uint256(uint160(manager)));
     }
 
-    function _positionId(FXMintBalanceFuse fuse) private view returns (uint256) {
-        return abi.decode(IRepairVault(VAULT).read(address(fuse), abi.encodeCall(FXMintBalanceFuse.positionId, ())).data, (uint256));
-    }
+}
 
-    function _register(address fuse) private {
-        address[] memory fuses = new address[](1);
-        fuses[0] = fuse;
+
+contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
+    address private constant ACCESS = address(bytes20(hex"63de0303fddf536c775c1006b8c8395333658b3f"));
+    address private constant DONOR = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
+    address private constant INVESTOR = address(0xB001);
+    uint256 private constant DEPOSIT = 10_000_000;
+    uint256 private constant WITHDRAW = 200_000;
+    uint256 private id;
+    FXMintLTVManager private ltv;
+
+    function setUp() public {
+        _requirePinnedFork();
+        FXMintActionFuse action = new FXMintActionFuse(POOL, MANAGER, WBTC, VAULT);
+        FXMintLTVManager.Addresses memory deps;
+        deps.vault = VAULT;
+        deps.owner = SAFE;
+        deps.positionRegistry = OLD_FX;
+        deps.fxMintPool = POOL;
+        deps.poolManager = MANAGER;
+        deps.wbtc = WBTC;
+        deps.fxusd = FXUSD;
+        deps.fxMintActionFuse = address(action);
+        deps.fxsp = FXSP;
+        deps.convexGauge = GAUGE;
+        // The instant path never redeems fxSP or uses a swap.
+        ltv = new FXMintLTVManager(deps, FXMintLTVManager(UPDATER).targetLtvWad());
+        FXMintInstantWithdrawFuse instant = new FXMintInstantWithdrawFuse(VAULT, address(ltv));
+        _register(address(action));
+        _register(address(ltv));
+        _register(address(instant));
+
+        bytes32[] memory substrates = new bytes32[](2);
+        substrates[0] = bytes32(uint256(uint160(POOL)));
+        substrates[1] = bytes32((uint256(action.RISK_MANAGER_SUBSTRATE_TAG()) << 160) | uint256(uint160(address(ltv))));
         vm.prank(SAFE);
-        IRepairVault(VAULT).addFuses(fuses);
-    }
-
-    function _execute(address fuse, bytes memory data) private {
-        FuseAction[] memory actions = new FuseAction[](1);
-        actions[0] = FuseAction(fuse, data);
+        IRepairVault(VAULT).grantMarketSubstrates(49, substrates);
+        InstantWithdrawalFusesParamsStruct[] memory queue = new InstantWithdrawalFusesParamsStruct[](1);
+        queue[0] = InstantWithdrawalFusesParamsStruct(address(instant), new bytes32[](1));
         vm.prank(SAFE);
-        IRepairVault(VAULT).execute(actions);
+        IRepairVault(VAULT).configureInstantWithdrawalFuses(queue);
+
+        vm.prank(SAFE);
+        IRepairAccess(ACCESS).grantRole(800, INVESTOR, 0);
+        vm.prank(DONOR);
+        require(IERC20(WBTC).transfer(INVESTOR, DEPOSIT), "real WBTC fork seed");
+        vm.prank(INVESTOR);
+        require(IERC20(WBTC).approve(VAULT, DEPOSIT), "vault approval");
+        vm.prank(INVESTOR);
+        require(IRepairInvestorVault(VAULT).deposit(DEPOSIT, INVESTOR) > 0, "no investor shares");
+        // Allocate without the refill-to-target path, leaving usable instant headroom.
+        _execute(address(ltv), abi.encodeCall(FXMintLTVManager.rebalanceDown, ()));
+        id = _positionId(FXMintBalanceFuse(OLD_FX));
+        require(id != 0 && IRepairPosition(POOL).ownerOf(id) == VAULT, "vault NFT not held");
     }
 
-    function _balance(address fuse) private view returns (uint256) {
-        return abi.decode(IRepairVault(VAULT).read(fuse, abi.encodeWithSignature("balanceOf()")).data, (uint256));
+    function test_InvestorInstantWithdrawPullsActualCollateralWithoutRepayingDebt() public {
+        (uint256 collateral, uint256 debt) = IRepairPosition(POOL).getPosition(id);
+        require(collateral != 0 && debt != 0 && IERC20(WBTC).balanceOf(VAULT) < WITHDRAW, "fixture cannot test the queue");
+        uint256 beforeAssets = IERC20(WBTC).balanceOf(INVESTOR);
+        uint256 beforeShares = IERC20(VAULT).balanceOf(INVESTOR);
+        vm.prank(INVESTOR);
+        uint256 burned = IRepairInvestorVault(VAULT).withdraw(WITHDRAW, INVESTOR, INVESTOR);
+        (uint256 afterCollateral, uint256 afterDebt) = IRepairPosition(POOL).getPosition(id);
+        require(afterCollateral < collateral && afterDebt == debt, "instant path changed debt or did not release collateral");
+        require(IERC20(WBTC).balanceOf(INVESTOR) == beforeAssets + WITHDRAW, "wrong WBTC received");
+        require(burned > 0 && IERC20(VAULT).balanceOf(INVESTOR) == beforeShares - burned, "wrong shares burned");
+        ltv.validateCollateralExit(id);
     }
 }
