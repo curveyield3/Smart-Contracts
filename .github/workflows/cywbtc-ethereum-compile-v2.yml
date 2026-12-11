@@ -6,6 +6,7 @@ on:
       - 'IPOR Vaults/ethereum/implementation-v1/contracts/**'
       - 'IPOR Vaults/ethereum/implementation-v1/lib/**'
       - 'IPOR Vaults/ethereum/implementation-v1/test/fork/EthereumFuseRepairFork.t.sol'
+      - 'IPOR Vaults/ethereum/implementation-v1/test/fork/qualify-staged-withdrawal.sh'
       - 'IPOR Vaults/ethereum/implementation-v1/foundry.toml'
       - '.github/workflows/cywbtc-ethereum-compile-v2.yml'
 permissions:
@@ -53,6 +54,7 @@ jobs:
           if [ -z "$RPC" ]; then echo 'No configured Ethereum endpoint returned the pinned header'; exit 1; fi
           printf '%s %s\n' "$height" "$expected" > out/fork-block.txt
           forge test --fork-url "$RPC" --fork-block-number "$height" --match-contract EthereumFuseRepairForkTest -vv | tee out/fork-fuse-results.txt
+          ETH_FORK_RPC="$RPC" bash test/fork/qualify-staged-withdrawal.sh | tee out/staged-fork-summary.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
