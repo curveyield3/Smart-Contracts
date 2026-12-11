@@ -56,7 +56,7 @@ contract ConvexFXGaugeSupplyFuse is IFuseCommon {
         uint256 available=IERC20(FXSP).balanceOf(address(this));
         lpTokenAmount=data_.lpTokenAmount<available?data_.lpTokenAmount:available;
         if(lpTokenAmount==0) return (GAUGE,0);
-        address personal=_personal(true);
+        address personal=_getOrCreatePersonal();
         IERC20(FXSP).forceApprove(personal,lpTokenAmount);
         IConvexFXPersonalVault(personal).deposit(lpTokenAmount);
         emit ConvexFXGaugeSupplyFuseEnter(VERSION,GAUGE,lpTokenAmount);
@@ -73,7 +73,7 @@ contract ConvexFXGaugeSupplyFuse is IFuseCommon {
         _check(data_.childLiquidityGauge);
         childLiquidityGauge=GAUGE;
         if(data_.lpTokenAmount==0) return (GAUGE,0);
-        address personal=_personal(false);
+        address personal=_personalFor(address(this));
         if(personal==address(0)) return (GAUGE,0);
         lpTokenAmount=data_.lpTokenAmount;
         IConvexFXPersonalVault(personal).withdraw(lpTokenAmount);
@@ -94,10 +94,9 @@ contract ConvexFXGaugeSupplyFuse is IFuseCommon {
     function _personalFor(address account) private view returns(address) {
         return IConvexFXPoolRegistry(REGISTRY).vaultMap(PID,account);
     }
-    function _personal(bool create) private returns(address vault){
+    function _getOrCreatePersonal() private returns(address vault){
         vault=_personalFor(address(this));
-        if(vault==address(0) && create) vault=IConvexFXBooster(BOOSTER).createVault(PID);
-        if(vault==address(0) && !create) revert ConvexFXGaugeSupplyFuseUnsupportedGauge(GAUGE);
+        if(vault==address(0)) vault=IConvexFXBooster(BOOSTER).createVault(PID);
     }
     function _check(address gauge) private view {
         if(gauge!=GAUGE || !PlasmaVaultConfigLib.isSubstrateAsAssetGranted(MARKET_ID,gauge))
