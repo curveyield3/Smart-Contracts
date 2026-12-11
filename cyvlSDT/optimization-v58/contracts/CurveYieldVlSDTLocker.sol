@@ -74,6 +74,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     uint16 public poLDepositShareBps;
     address public revenueStaking;
     address public boostMerchant;
+    address public daoDelegation;
     bool public systemConfigured;
     enum MigrationState { Undecided, Enabled, Disabled }
     MigrationState public migrationState;
@@ -107,6 +108,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     event MigrationCompleted(address indexed user, uint8 indexed slot, uint256 indexed requestId);
     event RevenueStakingRebound(address indexed previous, address indexed next);
     event BoostMerchantRebound(address indexed previous, address indexed next);
+    event DaoDelegationRebound(address indexed previous, address indexed next);
     event BoostMarketplaceRebound(address indexed previous, address indexed next);
     event TreasuryReceiverSet(address indexed prior, address indexed next);
     event PoLDepositShareSet(uint16 shareBps, address indexed recipient);
@@ -149,11 +151,11 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     modifier configured() { if (!systemConfigured) revert NotConfigured(); _; }
-    modifier onlyMerchant() { if (msg.sender != boostMerchant) revert OnlyBoostMerchant(); _; }
 
     /// @notice Initial configuration and subsequent address updates share one path.
     function configureAddresses(address staking, address merchant, address treasury,
-        address marketplace, bool approved) external onlyOwner nonReentrant {
+        address marketplace, bool approved, address daoDelegate) external onlyOwner nonReentrant {
+        if (daoDelegate != address(0) && daoDelegate == merchant) revert InvalidBoostLane();
         if (treasury == address(0) || marketplace == address(0)) revert ZeroAddress();
         if (migrationState == MigrationState.Enabled && approved) revert MigrationEnabled();
         if (!systemConfigured) {
@@ -175,6 +177,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         emit RevenueStakingRebound(previous, staking);
         emit BoostMerchantRebound(boostMerchant, merchant);
         boostMerchant = merchant;
+        if (daoDelegation != daoDelegate) {
+            emit DaoDelegationRebound(daoDelegation, daoDelegate);
+            daoDelegation = daoDelegate;
+        }
         emit TreasuryReceiverSet(treasuryReceiver, treasury);
         treasuryReceiver = treasury;
         address previousMarket = address(BOOST_MARKETPLACE);
@@ -403,23 +409,25 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         return id;
     }
 
-    /// @notice All Merchant state-changing operations enter here, atomically.
-    /// @dev No general-purpose CALL, token approvals, token withdrawals or arbitrary targets.
-    ///      Merchant selects the authorized lane; Locker enforces capacity and settles native proceeds.
+    /// @notice Merchant sales and isolated DAO delegation share the existing batch entry.
+    /// @dev Only the DAO controller can use the DAO lane; it cannot manage listings.
     function merchantExecute(BoostCall[] calldata calls)
-        external configured onlyMerchant nonReentrant returns (uint256[] memory results) {
+        external configured nonReentrant returns (uint256[] memory results) {
+        bool dao = msg.sender == daoDelegation;
+        if (!dao && msg.sender != boostMerchant) revert OnlyBoostMerchant();
         results = new uint256[](calls.length);
         for (uint256 j; j < calls.length; ++j) {
             BoostCall calldata c = calls[j];
             if (c.action == BoostAction.Delegate) {
                 (BoostLane lane, uint256 amount, uint256 endtime, address recipient) =
                     abi.decode(c.data, (BoostLane,uint256,uint256,address));
+                if (lane != (dao ? BoostLane.Dao : BoostLane.Merchant)) revert InvalidBoostLane();
                 results[j] = _delegate(lane, amount, endtime, recipient);
             } else {
+                if (dao) revert InvalidBoostLane();
                 (uint256 id,uint256 amount,uint256 price,uint256 minDuration,uint256 maxDuration,uint256 expiry) =
                     abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));
                 results[j] = _listing(id, amount, price, minDuration, maxDuration, expiry);
-
             }
         }
     }

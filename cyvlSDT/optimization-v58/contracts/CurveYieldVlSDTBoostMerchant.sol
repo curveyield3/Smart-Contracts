@@ -101,7 +101,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     event MinimumLeaseBoostSet(uint256 amount);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
     event AladdinScheduleSet(uint256 slots);
-    error UnauthorizedLane();
 
     constructor(address initialOwner_, address locker_, address marketplace_)
         Ownable(initialOwner_)
@@ -349,10 +348,4 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit DirectLease(msg.sender, recipient, USDC, boostAmount, price, payment, endtime);
     }
 
-    /// @notice The DAO may directly delegate its reserved allocation.
-    function delegateReservedBoost(uint256 amount, uint256 endtime, address recipient)
-        external nonReentrant returns (uint256 expiry) {
-        if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-        return _execute(BoostAction.Delegate, abi.encode(BoostLane.Dao, amount, endtime, recipient));
-    }
 }
