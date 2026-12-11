@@ -709,7 +709,7 @@ contract GoldVaultMigrationFork is GoldVaultLifecycleFork {
     address constant OLD = address(bytes20(hex"94d8515005e4ccd41b8b19ee7c394f970dbabb7f"));
     address constant BURN_LIVE = address(bytes20(hex"415ec245a02b1bcf39db342d3e4693c60a2b6027"));
     address constant REGISTRY = address(bytes20(hex"f3d8785f351251f715c142132860df53318c2867"));
-    address constant MULTI = address(bytes20(hex"38869bf66a61cf6bdb996a6ae40d5853fd43b526"));
+    address constant MULTI = address(bytes20(hex"a238cbeb142c10ef7ad8442c6d1f9e89e07e7761"));
     address constant CREATE = address(bytes20(hex"9b35af71d77eaf8d7e40252370304687390a1a52"));
     bytes32 constant SALT = keccak256("CurveYield/CyGold/registered-fuses/2026-12-11");
     bytes32 constant WM_SLOT = 0x465d2ff0062318fe6f4c7e9ac78cfcd70bc86a1d992722875ef83a9770513100;
@@ -767,7 +767,7 @@ contract GoldVaultMigrationFork is GoldVaultLifecycleFork {
         data=abi.encodeWithSignature("multiSend(bytes)",s);
     }
     function _runBatch(bytes memory data) internal returns(bytes32) {
-        require(MULTI.codehash==0x0e4f7fc66550a322d1e7688e181b75e217e662a4f3f4d6a29b22bc61217c4b77,"wrong MultiSend");
+        require(MULTI.codehash==0x0208282bd262360d0320862c5ac70f375f5ed3b9d89a83a615b4d398415bdc83,"wrong MultiSend");
         require(CREATE.codehash==0x2b3060c55fcb8275653e99ad511a71f67ba76934ed66a7d74d6e68b52afff889,"wrong CreateCall");
         IGoldSafeMigration safe=IGoldSafeMigration(SAFE);
         uint256 n=safe.nonce(); assertEq(safe.getThreshold(),1);
