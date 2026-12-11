@@ -4,9 +4,29 @@
 
 ## Current implementation and rollout gates
 
-- [Seven passing fork checks](https://github.com/curveyield3/Smart-Contracts/actions/runs/48733526187) at source `4feddd4c06116ca0a253f366f518be24d5623699`: real native accounting migration and NAV parity, exact FXMint owned-position value, native fxSP price feed, empty Convex exit, decoupled risk-manager/queue binding, actual investor instant withdrawal, and actual partial scheduled redemption. Both withdrawals paid the investor in WBTC without changing FXMint debt. Fork block 26600221. Latest [eight-test run 48734003252](https://github.com/curveyield3/Smart-Contracts/actions/runs/48734003252) passed at a0e5bee54885493e1b4284150b62dd061bce8f54 (artifact 16495477461, sha256:56c10d04ede156e5a1fff1690b11dd67ac8d8cc4a626a2f066d82df335f4db02). This includes one full exit after the real fxSP cooldown, using all candidate balance fuses and closing both debt and collateral, with a 50 fxUSD fork-only top-up to test the funded close. The natural unfunded staged recovery path has not been qualified across mined transactions.
+- [Seven passing fork checks](https://github.com/curveyield3/Smart-Contracts/actions/runs/48733526187) at source `4feddd4c06116ca0a253f366f518be24d5623699`: real native accounting migration and NAV parity, exact FXMint owned-position value, native fxSP price feed, empty Convex exit, decoupled risk-manager/queue binding, actual investor instant withdrawal, and actual partial scheduled redemption. Both withdrawals paid the investor in WBTC without changing FXMint debt. Fork block 26600221. Latest [eight-test run 48734003252](https://github.com/curveyield3/Smart-Contracts/actions/runs/48734003252) passed at a0e5bee54885493e1b4284150b62dd061bce8f54 (artifact 16495477461, sha256:56c10d04ede156e5a1fff1690b11dd67ac8d8cc4a626a2f066d82df335f4db02). This includes one full exit after the real fxSP cooldown, using all candidate balance fuses and closing both debt and collateral, with a 50 fxUSD fork-only top-up to test the funded close. The [independent loopback Anvil replay](https://github.com/curveyield3/Smart-Contracts/actions/runs/48737420180) then passed without any fxUSD top-up: true fxSP cooldown, three individually mined advances, zero outstanding position debt/collateral and investor shares, with WBTC received. This qualifies the natural staged path, not a claim that every price scenario or live cutover is approved.
 - Keep installed market IDs 7, 16, 17, 49, 12 and MAX. Use the already active official Ethereum ERC20 fuse below. Do not redeploy an unlisted identical copy for market 7. Custom 16/17/49 fuses still need IPOR’s own registry and frontend support to move out of Other Markets; deploying the code or keeping approved numbers cannot confer that support. No relabeling a real asset as Curve LP, direct gauge custody or Aave.
 - The new instant queue entry delegates only the native instant selector to its fixed LTV manager; it holds no state and no native roles. It retains the unchanged manager’s existing 25% headroom, no-debt-repayment instant policy and one f(x) operation rule. Scheduled settlement verifies the manager from exactly one typed market-49 substrate, checks the reciprocal vault/pool/action immutables, and no longer trusts queue slot zero. The normal native pool substrate remains a separate zero-extended address. Encode the manager substrate as `bytes32((uint256(action.RISK_MANAGER_SUBSTRATE_TAG()) << 160) | uint256(uint160(manager)))`.
+
+### Exact constructor dependencies (Ethereum only)
+
+Here `vault` is the target at the top of this page; `safe` is `0x47623c62f281807d615eeb4a2ceee9d97f9d3c49`. Names marked “new” mean replacements from this build, not the old addresses. The approved native token/market IDs are unchanged.
+
+| Contract | Constructor arguments, in order |
+|---|---|
+| FxSPNavPriceFeedEthereum | None; Ethereum venue fixed in source |
+| FxSPCurveBalanceFuse | 16 |
+| ConvexFXGaugeBalanceFuse | 17, registry |
+| ConvexFXGaugeSupplyFuse | 17, booster, registry |
+| FXMintBalanceFuse | vault, FXMint pool, WBTC, fxUSD |
+| FXMintActionFuse | FXMint pool, pool manager, WBTC, vault |
+| FXMintLTVManager | (vault, safe, new FXMint balance, pool, pool manager, WBTC, fxUSD, new FXMint action, existing fxSP supply, fxSP token, new Convex action, gauge, existing swap fuse, existing OmniRouter, USDC, existing WithdrawManager), current LTV target fetched immediately before cutover |
+| FXMintInstantWithdrawFuse | vault, new manager |
+| cyWBTCHarvestFuse | new manager, new Convex action, existing swap fuse, FXN |
+| cyWBTCMigrateFuse | new manager, new harvest, new Convex action, USDC, existing fee receiver (= safe), existing swap fuse |
+| cyWBTCPublicActionFuse | new manager, new harvest; not added as a delegatecall fuse |
+
+The complete existing addresses are in the [pinned fork fixture](test/fork/qualify-staged-withdrawal.sh) and the old manager/harvest/migration constructor values in [deployed-source evidence](../deployed_sources/). Use the run artifact for creation bytecode and ABI. Do not reuse its local deployment addresses on Ethereum. No signer or private key is needed for this source handoff.
 
 ### Deployment order to qualify (not calldata or an instruction to execute now)
 
