@@ -273,7 +273,7 @@ contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
     address private constant ACCESS = address(bytes20(hex"63de0303fddf536c775c1006b8c8395333658b3f"));
     address private constant DONOR = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
     address private constant FXSP_ACTION = address(bytes20(hex"1ab18e86582ba37f52365023526093efd381dd8a"));
-    address private constant SWAP_FUSE = address(bytes20(hex"a301d6f34f2c8399e8564681cf675999cc1f1584"));
+    address private constant SWAP_FUSE = address(bytes20(hex"5b7e4c3a3036159a3e40b34d7879ff167be5bc83"));
     address private constant FXUSD_FUNDING_HOLDER = address(bytes20(hex"5018be882dcce5e3f2f3b0913ae2096b9b3fb61f"));
     address private constant ROUTER = address(bytes20(hex"a4a533025fef8d3446e7cb8a434824e1ee865b00"));
     address private constant USDC = address(bytes20(hex"a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
@@ -315,6 +315,7 @@ contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
         _register(address(ltv));
         _register(address(instant));
         _register(address(convex));
+        _register(SWAP_FUSE);
 
         bytes32[] memory substrates = new bytes32[](2);
         substrates[0] = bytes32(uint256(uint160(POOL)));

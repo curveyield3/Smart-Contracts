@@ -699,44 +699,27 @@ contract FXMintLTVManager is IFuseCommon, IFuseInstantWithdraw {
         _executeOne(OMNI_SWAP_FUSE, swapData(WBTC, FXUSD, received));
     }
 
-    /// @dev The existing UniversalTokenSwapperFuse ABI and OmniRouter approval/swap encoding.
-    function swapData(address tokenIn, address tokenOut, uint256 amount) public view returns (bytes memory data) {
-        data = new bytes(740);
-        bytes4 enterSelector = bytes4(keccak256("enter((address,address,uint256,uint256,(address[],bytes[])))"));
-        bytes4 approveSelector = IERC20.approve.selector;
-        bytes4 swapSelector = bytes4(keccak256("swap(address,address,uint256)"));
-        address router = OMNI_ROUTER;
-        assembly ("memory-safe") {
-            let p := add(data, 32)
-            let mask := 0xffffffffffffffffffffffffffffffffffffffff
-            tokenIn := and(tokenIn, mask)
-            tokenOut := and(tokenOut, mask)
-            router := and(router, mask)
-            mstore(p, enterSelector)
-            mstore(add(p, 4), 32)
-            mstore(add(p, 36), tokenIn)
-            mstore(add(p, 68), tokenOut)
-            mstore(add(p, 100), amount)
-            mstore(add(p, 132), 0)
-            mstore(add(p, 164), 160)
-            mstore(add(p, 196), 64)
-            mstore(add(p, 228), 160)
-            mstore(add(p, 260), 2)
-            mstore(add(p, 292), tokenIn)
-            mstore(add(p, 324), router)
-            mstore(add(p, 356), 2)
-            mstore(add(p, 388), 64)
-            mstore(add(p, 420), 192)
-            mstore(add(p, 452), 68)
-            mstore(add(p, 484), approveSelector)
-            mstore(add(p, 488), router)
-            mstore(add(p, 520), amount)
-            mstore(add(p, 580), 100)
-            mstore(add(p, 612), swapSelector)
-            mstore(add(p, 616), tokenIn)
-            mstore(add(p, 648), tokenOut)
-            mstore(add(p, 680), amount)
-        }
+    // ABI of IPOR's active Ethereum market-12 UniversalTokenSwapperFuse.
+    struct OfficialSwapCalls { address[] targets; bytes[] data; address[] tokensToReturn; }
+    struct OfficialSwapInput {
+        address tokenIn;
+        address tokenOut;
+        uint256 amountIn;
+        uint256 minAmountOut;
+        OfficialSwapCalls data;
+    }
+
+    function swapData(address tokenIn, address tokenOut, uint256 amount) public view returns (bytes memory) {
+        address[] memory targets = new address[](2);
+        targets[0] = tokenIn;
+        targets[1] = OMNI_ROUTER;
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = abi.encodeCall(IERC20.approve, (OMNI_ROUTER, amount));
+        calls[1] = abi.encodeWithSignature("swap(address,address,uint256)", tokenIn, tokenOut, amount);
+        return abi.encodeWithSelector(
+            bytes4(keccak256("enter((address,address,uint256,uint256,(address[],bytes[],address[])))")),
+            OfficialSwapInput(tokenIn, tokenOut, amount, 0, OfficialSwapCalls(targets, calls, new address[](0)))
+        );
     }
 
     function _precheckIntermediateDebtRatio(uint256 collateralUsd, uint256 debt, uint256 reduction) private view {

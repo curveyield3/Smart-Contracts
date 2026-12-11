@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 trap 'printf "Anvil qualification stopped at line %s (status %s)\\n" "$LINENO" "$?" >&2' ERR
 readonly local_rpc=http://127.0.0.1:18547
-height=26607820
-expected=0xd341ea652df27b909a49dcb5b35d6c617b94b75eb59b76dd15b5a97ccc4c83d2
+height=26607910
+expected=0x4a5a938c55eb6720de66181abaf475322a871d208551efe55ebde26f46f344cd
 if cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1; then exit 1; fi
 anvil --host 127.0.0.1 --port 18547 --fork-url "${ETH_FORK_RPC:?}" --fork-block-number "$height" \
   --chain-id 1 --silent >"${RUNNER_TEMP:?}/cywbtc-anvil.log" 2>&1 &
@@ -15,7 +15,7 @@ for retry in {1..35}; do
   kill -0 "$pid"
   sleep 1
 done
-observed=$(cast rpc --rpc-url "$local_rpc" eth_getBlockByNumber 0x19600cc false | jq -r '.hash')
+observed=$(cast rpc --rpc-url "$local_rpc" eth_getBlockByNumber 0x1960126 false | jq -r '.hash')
 printf 'Loopback fork header %s: %s\n' "$height" "$observed"
 test "$observed" = "$expected"
 v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
@@ -38,7 +38,8 @@ fxsp_act=0x1ab18e86582ba37f52365023526093efd381dd8a
 gauge=0x215d87bd3c7482e2348338815e059de07daf798a
 booster=0xaffe966b27ba3e4ebb8a0ec124c7b7019cc762f8
 registry=0xdb95d646012bb87ac2e6cd63eab2c42323c1f5af
-swap=0xa301d6f34f2c8399e8564681cf675999cc1f1584
+old_swap=0xa301d6f34f2c8399e8564681cf675999cc1f1584
+swap=0x5b7e4c3a3036159a3e40b34d7879ff167be5bc83
 router=0xa4a533025fef8d3446e7cb8a434824e1ee865b00
 usdc=0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48
 erc20=0x9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745
@@ -62,11 +63,57 @@ tx() {
   fi
   echo "$receipt"
 }
+readonly create_call=0x9b35af71d77eaf8d7e40252370304687390a1a52
+readonly full_multi=0xa238cbeb142c10ef7ad8442c6d1f9e89e07e7761
+pending_deploy="$RUNNER_TEMP/cywbtc-deploy-intents.tsv"
+: > "$pending_deploy"
 create() {
-  local name=$1 code data; shift
+  local name=$1 code args salt hash predicted data
+  shift
   code=$(forge inspect "$name" bytecode)
-  if [ "$#" -gt 0 ]; then data=$(cast abi-encode "$@"); code+="${data#0x}"; fi
-  tx "$safe" --create "$code" | jq -er '.contractAddress'
+  if [ "$#" -gt 0 ]; then
+    args=$(cast abi-encode "$@")
+    code+="${args#0x}"
+  fi
+  salt=$(cast keccak "CYWBTC-ERC20-Accounting-v1:$name")
+  hash=$(cast keccak "0xff${safe#0x}${salt#0x}$(cast keccak "$code" | cut -c3-)")
+  predicted="0x${hash: -40}"
+  test "$(cast code --rpc-url "$local_rpc" "$predicted")" = 0x
+  data=$(cast calldata 'performCreate2(uint256,bytes,bytes32)' 0 "$code" "$salt")
+  printf '%s\t%s\t%s\n' "$name" "$predicted" "$data" >> "$pending_deploy"
+  printf '%s\n' "$predicted"
+}
+safe_run() {
+  local target=$1 calldata=$2 receipt
+  receipt=$(tx "$owner" "$safe" 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$target" 0 "$calldata" 1 0 0 0 "$zero" "$zero" "$sig")
+  jq -e --arg safe "$safe" --arg topic "$success_topic" 'any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
+  printf '%s\n' "$receipt"
+}
+deploy_group() {
+  local stage=$1 raw data receipt name predicted ignored
+  raw=$(python3 - "$pending_deploy" "$create_call" <<'PY'
+from pathlib import Path
+import sys
+target=sys.argv[2].removeprefix("0x")
+s=""
+for line in Path(sys.argv[1]).read_text().splitlines():
+    _,_,data=line.split()
+    payload=data.removeprefix("0x")
+    s+="01"+target+"0"*64+f"{len(payload)//2:064x}"+payload
+assert s
+print("0x"+s)
+PY
+  )
+  data=$(cast calldata 'multiSend(bytes)' "$raw")
+  receipt=$(safe_run "$full_multi" "$data")
+  while IFS=$'\t' read -r name predicted ignored; do
+    test "$(cast code --rpc-url "$local_rpc" "$predicted")" != 0x
+    printf 'CREATE2 %s %s\n' "$name" "$predicted"
+  done < "$pending_deploy"
+  cut -f1,2 "$pending_deploy" > "out/cywbtc-deploy-$stage-addresses.tsv"
+  printf '%s\n' "$data" > "out/cywbtc-deploy-$stage-calldata.txt"
+  jq -c --arg stage "$stage" '{stage:$stage,gasUsed,transactionHash}' <<<"$receipt"
+  : > "$pending_deploy"
 }
 owner=0x0b0f96d1d0c9eef6265285f33056ed46eab05825
 fee=0x3be66678baac9ec9f2514a2e31b18a186173c15c
@@ -94,8 +141,9 @@ pre_deposit_fee=$(one "$fee" 'getDepositFee()(uint256)')
 pre_withdraw_fee=$(one "$wm" 'getWithdrawFee()(uint256)')
 zero_word=$(printf '%064d' 0)
 sig="0x000000000000000000000000${owner#0x}${zero_word}01"
-receipt=$(tx "$owner" "$safe" 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$multidata" 1 0 0 0 "$zero" "$zero" "$sig")
+subset_snapshot=$(rpc evm_snapshot | jq -r '.')
 success_topic=$(cast keccak 'ExecutionSuccess(bytes32,uint256)')
+receipt=$(safe_run "$multi" "$multidata")
 jq -e --arg safe "$safe" --arg topic "$success_topic" 'any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
 test "$(one "$fee" 'getDepositFee()(uint256)')" = 4000000000000000
 test "$(one "$wm" 'getWithdrawFee()(uint256)')" = 4000000000000000
@@ -106,6 +154,9 @@ test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 7 "$erc20")" = 
 test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 115792089237316195423570985008687907853269984665640564039457584007913129639935 "$max")" = true
 printf 'Official subset preserved NAV=%s and supply=%s; deposit=%s and instant=%s now 4000000000000000; request unchanged=%s\n' "$pre_assets" "$pre_supply" "$pre_deposit_fee" "$pre_withdraw_fee" "$pre_request_fee"
 printf '%s\n' "$multidata" > out/official-subset-safe-calldata.txt
+rpc evm_revert "$subset_snapshot" | jq -e '. == true' >/dev/null
+: > out/staged-fork-receipts.ndjson
+test "$(one "$swap" 'MARKET_ID()(uint256)')" = 12
 # New accounting setup is tested atomically on the fork, not submitted.
 echo "Deploying cyavKAT-style market 7 accounting adapters on loopback"
 feed=$(create FxSPNavPriceFeedEthereum)
@@ -115,6 +166,7 @@ sb=$(create ZeroBalanceFuse 'f(uint256)' 16)
 ca=$(create ConvexFXGaugeSupplyFuse 'f(uint256,address,address)' 17 "$booster" "$registry")
 cb=$(create ConvexFxSPAccountingAdapter 'f(address,address)' "$v" "$ca")
 usd=$(create FixedValuePriceFeed 'f(int256)' 1000000000000000000)
+deploy_group 1
 ltv=$(create FXMintLTVManager \
   'f((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address),uint256)' \
   "($v,$safe,$bal,$pool,$pm,$wbtc,$fxusd,$act,$fxsp_act,$fxsp,$ca,$gauge,$swap,$router,$usdc,$wm)" \
@@ -123,6 +175,7 @@ instant=$(create FXMintInstantWithdrawFuse 'f(address,address)' "$v" "$ltv")
 harvest=$(create cyWBTCHarvestFuse 'f(address,address,address,address)' "$ltv" "$ca" "$swap" "$fxn")
 migrate=$(create cyWBTCMigrateFuse 'f(address,address,address,address,address,address)' "$ltv" "$harvest" "$ca" "$usdc" "$safe" "$swap")
 dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$harvest")
+deploy_group 2
 tag=$(one "$act" 'RISK_MANAGER_SUBSTRATE_TAG()(uint96)')
 risk=$(python3 -c 'import sys; print(f"0x{(int(sys.argv[1])<<160)|int(sys.argv[2],16):064x}")' "$tag" "$ltv")
 echo "Installing native fork configuration"
@@ -130,13 +183,32 @@ echo "Installing native fork configuration"
 # Market 7 receives original substrates PLUS idle fxSP and both views.
 substrates7="[$(cast abi-encode 'f(address)' "$fxusd"),$(cast abi-encode 'f(address)' "$usdc"),$(cast abi-encode 'f(address)' "$fxn"),$(cast abi-encode 'f(address)' "$fxsp"),$(cast abi-encode 'f(address)' "$cb"),$(cast abi-encode 'f(address)' "$bal")]"
 old49=$(cast abi-encode 'f(address)' "$pool")
+# Preserve all unrelated role holders; a temporary Safe update role covers only the atomic refresh.
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$safe")" = false
+test "$(one "$old" 'pendingRequest()(address,uint256,uint256,uint256,uint256,uint256,uint256,uint8)')" = "$zero"
+test "$(one "$wm" 'getSharesToRelease()(uint256)')" = 0
+test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
 accounting_inputs=(
+  "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 7 "$erc20")"
+  "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 115792089237316195423570985008687907853269984665640564039457584007913129639935 "$max")"
+  "$fee" "$(cast calldata 'setDepositFee(uint256)' 4000000000000000)"
+  "$wm" "$(cast calldata 'updateWithdrawFee(uint256)' 4000000000000000)"
   "$oracle" "$(cast calldata 'setAssetsPriceSources(address[],address[])' "[$fxsp,$cb,$bal]" "[$feed,$feed,$usd]")"
   "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$old49,$risk]")"
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 16 "$sb")"
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 17 "$cb")"
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$bal")"
   "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$substrates7")"
+  "$v" "$(cast calldata 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate,$swap]")"
+  "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 200 "$ltv" 0)"
+  "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0)"
+  "$v" "$(cast calldata 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($instant,[$(cast abi-encode 'f(uint256)' 0)])]")"
+  "$v" "$(cast calldata 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate,0x2fb9dc217595957309c1d9a3ae277ad4bea15a92,$old_swap]")"
+  "$access" "$(cast calldata 'revokeRole(uint64,address)' 200 "$old")"
+  "$access" "$(cast calldata 'revokeRole(uint64,address)' 1000 "$old")"
+  "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 1000 "$safe" 0)"
+  "$v" "$(cast calldata 'updateMarketsBalances(uint256[])' '[7,12,16,17,49]')"
+  "$access" "$(cast calldata 'revokeRole(uint64,address)' 1000 "$safe")"
 )
 accounting_raw=$(python3 - "${accounting_inputs[@]}" <<'PY'
 import sys
@@ -148,25 +220,23 @@ accounting_data=$(cast calldata 'multiSend(bytes)' "$accounting_raw")
 receipt=$(tx "$owner" "$safe" 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$accounting_data" 1 0 0 0 "$zero" "$zero" "$sig")
 jq -e --arg safe "$safe" --arg topic "$success_topic" 'any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
 printf '%s\n' "$accounting_data" > out/market7-accounting-safe-calldata.txt
+jq -c '{stage:"cutover",gasUsed,transactionHash}' <<<"$receipt"
 for market in 16 17 49; do
   test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' "$market")" = 0
 done
 test "$(one "$bal" 'balanceOf(address)(uint256)' "$user")" = 0
 test "$(one "$cb" 'balanceOf(address)(uint256)' "$user")" = 0
 echo "Atomic accounting cutover verified; the original strategy markets contribute zero to NAV."
-tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate]" >/dev/null
-tx "$safe" "$v" 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($instant,[$(cast abi-encode 'f(uint256)' 0)])]" >/dev/null
+# Only the fork-only depositor is granted outside the production batch.
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 800 "$user" 0 >/dev/null
-tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 200 "$ltv" 0 >/dev/null
-tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0 >/dev/null
-# These guards protect live state in a future configuration. In this pinned
-# replay the old manager has no pending user, no released shares, no fxSP request.
-test "$(one "$old" 'pendingRequest()(address,uint256,uint256,uint256,uint256,uint256,uint256,uint8)')" = "$zero"
-test "$(one "$wm" 'getSharesToRelease()(uint256)')" = 0
-test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
-tx "$safe" "$v" 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate,0x2fb9dc217595957309c1d9a3ae277ad4bea15a92]" >/dev/null
-tx "$safe" "$access" 'revokeRole(uint64,address)' 200 "$old" >/dev/null
-tx "$safe" "$access" 'revokeRole(uint64,address)' 1000 "$old" >/dev/null
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$safe")" = false
+test "$(one "$v" 'isFuseSupported(address)(bool)' "$swap")" = true
+test "$(one "$v" 'isFuseSupported(address)(bool)' "$old_swap")" = false
+test "$(one "$fee" 'getDepositFee()(uint256)')" = 4000000000000000
+test "$(one "$wm" 'getWithdrawFee()(uint256)')" = 4000000000000000
+test "$(one "$wm" 'getRequestFee()(uint256)')" = "$pre_request_fee"
+test "$(one "$v" 'totalAssets()(uint256)')" = "$pre_assets"
+test "$(one "$v" 'totalSupply()(uint256)')" = "$pre_supply"
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$old")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" = false
