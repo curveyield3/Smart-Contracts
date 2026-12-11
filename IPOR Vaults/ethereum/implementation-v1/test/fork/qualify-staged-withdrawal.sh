@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # All writes are scoped by a literal loopback RPC to a fresh, pinned Anvil.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "Anvil qualification stopped at line %s (status %s)\\n" "$LINENO" "$?" >&2' ERR
 readonly local_rpc=http://127.0.0.1:18547
 height=26600221
 expected=0xa4a98161efc4831d2f05291d3fcae401d9c771ef5ad47143c8a958dc6070076d
@@ -14,7 +15,9 @@ for retry in {1..35}; do
   kill -0 "$pid"
   sleep 1
 done
-cast block "$height" --rpc-url "$local_rpc" --json | jq -e --arg h "$expected" '.hash == $h' >/dev/null
+observed=$(rpc eth_getBlockByNumber 0x195e31d false | jq -r '.hash')
+printf 'Loopback fork header %s: %s\n' "$height" "$observed"
+test "$observed" = "$expected"
 v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
 safe=0x47623c62f281807d615eeb4a2ceee9d97f9d3c49
 old=0x4cc90788595992917f2c0177a8f83ba90f911fc8
@@ -63,6 +66,7 @@ for actor in "$safe" "$donor" "$user" "$keeper"; do
   rpc anvil_setBalance "$actor" 0x56bc75e2d63100000 >/dev/null
 done
 : >out/staged-fork-receipts.ndjson
+echo "Deploying exact candidate bytecode on loopback"
 feed=$(create FxSPNavPriceFeedEthereum)
 act=$(create FXMintActionFuse 'f(address,address,address,address)' "$pool" "$pm" "$wbtc" "$v")
 bal=$(create FXMintBalanceFuse 'f(address,address,address,address)' "$v" "$pool" "$wbtc" "$fxusd")
@@ -77,6 +81,7 @@ instant=$(create FXMintInstantWithdrawFuse 'f(address,address)' "$v" "$ltv")
 dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$zero")
 tag=$(one "$act" 'RISK_MANAGER_SUBSTRATE_TAG()(uint96)')
 risk=$(python3 -c 'import sys; print(f"0x{(int(sys.argv[1])<<160)|int(sys.argv[2],16):064x}")' "$tag" "$ltv")
+echo "Installing native fork configuration"
 tx "$safe" "$oracle" 'setAssetsPriceSources(address[],address[])' "[$fxsp]" "[$feed]" >/dev/null
 tx "$safe" "$v" 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$(cast abi-encode 'f(address)' "$pool"),$risk]" >/dev/null
 tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant]" >/dev/null
