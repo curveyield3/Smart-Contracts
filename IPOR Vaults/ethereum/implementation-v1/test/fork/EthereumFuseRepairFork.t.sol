@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {cyWBTCPublicActionFuse} from "../../contracts/fuses/fxmint/cyWBTCPublicActionFuse.sol";
 import {FXMintInstantWithdrawFuse} from "../../contracts/fuses/fxmint/FXMintInstantWithdrawFuse.sol";
 import {FXMintLTVManager} from "../../contracts/fuses/fxmint/FXMintLTVManager.sol";
 import {InstantWithdrawalFusesParamsStruct} from "../../contracts/libraries/PlasmaVaultLib.sol";
@@ -16,6 +17,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 interface VmRepair {
     function prank(address) external;
+    function warp(uint256) external;
 }
 interface IRepairVault {
     struct ReadResult { bytes data; }
@@ -35,6 +37,10 @@ interface IRepairVault {
 interface IRepairInvestorVault {
     function deposit(uint256 assets, address receiver) external returns (uint256);
     function withdraw(uint256 assets, address receiver, address owner) external returns (uint256);
+}
+interface IRepairWithdrawManager {
+    function requestShares(uint256 shares) external;
+    function requestInfo(address investor) external view returns (uint256, uint256, bool, uint256);
 }
 interface IRepairAccess {
     function grantRole(uint64 role, address account, uint32 executionDelay) external;
@@ -266,11 +272,14 @@ contract EthereumFuseRepairForkTest is EthereumFuseRepairFixture {
 contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
     address private constant ACCESS = address(bytes20(hex"63de0303fddf536c775c1006b8c8395333658b3f"));
     address private constant DONOR = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
+    address private constant WITHDRAW_MANAGER = address(bytes20(hex"bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8"));
+    address private constant PUBLIC_CALLER = address(0xB002);
     address private constant INVESTOR = address(0xB001);
     uint256 private constant DEPOSIT = 10_000_000;
     uint256 private constant WITHDRAW = 200_000;
     uint256 private id;
     FXMintLTVManager private ltv;
+    cyWBTCPublicActionFuse private dispatcher;
 
     function setUp() public {
         _requirePinnedFork();
@@ -286,9 +295,11 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
         deps.fxMintActionFuse = address(action);
         deps.fxsp = FXSP;
         deps.convexGauge = GAUGE;
-        // The instant path never redeems fxSP or uses a swap.
+        deps.withdrawManager = WITHDRAW_MANAGER;
+        // These liquidity-path fixtures do not redeem fxSP or use a swap.
         ltv = new FXMintLTVManager(deps, FXMintLTVManager(UPDATER).targetLtvWad());
         FXMintInstantWithdrawFuse instant = new FXMintInstantWithdrawFuse(VAULT, address(ltv));
+        dispatcher = new cyWBTCPublicActionFuse(address(ltv), address(0));
         _register(address(action));
         _register(address(ltv));
         _register(address(instant));
@@ -305,6 +316,10 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
 
         vm.prank(SAFE);
         IRepairAccess(ACCESS).grantRole(800, INVESTOR, 0);
+        vm.prank(SAFE);
+        IRepairAccess(ACCESS).grantRole(200, address(ltv), 0);
+        vm.prank(SAFE);
+        IRepairAccess(ACCESS).grantRole(1000, address(ltv), 0);
         vm.prank(DONOR);
         require(IERC20(WBTC).transfer(INVESTOR, DEPOSIT), "real WBTC fork seed");
         vm.prank(INVESTOR);
@@ -329,5 +344,34 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
         require(IERC20(WBTC).balanceOf(INVESTOR) == beforeAssets + WITHDRAW, "wrong WBTC received");
         require(burned > 0 && IERC20(VAULT).balanceOf(INVESTOR) == beforeShares - burned, "wrong shares burned");
         ltv.validateCollateralExit(id);
+    }
+
+    function test_InvestorPartialScheduledWithdrawalUsesNewManagerNotQueueAddress() public {
+        uint256 beforeShares = IERC20(VAULT).balanceOf(INVESTOR);
+        uint256 beforeAssets = IERC20(WBTC).balanceOf(INVESTOR);
+        (uint256 collateral, uint256 debt) = IRepairPosition(POOL).getPosition(id);
+        uint256 shares = beforeShares / 50;
+        require(shares > 0 && debt > 0 && collateral > 0, "fixture lacks position");
+        vm.prank(INVESTOR);
+        IRepairWithdrawManager(WITHDRAW_MANAGER).requestShares(shares);
+        (uint256 requested,,,) = IRepairWithdrawManager(WITHDRAW_MANAGER).requestInfo(INVESTOR);
+        require(requested > 0, "no native request");
+        vm.prank(INVESTOR);
+        require(IERC20(VAULT).approve(address(ltv), requested), "manager allowance");
+
+        vm.prank(PUBLIC_CALLER);
+        dispatcher.fulfillScheduledWithdrawal(INVESTOR);
+        (address pending, uint256 pendingShares, uint256 nft, uint256 repay, uint256 release,,, uint8 stage) =
+            ltv.pendingRequest();
+        require(pending == INVESTOR && pendingShares == requested && nft == id && release != 0 && repay == 0 && stage == 2,
+            "partial fixture did not reach collateral settlement");
+        vm.warp(block.timestamp + 2);
+        vm.prank(PUBLIC_CALLER);
+        dispatcher.fulfillScheduledWithdrawal(INVESTOR);
+        (pending,,,,,,,) = ltv.pendingRequest();
+        (uint256 afterCollateral, uint256 afterDebt) = IRepairPosition(POOL).getPosition(id);
+        require(pending == address(0) && afterCollateral < collateral && afterDebt == debt, "settlement did not complete");
+        require(IERC20(WBTC).balanceOf(INVESTOR) > beforeAssets && IERC20(VAULT).balanceOf(INVESTOR) < beforeShares,
+            "investor did not receive underlying for shares");
     }
 }
