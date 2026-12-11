@@ -681,3 +681,198 @@ contract GoldVaultLifecycleFork is Test, GoldDeploymentConfig {
         _checkInstantOnlyAndTargetChange();
     }
 }
+
+interface IGoldSafeMigration {
+    function nonce() external view returns(uint256);
+    function getThreshold() external view returns(uint256);
+    function getOwners() external view returns(address[] memory);
+    function getTransactionHash(address,uint256,bytes calldata,uint8,uint256,uint256,uint256,address,address,uint256) external view returns(bytes32);
+    function execTransaction(address,uint256,bytes calldata,uint8,uint256,uint256,uint256,address,address payable,bytes calldata) external payable returns(bool);
+}
+interface IGoldNativeMigration {
+    struct Exit { address fuse; bytes32[] params; }
+    function configureInstantWithdrawalFuses(Exit[] calldata) external;
+    function updateMarketsBalances(uint256[] calldata) external returns(uint256);
+}
+interface IGoldRegistryMigration {
+    function getFuseByAddress(address) external view returns(uint16,uint16,address,uint32);
+}
+interface IGoldRouteMigrationConfig {
+    function routeConfig(address,address) external view returns(uint16,uint16,bool);
+}
+
+/// @notice Fork-only qualification of the exact single Safe MultiSend transaction upgrading the live vault.
+contract GoldVaultMigrationFork is GoldVaultLifecycleFork {
+    address constant LIVE = address(bytes20(hex"6db4ffa715d13ad2c3b8381db0e2e30ca7bf0fc6"));
+    address constant SAFE = address(bytes20(hex"47623c62f281807d615eeb4a2ceee9d97f9d3c49"));
+    address constant ACCESS = address(bytes20(hex"f3eb62777889a48e4fb69eae2f254c8f3c65d197"));
+    address constant OLD = address(bytes20(hex"94d8515005e4ccd41b8b19ee7c394f970dbabb7f"));
+    address constant BURN_LIVE = address(bytes20(hex"415ec245a02b1bcf39db342d3e4693c60a2b6027"));
+    address constant REGISTRY = address(bytes20(hex"f3d8785f351251f715c142132860df53318c2867"));
+    address constant MULTI = address(bytes20(hex"38869bf66a61cf6bdb996a6ae40d5853fd43b526"));
+    address constant CREATE = address(bytes20(hex"9b35af71d77eaf8d7e40252370304687390a1a52"));
+    bytes32 constant SALT = keccak256("CurveYield/CyGold/registered-fuses/2026-12-11");
+    bytes32 constant WM_SLOT = 0x465d2ff0062318fe6f4c7e9ac78cfcd70bc86a1d992722875ef83a9770513100;
+    function _components() internal pure returns(address[] memory a,address[] memory old,address[5] memory b,address[5] memory ob,uint256[5] memory m) {
+        a=new address[](6); old=new address[](6);
+        a[0]=address(bytes20(hex"f9a14e0f96bdaa0fc918c31466a2bf0ab8f1bdee"));
+        a[1]=address(bytes20(hex"6a244a43e2081f04cee900faf157616a898d081e"));
+        a[2]=address(bytes20(hex"6ea1dc6b21ff45263d761bcecc40236af8a1fa68"));
+        a[3]=address(bytes20(hex"5b7e4c3a3036159a3e40b34d7879ff167be5bc83"));
+        a[4]=address(bytes20(hex"4a6e3f7305a331ff85359e2a3e45c42ed9db52ac"));
+        old[0]=address(bytes20(hex"b909e3cea8ec60bd6396efd3bc81a6879ab939fb"));
+        old[1]=address(bytes20(hex"a7fc5276b38ef0c5b0fb9828393f4be4dc98c3c8"));
+        old[2]=address(bytes20(hex"2d6dad80b878aa7396eed8203941e5b417e6ce5c"));
+        old[3]=address(bytes20(hex"b23b8c5e1ce611c922c64813dac13025d48769fe"));
+        old[4]=address(bytes20(hex"e379d3188a09f66d6f49b7aad65567537bb06af4"));
+        old[5]=OLD;
+        m=[uint256(7),12,19,49,type(uint256).max];
+        b=[address(bytes20(hex"9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745")),address(bytes20(hex"e9562d7bd06b43e6391c5be4b3c5f5c2bc1e06bf")),address(bytes20(hex"b1b74e885349cd9d1f0effb2e1ce0fb79959d7cf")),address(bytes20(hex"a403993d22a1c9d1a4b98580a84e65524a61d5d9")),address(bytes20(hex"bc2907d76964510a4232878e7ac6e2b18c474efb"))];
+        ob=[address(bytes20(hex"354d55708ed3bdd8f000abcc3fabab86cbaff265")),address(bytes20(hex"7f4886a1dba33f4676d2dd4ec61a351630b5a956")),address(bytes20(hex"94c3065250dd56fde1d1abf02f3b55b15e95f2d9")),address(bytes20(hex"f0346a29cb2ecd27e977e287a03aa9e39756c851")),address(bytes20(hex"1da8ba6a01084bb9446c40a548d038a6ef87526f"))];
+    }
+    function _callData(uint8 op,address to,bytes memory data) internal pure returns(bytes memory) {
+        return abi.encodePacked(op,to,uint256(0),data.length,data);
+    }
+    function _routeData(address tokenIn,address tokenOut,address oracle) internal view returns(bytes memory) {
+        IGoldOmniRouter r=IGoldOmniRouter(ROUTER);
+        require(r.routeLength(tokenIn,tokenOut)==1);
+        IGoldOmniRouter.SimpleHop[] memory p=new IGoldOmniRouter.SimpleHop[](1);
+        p[0]=r.routeHop(tokenIn,tokenOut,0);
+        require(p[0].oracle.oracleAddress==address(CurveYieldGoldLoopFuse(OLD).SLIPPAGE_ORACLE()));
+        p[0].oracle.oracleAddress=oracle;
+        (uint16 fee,uint16 slip,bool on)=IGoldRouteMigrationConfig(ROUTER).routeConfig(tokenIn,tokenOut);
+        require(on);
+        return abi.encodeCall(r.setRouteConfig,(tokenIn,tokenOut,p,fee,slip));
+    }
+    function _batch(address[] memory a,address[] memory old,address[5] memory b,uint256[5] memory m) internal returns (bytes memory data, address strategyNew,address oracle) {
+        bytes memory init=bytes.concat(vm.envBytes("GOLD_MIGRATION_CREATION"),abi.encode(LIVE,a[0],a[1],a[2],a[3],a[4],BURN_LIVE));
+        strategyNew=address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff),SAFE,SALT,keccak256(init))))));
+        oracle=address(uint160(uint256(keccak256(abi.encodePacked(hex"d694",strategyNew,hex"01")))));
+        require(strategyNew.code.length==0 && oracle.code.length==0,"addresses occupied");
+        a[5]=strategyNew;
+        bytes memory s=_callData(1,CREATE,abi.encodeWithSignature("performCreate2(uint256,bytes,bytes32)",0,init,SALT));
+        s=bytes.concat(s,_callData(0,LIVE,abi.encodeCall(IPlasmaVaultGovernance.addFuses,(a))));
+        for(uint256 k;k<5;k++) s=bytes.concat(s,_callData(0,LIVE,abi.encodeCall(IPlasmaVaultGovernance.addBalanceFuse,(m[k],b[k]))));
+        s=bytes.concat(s,_callData(0,ACCESS,abi.encodeWithSignature("grantRole(uint64,address,uint32)",200,strategyNew,0)));
+        s=bytes.concat(s,_callData(0,ROUTER,_routeData(PAXG,PAXGY,oracle)),_callData(0,ROUTER,_routeData(PAXGY,PAXG,oracle)));
+        s=bytes.concat(s,_callData(0,strategyNew,abi.encodeCall(CurveYieldGoldLoopFuse.updateSlippageGuardPrice,())));
+        IGoldNativeMigration.Exit[] memory q=new IGoldNativeMigration.Exit[](1);
+        q[0]=IGoldNativeMigration.Exit(strategyNew,new bytes32[](1));
+        s=bytes.concat(s,_callData(0,LIVE,abi.encodeCall(IGoldNativeMigration.configureInstantWithdrawalFuses,(q))));
+        s=bytes.concat(s,_callData(0,LIVE,abi.encodeCall(IPlasmaVaultGovernance.removeFuses,(old))));
+        s=bytes.concat(s,_callData(0,ACCESS,abi.encodeWithSignature("revokeRole(uint64,address)",200,OLD)));
+        uint256[] memory rm=new uint256[](5);
+        for(uint256 k;k<5;k++)rm[k]=m[k];
+        s=bytes.concat(s,_callData(0,LIVE,abi.encodeCall(IGoldNativeMigration.updateMarketsBalances,(rm))));
+        data=abi.encodeWithSignature("multiSend(bytes)",s);
+    }
+    function _runBatch(bytes memory data) internal returns(bytes32) {
+        require(MULTI.codehash==0x0e4f7fc66550a322d1e7688e181b75e217e662a4f3f4d6a29b22bc61217c4b77,"wrong MultiSend");
+        require(CREATE.codehash==0x2b3060c55fcb8275653e99ad511a71f67ba76934ed66a7d74d6e68b52afff889,"wrong CreateCall");
+        IGoldSafeMigration safe=IGoldSafeMigration(SAFE);
+        uint256 n=safe.nonce(); assertEq(safe.getThreshold(),1);
+        bytes32 h=safe.getTransactionHash(MULTI,0,data,1,0,0,0,address(0),address(0),n);
+        address owner=safe.getOwners()[0];
+        uint256 gasBefore=gasleft();
+        vm.prank(owner);
+        assertTrue(safe.execTransaction(MULTI,0,data,1,0,0,0,address(0),payable(0),abi.encodePacked(bytes32(uint256(uint160(owner))),bytes32(0),bytes1(uint8(1)))));
+        uint256 used=gasBefore-gasleft();
+        assertLt(used,15_500_000);
+        assertEq(safe.nonce(),n+1);
+        console2.log("GOLD_MIGRATION_GAS",used);
+        console2.log("GOLD_SAFE_NONCE",n);
+        console2.logBytes32(h);
+        return h;
+    }
+    function _fixture() internal returns(bytes memory data,bytes32 h) {
+        assertEq(block.chainid,1);
+        vault=IERC4626(LIVE);
+        withdrawManager=address(uint160(uint256(vm.load(LIVE,WM_SLOT))));
+        assertTrue(withdrawManager.code.length>0);
+        assertEq(IGoldOmniRouter(ROUTER).owner(),SAFE);
+        IPlasmaVaultGovernance g=IPlasmaVaultGovernance(LIVE);
+        assertEq(g.getInstantWithdrawalFuses()[0],OLD);
+        require(CurveYieldGoldLoopFuse(OLD).targetLTV()==8200 && CurveYieldGoldLoopFuse(OLD).executeAfter()==0,"old pending/changed target");
+        (,,,,uint40 ready)=CurveYieldGoldLoopFuse(OLD).allocationState();
+        require(block.timestamp>=ready,"old cooldown still active");
+        (address[] memory a,address[] memory old,address[5] memory b,address[5] memory ob,uint256[5] memory m)=_components();
+        for(uint256 i;i<5;i++) {
+            assertTrue(g.isFuseSupported(old[i]));
+            assertTrue(g.isBalanceFuseSupported(m[i],ob[i]));
+            (uint16 st,,address x,)=IGoldRegistryMigration(REGISTRY).getFuseByAddress(a[i]);
+            assertEq(uint256(st),1); assertEq(x,a[i]);
+            (st,,x,)=IGoldRegistryMigration(REGISTRY).getFuseByAddress(b[i]);
+            assertEq(uint256(st),1); assertEq(x,b[i]);
+        }
+        uint256 assets=vault.totalAssets(); uint256 supply=vault.totalSupply();
+        address newAddress; address oracle;
+        (data,newAddress,oracle)=_batch(a,old,b,m);
+        h=_runBatch(data);
+        strategy=CurveYieldGoldLoopFuse(newAddress);
+        assertEq(address(strategy.SLIPPAGE_ORACLE()),oracle); assertEq(address(strategy.VAULT()),LIVE);
+        assertEq(strategy.targetLTV(),8200);
+        assertGt(strategy.SLIPPAGE_ORACLE().price(),0);
+        assertEq(IGoldOmniRouter(ROUTER).routeHop(PAXG,PAXGY,0).oracle.oracleAddress,oracle);
+        assertEq(IGoldOmniRouter(ROUTER).routeHop(PAXGY,PAXG,0).oracle.oracleAddress,oracle);
+        assertEq(g.getInstantWithdrawalFuses().length,1); assertEq(g.getInstantWithdrawalFuses()[0],newAddress);
+        for(uint256 i;i<6;i++){assertTrue(g.isFuseSupported(a[i])); assertFalse(g.isFuseSupported(old[i]));}
+        assertTrue(g.isFuseSupported(BURN_LIVE));
+        for(uint256 i;i<5;i++){assertTrue(g.isBalanceFuseSupported(m[i],b[i])); assertFalse(g.isBalanceFuseSupported(m[i],ob[i]));}
+        assertEq(vault.totalAssets(),assets,"migration itself changed native NAV");
+        assertEq(vault.totalSupply(),supply,"migration itself changed share supply");
+        console2.log("GOLD_MIGRATION_MANAGER",newAddress);
+        console2.log("GOLD_MIGRATION_ORACLE",oracle);
+        vm.startPrank(HOLDER);
+        assertTrue(IERC20(PAXG).transfer(USER,1e18));
+        assertTrue(IERC20(PAXG).transfer(SECOND,1e18));
+        vm.stopPrank();
+        vm.prank(USER); IERC20(PAXG).approve(LIVE,type(uint256).max);
+        vm.prank(SECOND); IERC20(PAXG).approve(LIVE,type(uint256).max);
+    }
+    function test_cygold_migration_exact_batch_and_live_lifecycle() public {
+        (bytes memory data,bytes32 h)=_fixture();
+        _deposit("live_after_migration_deposit",USER,5e16);
+        uint256 s=1e16;
+        uint256 q=vault.previewMint(s);
+        vm.prank(SECOND); assertEq(vault.mint(s,SECOND),q);
+        vm.prank(SECOND); assertTrue(vault.transfer(USER,s/2));
+        vm.prank(USER); assertTrue(vault.transfer(SECOND,s/2));
+        _allocate("live_after_migration_leveraged_loop_up",USER);
+        uint256 debt=_state(USER).debt;
+        assertGt(debt,0);
+        assertLt(IERC20(PAXG).balanceOf(LIVE),1e16,"withdraw test must enter instant fuse");
+        _withdraw("live_after_migration_instant_loop_down",USER,1e16);
+        assertLt(_state(USER).debt,debt,"instant hook did not reduce debt");
+        _ready();
+        uint256 shares=vault.balanceOf(USER);
+        uint256 wallet=IERC20(PAXG).balanceOf(USER);
+        vm.prank(USER); uint256 got=vault.redeem(shares,USER,USER);
+        assertEq(vault.balanceOf(USER),0);
+        assertEq(IERC20(PAXG).balanceOf(USER)-wallet,got);
+        assertGt(got,0);
+        _record("live_after_migration_redeem",USER);
+        vm.prank(SECOND); WithdrawManager(withdrawManager).requestShares(1);
+        vm.expectRevert(abi.encodeWithSelector(PauseFunctionPreHook.FunctionPaused.selector,IPlasmaVault.redeemFromRequest.selector));
+        vm.prank(SECOND); IPlasmaVault(LIVE).redeemFromRequest(1,SECOND,SECOND);
+        vm.writeFile("simulation-output/cygold-safe-calldata.txt",vm.toString(data));
+        vm.writeFile("simulation-output/cygold-safe-hash.txt",vm.toString(h));
+        console2.log("GOLD_STAGE exact Safe batch plus native investor lifecycle passed");
+    }
+    function test_cygold_migration_safe_alpha_and_delay() public {
+        _fixture();
+        _deposit("live_after_migration_direct_alpha",USER,2e16);
+        strategy.updateSlippageGuardPrice();
+        vm.expectRevert(CurveYieldGoldLoopFuse.SlippageGuardTooRecent.selector);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),SAFE);
+        vm.roll(block.number+5);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),SAFE);
+        assertGt(_state(USER).collateral,0);
+        vm.prank(SAFE); strategy.initiateTargetLTVAdjustment(8000);
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),SAFE);
+        vm.warp(strategy.executeAfter());
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),SAFE);
+        assertEq(strategy.targetLTV(),8000);
+        console2.log("GOLD_STAGE direct Alpha, guard maturity and delayed LTV policy passed");
+    }
+}

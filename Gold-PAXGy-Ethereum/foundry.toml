@@ -10,6 +10,7 @@ bytecode_hash = "none"
 evm_version = "cancun"
 isolate = false
 ffi = false
+fs_permissions = [{ access = "read-write", path = "./simulation-output" }]
 remappings = [
     "@openzeppelin/=lib/npm/@openzeppelin/",
     "@morpho-org/=lib/npm/@morpho-org/",

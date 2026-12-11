@@ -129,7 +129,7 @@ jobs:
           path: ${{ runner.temp }}/gold-paxgy-ethereum/out/
           if-no-files-found: error
           retention-days: 90
-      - name: Gold fresh deployment and lifecycle on pinned mainnet fork
+      - name: Existing cyGold instance migration and lifecycle on pinned mainnet fork
         shell: bash
         env:
           MAINNET_FORK_URL: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
@@ -138,11 +138,12 @@ jobs:
           ROOT="$RUNNER_TEMP/gold-paxgy-ethereum"
           cd "$ROOT"
           RPC="${MAINNET_FORK_URL:-https://ethereum-rpc.publicnode.com}"
-          BLOCK=26571980
+          BLOCK=26606549
+          export GOLD_MIGRATION_CREATION="0x$(cat "$GITHUB_WORKSPACE/Gold-PAXGy-Ethereum/test/fork/fixtures/cygold-live-init.hex")"
           test "$(cast chain-id --rpc-url "$RPC")" = 1
-          cast rpc --rpc-url "$RPC" eth_getBlockByNumber "$(printf '0x%x' "$BLOCK")" false | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["hash"].lower()=="0x3857ee363210fff337b602bfb34d4d810d15a12fdaec4a08392b0b3345ea1a25";print(b["hash"])' > simulation-output/fork-block-hash.txt
+          cast rpc --rpc-url "$RPC" eth_getBlockByNumber "$(printf '0x%x' "$BLOCK")" false | python3 -c 'import json,sys; b=json.load(sys.stdin); assert b["hash"].lower()=="0xd0c1b4b3fd940db7d9321186ad3d3d015361f5358f2d9ae856c527d217550e3c";print(b["hash"])' > simulation-output/fork-block-hash.txt
           set +e
-          forge test --isolate --fork-url "$RPC" --fork-block-number "$BLOCK" --match-path test/fork/GoldVaultLifecycleFork.t.sol -vvvv > simulation-output/fork-test.log 2>&1
+          forge test --isolate --fork-url "$RPC" --fork-block-number "$BLOCK" --match-path test/fork/GoldVaultLifecycleFork.t.sol --match-contract GoldVaultMigrationFork --match-test test_cygold_migration -vvvv > simulation-output/fork-test.log 2>&1
           EXIT_CODE=$?
           set -e
           grep -E 'GOLD_STAGE|GOLD_SNAPSHOT|GOLD_RATE_SHIFT|^\[PASS\]|^\[FAIL|^Suite result|^Ran |^Error|^Compiler run' simulation-output/fork-test.log | cut -c1-500 || true
