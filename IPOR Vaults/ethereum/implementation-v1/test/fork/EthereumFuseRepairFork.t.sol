@@ -5,7 +5,8 @@ import {FXMintActionFuse} from "../../contracts/fuses/fxmint/FXMintActionFuse.so
 import {FXMintBalanceFuse} from "../../contracts/fuses/fxmint/FXMintBalanceFuse.sol";
 import {FxSPCurveBalanceFuse} from "../../contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol";
 import {FxSPNavPriceFeedEthereum} from "../../contracts/price_oracle/price_feed/FxSPNavPriceFeedEthereum.sol";
-import {ConvexFXGaugeSupplyFuse, ConvexFXGaugeSupplyFuseExitData} from "../../contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol";
+import {ConvexFXGaugeSupplyFuse, ConvexFXGaugeSupplyFuseEnterData, ConvexFXGaugeSupplyFuseExitData} from "../../contracts/fuses/convex/ConvexFXGaugeSupplyFuse.sol";
+import {ConvexFXGaugeBalanceFuse} from "../../contracts/fuses/convex/ConvexFXGaugeBalanceFuse.sol";
 import {FuseAction} from "../../contracts/interfaces/IPlasmaVault.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -18,6 +19,11 @@ interface IRepairVault {
     function read(address fuse, bytes memory data) external view returns (ReadResult memory);
     function execute(FuseAction[] calldata actions) external;
     function addFuses(address[] calldata fuses) external;
+    function addBalanceFuse(uint256 marketId, address fuse) external;
+    function isBalanceFuseSupported(uint256 marketId, address fuse) external view returns (bool);
+    function updateMarketsBalances(uint256[] calldata ids) external returns (uint256);
+    function totalAssets() external view returns (uint256);
+    function totalAssetsInMarket(uint256 id) external view returns (uint256);
     function grantMarketSubstrates(uint256 marketId, bytes32[] calldata substrates) external;
     function getMarketSubstrates(uint256 marketId) external view returns (bytes32[] memory);
 }
@@ -46,6 +52,10 @@ contract EthereumFuseRepairForkTest {
     address private constant REGISTRY = address(bytes20(hex"db95d646012bb87ac2e6cd63eab2c42323c1f5af"));
     address private constant OLD_FX = address(bytes20(hex"2fb9dc217595957309c1d9a3ae277ad4bea15a92"));
     address private constant OLD_FXSP = address(bytes20(hex"482dbddfe30c0fe610cab2a45ad269f0092592cd"));
+
+    address private constant ACTIVE_ERC20 = address(bytes20(hex"9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745"));
+    address private constant UPDATER = address(bytes20(hex"4cc90788595992917f2c0177a8f83ba90f911fc8"));
+    address private constant OLD_CONVEX = address(bytes20(hex"e704c12a2eb8e0dc383af728b6163bdb0b7dd1f9"));
 
     function setUp() public view {
         require(block.chainid == 1 && block.number == 26600221 && VAULT.code.length != 0, "wrong fork");
@@ -104,6 +114,52 @@ contract EthereumFuseRepairForkTest {
         uint256 shares = IERC20(FXSP).balanceOf(VAULT);
         _execute(address(fuse), abi.encodeCall(ConvexFXGaugeSupplyFuse.exit, (ConvexFXGaugeSupplyFuseExitData(GAUGE, 1))));
         require(IERC20(FXSP).balanceOf(VAULT) == shares, "empty exit changed balance");
+    }
+
+    function test_NativeReplacementPreservesNavAndShareSupply() public {
+        FxSPNavPriceFeedEthereum feed = new FxSPNavPriceFeedEthereum();
+        address[] memory tokens = new address[](1);
+        address[] memory feeds = new address[](1);
+        tokens[0] = FXSP;
+        feeds[0] = address(feed);
+        vm.prank(SAFE);
+        IRepairOracle(ORACLE).setAssetsPriceSources(tokens, feeds);
+        vm.prank(GAUGE);
+        require(IERC20(FXSP).transfer(VAULT, 2e18), "fork seed failed");
+        ConvexFXGaugeSupplyFuse action = new ConvexFXGaugeSupplyFuse(17, BOOSTER, REGISTRY);
+        _register(address(action));
+        _execute(address(action), abi.encodeCall(ConvexFXGaugeSupplyFuse.enter, (ConvexFXGaugeSupplyFuseEnterData(GAUGE, 1e18))));
+        uint256[] memory ids = new uint256[](4);
+        ids[0] = 7; ids[1] = 16; ids[2] = 17; ids[3] = 49;
+        IRepairVault vault = IRepairVault(VAULT);
+        vm.prank(UPDATER);
+        vault.updateMarketsBalances(ids);
+        uint256 assetsBefore = vault.totalAssets();
+        uint256 sharesBefore = IERC20(VAULT).totalSupply();
+        uint256[4] memory marketsBefore;
+        for (uint256 i; i < ids.length; ++i) marketsBefore[i] = vault.totalAssetsInMarket(ids[i]);
+        require(marketsBefore[1] > 0 && marketsBefore[2] > 0, "fixture needs nonzero idle and staked shares");
+
+        address[4] memory replacements = [
+            ACTIVE_ERC20,
+            address(new FxSPCurveBalanceFuse(16)),
+            address(new ConvexFXGaugeBalanceFuse(17, REGISTRY)),
+            address(new FXMintBalanceFuse(VAULT, POOL, WBTC, FXUSD))
+        ];
+        require(_balance(replacements[2]) == _balance(OLD_CONVEX), "nonzero Convex USD parity");
+        bytes32[] memory poolSubstrate = new bytes32[](1);
+        poolSubstrate[0] = bytes32(uint256(uint160(POOL)));
+        vm.prank(SAFE);
+        vault.grantMarketSubstrates(49, poolSubstrate);
+        for (uint256 i; i < ids.length; ++i) {
+            vm.prank(SAFE);
+            vault.addBalanceFuse(ids[i], replacements[i]);
+            require(vault.isBalanceFuseSupported(ids[i], replacements[i]), "balance fuse registration");
+        }
+        vm.prank(UPDATER);
+        vault.updateMarketsBalances(ids);
+        for (uint256 i; i < ids.length; ++i) require(vault.totalAssetsInMarket(ids[i]) == marketsBefore[i], "market asset cache changed");
+        require(vault.totalAssets() == assetsBefore && IERC20(VAULT).totalSupply() == sharesBefore, "assets or share supply changed");
     }
 
     function _positionId(FXMintBalanceFuse fuse) private view returns (uint256) {
