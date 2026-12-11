@@ -165,7 +165,10 @@ bal=$(create FXMintNetEquityAccountingAdapter 'f(address,address,address,address
 sb=$(create ZeroBalanceFuse 'f(uint256)' 16)
 ca=$(create ConvexFXGaugeSupplyFuse 'f(uint256,address,address)' 17 "$booster" "$registry")
 cb=$(create ConvexFxSPAccountingAdapter 'f(address,address)' "$v" "$ca")
-usd=$(create FixedValuePriceFeed 'f(int256)' 1000000000000000000)
+# Reuse IPOR's deployed USDPriceFeed already wired for fxUSD on this vault.
+usd=0x02b2f2809ce74563cb4b2eca1adafb188e4ed8d7
+test "$(one "$oracle" 'getSourceOfAssetPrice(address)(address)' "$fxusd" | tr '[:upper:]' '[:lower:]')" = "$usd"
+test "$(one "$oracle" 'getAssetPrice(address)(uint256,uint256)' "$fxusd")" = 1000000000000000000
 deploy_group 1
 ltv=$(create FXMintLTVManager \
   'f((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address),uint256)' \
