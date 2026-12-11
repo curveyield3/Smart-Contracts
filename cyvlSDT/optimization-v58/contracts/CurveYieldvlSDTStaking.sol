@@ -27,7 +27,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     uint16 public adminFeeBps;
 
     struct RewardData {
-        address distributor;
+        uint256 accounted;
         uint48 lastUpdate;
         uint48 periodFinish;
         uint256 remaining;
@@ -46,12 +46,10 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     error ZeroAddress();
     error ZeroAmount();
     error RewardTokenLimit();
-    error NotNotifier();
     error InvalidPolicy();
     error InsufficientStake();
-    error NonExactRewardTransfer(uint256 expected, uint256 received);
 
-    event RewardDistributorSet(address indexed token, address indexed distributor);
+    event RewardTokenAdded(address indexed token);
     event RewardPolicySet(uint32 duration, uint16 feeBps, address indexed admin, address indexed treasury);
     event Staked(address indexed user, uint256 amount);
     event ImmediateWithdrawal(address indexed user, address indexed receiver, uint256 amount, uint256 fee);
@@ -81,16 +79,14 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         emit RewardPolicySet(duration, feeBps, feeReceiver, treasury);
     }
 
-    /// @notice Register or rebind a reward distributor. Zero disables funding, not accrued claims.
-    function setRewardDistributor(address token, address distributor) external onlyOwner {
+    /// @notice Register a reward asset. Anyone may fund registered assets by transferring tokens.
+    function addRewardToken(address token) external onlyOwner {
         if (token == address(0)) revert ZeroAddress();
-        if (!isRewardToken[token]) {
-            if (rewardTokens.length >= MAX_REWARD_TOKENS) revert RewardTokenLimit();
-            isRewardToken[token] = true;
-            rewardTokens.push(token);
-        }
-        rewardData[token].distributor = distributor;
-        emit RewardDistributorSet(token, distributor);
+        if (isRewardToken[token]) return;
+        if (rewardTokens.length >= MAX_REWARD_TOKENS) revert RewardTokenLimit();
+        isRewardToken[token] = true;
+        rewardTokens.push(token);
+        emit RewardTokenAdded(token);
     }
 
     function rewardTokenCount() external view returns (uint256) {
@@ -124,19 +120,22 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         return amount;
     }
 
-    /// @notice Native ChildGauge-style reward funding; all unvested funds roll into the new schedule.
-    function deposit_reward_token(address token, uint256 amount) external nonReentrant {
-        RewardData storage data = rewardData[token];
-        if (msg.sender != data.distributor) revert NotNotifier();
-        if (amount == 0) revert ZeroAmount();
-        _checkpointReward(token);
+    /// @notice Recognize direct transfers and advance existing reward schedules.
+    function updateRewards() external nonReentrant {
+        uint256 count = rewardTokens.length;
+        for (uint256 j; j < count; ++j) _checkpointReward(rewardTokens[j]);
+    }
+
+    /// @dev Already accrued, unclaimed and unvested rewards remain accounted until paid.
+    ///      For cyvlSDT, principal is excluded before detecting new reward funds.
+    function _recognizeReward(address token, RewardData storage data, uint256 supply) private {
         IERC20 reward = IERC20(token);
-        uint256 prior = reward.balanceOf(address(this));
-        reward.safeTransferFrom(msg.sender, address(this), amount);
-        uint256 credited = reward.balanceOf(address(this)) - prior;
-        if (credited != amount) revert NonExactRewardTransfer(amount, credited);
+        uint256 held = reward.balanceOf(address(this));
+        if (token == address(CYVLSDT)) held -= supply;
+        uint256 amount = held - data.accounted;
+        if (amount == 0) return;
         // Preserve the existing no-staker treasury policy.
-        if (totalActiveStake == 0) {
+        if (supply == 0) {
             reward.safeTransfer(treasuryReceiver, amount);
             emit ImmediateTreasuryReward(token, amount);
             return;
@@ -148,6 +147,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         }
         amount -= fee;
         if (amount == 0) return;
+        data.accounted += amount;
         data.remaining += amount;
         data.lastUpdate = uint48(block.timestamp);
         data.periodFinish = uint48(block.timestamp + smoothingDuration);
@@ -162,6 +162,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             uint256 amount = accruedRewards[msg.sender][token];
             if (amount == 0) continue;
             accruedRewards[msg.sender][token] = 0;
+            rewardData[token].accounted -= amount;
             IERC20(token).safeTransfer(msg.sender, amount);
             emit RewardClaimed(msg.sender, token, msg.sender, amount);
         }
@@ -197,18 +198,21 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     function _checkpointReward(address token) private {
         RewardData storage data = rewardData[token];
         (uint256 vested, uint256 to) = _vested(data);
-        if (vested == 0) return;
-        data.remaining -= vested;
-        data.lastUpdate = uint48(to);
         uint256 supply = totalActiveStake;
-        if (supply == 0) {
-            IERC20(token).safeTransfer(treasuryReceiver, vested);
-            emit ImmediateTreasuryReward(token, vested);
-        } else {
-            uint256 scaled = vested * PRECISION + data.scaledRemainder;
-            data.rewardPerActiveStored += scaled / supply;
-            data.scaledRemainder = scaled % supply;
+        if (vested != 0) {
+            data.remaining -= vested;
+            data.lastUpdate = uint48(to);
+            if (supply == 0) {
+                data.accounted -= vested;
+                IERC20(token).safeTransfer(treasuryReceiver, vested);
+                emit ImmediateTreasuryReward(token, vested);
+            } else {
+                uint256 scaled = vested * PRECISION + data.scaledRemainder;
+                data.rewardPerActiveStored += scaled / supply;
+                data.scaledRemainder = scaled % supply;
+            }
         }
+        _recognizeReward(token, data, supply);
     }
 
     /// @dev The remaining-amount formulation releases all scheduled token units by expiry,

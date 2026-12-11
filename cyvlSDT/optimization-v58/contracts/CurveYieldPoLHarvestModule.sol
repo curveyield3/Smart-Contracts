@@ -6,11 +6,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {CurveYieldPoLSafeModule} from "./CurveYieldPoLSafeModule.sol";
 
-/// @dev Native Curve ChildGauge reward-funding ABI; requires the replacement gauge.
-interface IPoLRewardGauge {
-    function deposit_reward_token(address token, uint256 amount) external;
-}
-
 /// @notice Permissionless atomic reward harvesting from the PoL Safe.
 /// @dev The treasury module owns all recipe permissions and Safe execution.
 ///      This distributor only splits newly minted cyvlSDT and funds the gauge.
@@ -78,8 +73,7 @@ contract CurveYieldPoLHarvestModule is ReentrancyGuard {
         uint256 stakingReward = minted - callerReward - adminReward;
         if (callerReward != 0 && !CYVLSDT.transfer(msg.sender, callerReward)) revert CallFailed();
         if (adminReward != 0 && !CYVLSDT.transfer(governance, adminReward)) revert CallFailed();
-        if (!CYVLSDT.approve(staking, stakingReward)) revert CallFailed();
-        IPoLRewardGauge(staking).deposit_reward_token(address(CYVLSDT), stakingReward);
+        if (stakingReward != 0 && !CYVLSDT.transfer(staking, stakingReward)) revert CallFailed();
         if (CYVLSDT.balanceOf(address(this)) != initial) revert BalanceMismatch();
         emit Harvested(keccak256(abi.encode(address(this), claims, rewards)), msg.sender,
             sdtAmount, minted, callerReward, adminReward, stakingReward);

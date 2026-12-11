@@ -38,7 +38,7 @@ interface ICurveYieldVlSDTToken {
 }
 
 interface ICurveYieldvlSDTStaking {
-    function deposit_reward_token(address token, uint256 amount) external;
+    function updateRewards() external;
     function stake(uint256 amount) external;
     function withdrawImmediate(uint256 amount, address receiver) external returns (uint256 received);
     function claimRewardsSelf() external;

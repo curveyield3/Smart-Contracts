@@ -35,7 +35,7 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVlSDT, IVlBoost, IFeeDistributor, IStakeDaoRouter, IBoostMarketplace} from "./interfaces/IStakeDao.sol";
-import {ICurveYieldVlSDTToken, ICurveYieldvlSDTStaking, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
+import {ICurveYieldVlSDTToken, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
 
 interface IAladdinVlSDTDelegation {
     function boost(uint256 amount, uint256 endtime, address rewardShareRecipient) external;
@@ -43,7 +43,7 @@ interface IAladdinVlSDTDelegation {
 }
 
 /// @notice Single vlSDT custodian: stake SDT, protect DAO boost, and forward unreserved revenue.
-/// @dev Reward-tier splitting and LP-bribe diversion are exclusively performed by RevenueStaking.
+/// @dev Revenue is transferred directly to the staking contract.
 contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -161,17 +161,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
             systemConfigured = true;
         }
         address previous = revenueStaking;
-        if (previous != staking) {
-            if (previous != address(0)) {
-                SDT.forceApprove(previous, 0);
-                USDC_REWARD_TOKEN.forceApprove(previous, 0);
-            }
-            revenueStaking = staking;
-            if (staking != address(0)) {
-                SDT.forceApprove(staking, type(uint256).max);
-                USDC_REWARD_TOKEN.forceApprove(staking, type(uint256).max);
-            }
-        }
+        revenueStaking = staking;
         emit RevenueStakingRebound(previous, staking);
         emit BoostMerchantRebound(boostMerchant, merchant);
         boostMerchant = merchant;
@@ -295,7 +285,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     function _notifyStaking(address token, uint256 amount) private {
-        ICurveYieldvlSDTStaking(revenueStaking).deposit_reward_token(token, amount);
+        IERC20(token).safeTransfer(revenueStaking, amount);
         emit RevenueForwarded(token, amount);
     }
 
