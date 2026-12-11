@@ -67,6 +67,7 @@ jobs:
           ETH_FORK_RPC: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
         run: |
           set -Eeuo pipefail
+          trap 'printf "fxWBTC verification failed at line %s (exit %s)\n" "$LINENO" "$?"' ERR
           height=26609221
           rpcurl=http://127.0.0.1:18549
           expected=0x60aff26588941570a36b4f2f537decda487af7c2b6cd1f62f04c182b127241f9
@@ -88,6 +89,7 @@ jobs:
           safe=0x47623c62f281807d615eeb4a2ceee9d97f9d3c49
           owner=0x0b0f96d1d0c9eef6265285f33056ed46eab05825
           v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
+          access=0x63de0303fddf536c775c1006b8c8395333658b3f
           old=0xa1d95ab58f8253cd1e64d074b910b584efe0e07e
           oracle=0xf6b4484a3e1d727059a930ed9972e125bf8d6901
           multi=0xa238cbeb142c10ef7ad8442c6d1f9e89e07e7761
@@ -127,7 +129,10 @@ jobs:
           market49=$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$fresh")
           market7=$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$newslots")
           refresh=$(cast calldata 'updateMarketsBalances(uint256[])' '[7,49]')
-          raw=$(python3 - "$createcall" "$init" "$oracle" "$feed" "$v" "$market49" "$v" "$market7" "$v" "$refresh" <<'PY'
+          test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$safe")" = false
+          grant=$(cast calldata 'grantRole(uint64,address,uint32)' 1000 "$safe" 0)
+          revoke=$(cast calldata 'revokeRole(uint64,address)' 1000 "$safe")
+          raw=$(python3 - "$createcall" "$init" "$oracle" "$feed" "$v" "$market49" "$v" "$market7" "$access" "$grant" "$v" "$refresh" "$access" "$revoke" <<'PY'
           import sys
           a=sys.argv[1:]
           print("0x"+"".join(("01" if i==0 else "00")+a[i][2:]+"0"*64+f"{len(a[i+1][2:])//2:064x}"+a[i+1][2:] for i in range(0,len(a),2)))
@@ -142,9 +147,10 @@ jobs:
           sig="0x$(printf '%064s' "${owner#0x}" | tr ' ' 0)$(printf '%064d' 0)01"
           receipt=$(cast send --rpc-url "$rpcurl" --unlocked --from "$owner" --gas-limit 3000000 --json "$safe" \
             'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$payload" 1 0 0 0 "$zero" "$zero" "$sig")
+          printf '%s\n' "$receipt" > out/fxwbtc-label/fork-receipt.json
           jq -e --arg success "$(cast keccak 'ExecutionSuccess(bytes32,uint256)')" --arg safe "$safe" \
             '.status=="0x1" and any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$success))' <<<"$receipt" >/dev/null
-          printf '%s\n' "$receipt" > out/fxwbtc-label/fork-receipt.json
+          test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$safe")" = false
           test "$(one "$fresh" 'name()(string)' | tr -d '"')" = fxWBTC
           test "$(one "$fresh" 'symbol()(string)' | tr -d '"')" = fxWBTC
           test "$(one "$fresh" 'decimals()(uint8)')" = 18
