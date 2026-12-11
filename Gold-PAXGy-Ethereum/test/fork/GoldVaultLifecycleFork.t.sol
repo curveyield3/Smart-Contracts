@@ -876,3 +876,127 @@ contract GoldVaultMigrationFork is GoldVaultLifecycleFork {
         console2.log("GOLD_STAGE direct Alpha, guard maturity and delayed LTV policy passed");
     }
 }
+
+interface IGoldActiveRole {function hasRole(uint64,address) external view returns(bool,uint32);}
+
+contract GoldVaultPostExecutionFork is GoldVaultMigrationFork {
+    address constant NEW_MANAGER=address(bytes20(hex"b2103b681ef94f04fc4965db8247f949bea0397b"));
+    address constant NEW_ORACLE=address(bytes20(hex"19d463dc1e90e62dc8099c38cb22d49a24db6b9d"));
+    function _live(bool fund) internal {
+        assertEq(block.chainid,1);
+        vault=IERC4626(LIVE); strategy=CurveYieldGoldLoopFuse(NEW_MANAGER);
+        withdrawManager=address(uint160(uint256(vm.load(LIVE,WM_SLOT))));
+        assertTrue(withdrawManager.code.length>0);
+        assertEq(vault.asset(),PAXG);
+        assertEq(address(strategy.VAULT()),LIVE); assertEq(strategy.VERSION(),NEW_MANAGER);
+        assertEq(strategy.MARKET_ID(),49);
+        assertEq(address(strategy.SLIPPAGE_ORACLE()),NEW_ORACLE);
+        assertGt(strategy.SLIPPAGE_ORACLE().price(),0);
+        IPlasmaVaultGovernance g=IPlasmaVaultGovernance(LIVE);
+        assertEq(g.getInstantWithdrawalFuses().length,1);
+        assertEq(g.getInstantWithdrawalFuses()[0],NEW_MANAGER);
+        (address[] memory a,address[] memory old,address[5] memory b,address[5] memory ob,uint256[5] memory m)=_components();
+        assertEq(g.getFuses().length,7);
+        assertTrue(g.isFuseSupported(BURN_LIVE)); assertTrue(g.isFuseSupported(NEW_MANAGER));
+        for(uint256 i;i<5;i++){
+            assertTrue(g.isFuseSupported(a[i])); assertFalse(g.isFuseSupported(old[i]));
+            assertTrue(g.isBalanceFuseSupported(m[i],b[i])); assertFalse(g.isBalanceFuseSupported(m[i],ob[i]));
+        }
+        assertFalse(g.isFuseSupported(OLD));
+        (bool on,uint32 delay)=IGoldActiveRole(ACCESS).hasRole(200,NEW_MANAGER);
+        assertTrue(on); assertEq(uint256(delay),0);
+        (on,)=IGoldActiveRole(ACCESS).hasRole(200,OLD); assertFalse(on);
+        assertEq(strategy.targetLTV(),8200);
+        assertEq(strategy.pendingTargetLTV(),0); assertEq(strategy.executeAfter(),0);
+        assertEq(IGoldOmniRouter(ROUTER).routeHop(PAXG,PAXGY,0).oracle.oracleAddress,NEW_ORACLE);
+        assertEq(IGoldOmniRouter(ROUTER).routeHop(PAXGY,PAXG,0).oracle.oracleAddress,NEW_ORACLE);
+        console2.log("GOLD_STAGE live deployment, exact installed fuses, routes and Alpha verified");
+        if(!fund)return;
+        vm.startPrank(HOLDER);
+        assertTrue(IERC20(PAXG).transfer(USER,1e18)); assertTrue(IERC20(PAXG).transfer(SECOND,1e18));
+        vm.stopPrank();
+        vm.prank(USER); assertTrue(IERC20(PAXG).approve(LIVE,type(uint256).max));
+        vm.prank(SECOND); assertTrue(IERC20(PAXG).approve(LIVE,type(uint256).max));
+    }
+    function test_post_cygold_idle_deposit_mint_withdraw_and_redeem() public {
+        _live(true);
+        _deposit("live_idle_deposit",USER,5e16);
+        uint256 shares=1e16; uint256 cost=vault.previewMint(shares);
+        vm.prank(SECOND); assertEq(vault.mint(shares,SECOND),cost);
+        vm.prank(SECOND); assertTrue(vault.transfer(USER,shares/2));
+        uint256 debt=_state(USER).debt;
+        _withdraw("live_idle_withdraw",USER,1e16);
+        assertEq(_state(USER).debt,debt,"idle withdrawal changed debt");
+        uint256 q=vault.balanceOf(USER)/2;
+        vm.prank(USER); vault.approve(SECOND,q);
+        uint256 w=IERC20(PAXG).balanceOf(SECOND);
+        vm.prank(SECOND); uint256 received=vault.redeem(q,SECOND,USER);
+        assertEq(IERC20(PAXG).balanceOf(SECOND)-w,received);
+        assertGt(received,0); assertEq(vault.allowance(USER,SECOND),0);
+        console2.log("GOLD_STAGE live idle deposit, mint, transfer, withdraw and delegated redeem");
+    }
+    function test_post_cygold_leveraged_allocation_and_instant_exit() public {
+        _live(true);
+        _deposit("live_leverage_deposit",USER,5e16);
+        _deposit("live_second_depositor",SECOND,1e16);
+        assertGt(_allocate("live_loop_up",USER),0);
+        State memory s=_state(USER); assertGt(s.debt,0); assertLt(s.idlePaxg,1e16);
+        _withdraw("live_instant_loop_down",USER,1e16);
+        uint256 debt=_state(USER).debt; assertLt(debt,s.debt);
+        console2.log("GOLD_LIVE_DEBT_BEFORE",s.debt); console2.log("GOLD_LIVE_DEBT_AFTER",debt);
+        _ready();
+        uint256 p=IERC20(PAXG).balanceOf(USER);
+        uint256 shares=vault.balanceOf(USER);
+        vm.prank(USER); uint256 received=vault.redeem(shares,USER,USER);
+        assertEq(vault.balanceOf(USER),0);
+        assertEq(IERC20(PAXG).balanceOf(USER)-p,received);
+        assertGt(received,0); assertLt(_state(USER).debt,debt);
+        console2.log("GOLD_LIVE_REDEEM_PAXG",received);
+        _record("live_end_redeem",USER);
+    }
+    function test_post_cygold_oracle_alpha_and_ltv_controls() public {
+        _live(true);
+        _deposit("live_alpha_deposit",USER,2e16);
+        vm.prank(SECOND); strategy.updateSlippageGuardPrice();
+        assertEq(strategy.lastUpdateBlock(),block.number); assertEq(strategy.SLIPPAGE_ORACLE().price(),_spot());
+        vm.expectRevert(CurveYieldGoldLoopFuse.SlippageGuardTooRecent.selector);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),SAFE);
+        vm.roll(block.number+5);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),SAFE);
+        assertGt(_state(USER).debt,0);
+        (,,,uint40 last,uint40 next)=strategy.allocationState();
+        assertEq(uint256(last),block.timestamp); assertGt(next,last);
+        vm.expectRevert(CurveYieldGoldLoopFuse.DeploymentCooldown.selector);
+        _executeStrategy(abi.encodeCall(strategy.deployVaultFunds,()),SAFE);
+        vm.prank(SAFE); strategy.initiateTargetLTVAdjustment(8000);
+        assertEq(strategy.pendingTargetLTV(),8000); assertEq(strategy.executeAfter(),block.timestamp+5 days);
+        vm.expectRevert(CurveYieldGoldLoopFuse.NotReady.selector);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),SAFE);
+        vm.warp(strategy.executeAfter());
+        State memory before=_state(USER);
+        _executeStrategy(abi.encodeCall(strategy.executeLTVAdjustment,()),SAFE);
+        assertEq(strategy.targetLTV(),8000); assertEq(strategy.pendingTargetLTV(),0); assertEq(strategy.executeAfter(),0);
+        assertEq(_state(USER).debt,before.debt); assertEq(_state(USER).collateral,before.collateral);
+        console2.log("GOLD_STAGE oracle, native Alpha, cooldown bookkeeping and five-day LTV control");
+    }
+    function test_post_cygold_public_function_boundaries_and_scheduled_pause() public {
+        _live(true);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.initiateTargetLTVAdjustment(8000);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.executeLTVAdjustment();
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.recordDeployment(1,1);
+        bytes32[] memory params=new bytes32[](1);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.instantWithdraw(params);
+        CurveYieldGoldLoopFuse.Plan memory plan=CurveYieldGoldLoopFuse.Plan(true,0,0,0);
+        vm.prank(USER); vm.expectRevert(CurveYieldGoldLoopFuse.Unauthorized.selector);
+        strategy.flashStep(plan);
+        _deposit("live_scheduled_pause_deposit",USER,1e16);
+        vm.prank(USER); WithdrawManager(withdrawManager).requestShares(1);
+        vm.prank(USER); vm.expectRevert(abi.encodeWithSelector(PauseFunctionPreHook.FunctionPaused.selector,IPlasmaVault.redeemFromRequest.selector));
+        IPlasmaVault(LIVE).redeemFromRequest(1,USER,USER);
+        console2.log("GOLD_STAGE expected direct-call restrictions and scheduled-redeem pause confirmed");
+    }
+}
