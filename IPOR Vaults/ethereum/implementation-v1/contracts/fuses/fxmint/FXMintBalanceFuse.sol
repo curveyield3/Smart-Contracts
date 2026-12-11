@@ -92,7 +92,11 @@ contract FXMintBalanceFuse is IFuseCommon, IMarketBalanceFuse {
 
     /// @notice Real net collateral/debt USD valuation for IPOR market 49.
     /// @dev IPOR delegates this view through the vault, where the NFT ID is stored.
-    function balanceOf() external view override returns(uint256 netUsdWad) {
+    function balanceOf() public view virtual override returns(uint256) {
+        return netEquityUsd();
+    }
+
+    function netEquityUsd() public view returns(uint256 netUsdWad) {
         if(address(this)!=VAULT) revert MustExecuteThroughPlasmaVault();
         (uint256 rawCollateral,uint256 rawDebt)=_readPosition();
         if(rawCollateral==0&&rawDebt==0) return 0;

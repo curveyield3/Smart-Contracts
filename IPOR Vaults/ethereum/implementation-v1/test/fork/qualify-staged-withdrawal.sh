@@ -106,16 +106,15 @@ test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 7 "$erc20")" = 
 test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 115792089237316195423570985008687907853269984665640564039457584007913129639935 "$max")" = true
 printf 'Official subset preserved NAV=%s and supply=%s; deposit=%s and instant=%s now 4000000000000000; request unchanged=%s\n' "$pre_assets" "$pre_supply" "$pre_deposit_fee" "$pre_withdraw_fee" "$pre_request_fee"
 printf '%s\n' "$multidata" > out/official-subset-safe-calldata.txt
-# The three strategy-specific balances below are repaired custom candidates,
-# NOT official IPOR or deployable without an explicit alternative decision.
-
-echo "Deploying hybrid candidate bytecode on loopback (three custom balance fuses retained)"
+# New accounting setup is tested atomically on the fork, not submitted.
+echo "Deploying cyavKAT-style market 7 accounting adapters on loopback"
 feed=$(create FxSPNavPriceFeedEthereum)
 act=$(create FXMintActionFuse 'f(address,address,address,address)' "$pool" "$pm" "$wbtc" "$v")
-bal=$(create FXMintBalanceFuse 'f(address,address,address,address)' "$v" "$pool" "$wbtc" "$fxusd")
-sb=$(create FxSPCurveBalanceFuse 'f(uint256)' 16)
-cb=$(create ConvexFXGaugeBalanceFuse 'f(uint256,address)' 17 "$registry")
+bal=$(create FXMintNetEquityAccountingAdapter 'f(address,address,address,address)' "$v" "$pool" "$wbtc" "$fxusd")
+sb=$(create ZeroBalanceFuse 'f(uint256)' 16)
 ca=$(create ConvexFXGaugeSupplyFuse 'f(uint256,address,address)' 17 "$booster" "$registry")
+cb=$(create ConvexFxSPAccountingAdapter 'f(address,address)' "$v" "$ca")
+usd=$(create FixedValuePriceFeed 'f(int256)' 1000000000000000000)
 ltv=$(create FXMintLTVManager \
   'f((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address),uint256)' \
   "($v,$safe,$bal,$pool,$pm,$wbtc,$fxusd,$act,$fxsp_act,$fxsp,$ca,$gauge,$swap,$router,$usdc,$wm)" \
@@ -127,12 +126,35 @@ dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$harvest")
 tag=$(one "$act" 'RISK_MANAGER_SUBSTRATE_TAG()(uint96)')
 risk=$(python3 -c 'import sys; print(f"0x{(int(sys.argv[1])<<160)|int(sys.argv[2],16):064x}")' "$tag" "$ltv")
 echo "Installing native fork configuration"
-tx "$safe" "$oracle" 'setAssetsPriceSources(address[],address[])' "[$fxsp]" "[$feed]" >/dev/null
-tx "$safe" "$v" 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$(cast abi-encode 'f(address)' "$pool"),$risk]" >/dev/null
-tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate]" >/dev/null
-for entry in "16:$sb" "17:$cb" "49:$bal"; do
-  tx "$safe" "$v" 'addBalanceFuse(uint256,address)' "${entry%:*}" "${entry#*:}" >/dev/null
+# Three slots remain usable by the strategy, but contribute zero to NAV.
+# Market 7 receives original substrates PLUS idle fxSP and both views.
+substrates7="[$(cast abi-encode 'f(address)' "$fxusd"),$(cast abi-encode 'f(address)' "$usdc"),$(cast abi-encode 'f(address)' "$fxn"),$(cast abi-encode 'f(address)' "$fxsp"),$(cast abi-encode 'f(address)' "$cb"),$(cast abi-encode 'f(address)' "$bal")]"
+old49=$(cast abi-encode 'f(address)' "$pool")
+accounting_inputs=(
+  "$oracle" "$(cast calldata 'setAssetsPriceSources(address[],address[])' "[$fxsp,$cb,$bal]" "[$feed,$feed,$usd]")"
+  "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$old49,$risk]")"
+  "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 16 "$sb")"
+  "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 17 "$cb")"
+  "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$bal")"
+  "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$substrates7")"
+)
+accounting_raw=$(python3 - "${accounting_inputs[@]}" <<'PY'
+import sys
+pairs=zip(sys.argv[1::2],sys.argv[2::2])
+print("0x"+"".join("00"+target[2:]+"0"*64+f"{(len(data)-2)//2:064x}"+data[2:] for target,data in pairs))
+PY
+)
+accounting_data=$(cast calldata 'multiSend(bytes)' "$accounting_raw")
+receipt=$(tx "$owner" "$safe" 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$accounting_data" 1 0 0 0 "$zero" "$zero" "$sig")
+jq -e --arg safe "$safe" --arg topic "$success_topic" 'any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
+printf '%s\n' "$accounting_data" > out/market7-accounting-safe-calldata.txt
+for market in 16 17 49; do
+  test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' "$market")" = 0
 done
+test "$(one "$bal" 'balanceOf(address)(uint256)' "$user")" = 0
+test "$(one "$cb" 'balanceOf(address)(uint256)' "$user")" = 0
+echo "Atomic accounting cutover verified; the original strategy markets contribute zero to NAV."
+tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate]" >/dev/null
 tx "$safe" "$v" 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($instant,[$(cast abi-encode 'f(uint256)' 0)])]" >/dev/null
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 800 "$user" 0 >/dev/null
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 200 "$ltv" 0 >/dev/null
@@ -173,6 +195,13 @@ tx "$safe" "$v" 'execute((address,bytes)[])' "[($ltv,$(cast calldata 'rebalanceU
 staked_after=$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")
 readarray -t levered < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
 test "$staked_after" != 0
+test "$(one "$cb" 'balanceOf(address)(uint256)' "$v")" = "$staked_after"
+net_usd=$(one "$bal" 'balanceOf(address)(uint256)' "$v")
+test "$net_usd" != 0
+test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 49)" = 0
+test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 17)" = 0
+test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)" != 0
+printf 'Market 7 reports real Convex shares and net f(x) equity in USD WAD: %s\n' "$net_usd"
 test "${levered[1]}" != 0
 printf 'Real f(x) leverage: collateralRaw=%s debtRaw=%s Convex-staked fxSP raw=%s\n' "${levered[0]}" "${levered[1]}" "$staked_after"
 # Smoke-test the authorized maintenance path on actual staked holdings while
@@ -203,8 +232,7 @@ advance() {
   receipt=$(tx "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user")
   jq -c '.logs[]' <<<"$receipt" >> out/staged-fork-withdraw-logs.ndjson
 }
-before_16=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 16)
-before_17=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 17)
+before_7=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)
 advance
 readarray -t before < <(pending)
 test "${before[0],,}" = "$user"
@@ -216,10 +244,13 @@ readarray -t queued < <(call "$fxsp" 'redeemRequests(address)(uint128,uint128)' 
 test "${queued[0]}" = "${before[5]}"
 test "${queued[1]}" = "${before[6]}"
 held_during_cooldown=$(one "$fxsp" 'balanceOf(address)(uint256)' "$v")
-cooldown_16=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 16)
-cooldown_17=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 17)
-python3 -c 'import sys; held,locked,b16,b17,a16,a17=map(int,sys.argv[1:]); assert held >= locked > 0 and b17 > 0 and a16 > b16 and a17 == 0 and abs((b16+b17)-(a16+a17)) <= 1, (held,locked,b16,b17,a16,a17)' "$held_during_cooldown" "${queued[0]}" "$before_16" "$before_17" "$cooldown_16" "$cooldown_17"
-printf 'Cooldown accounting: held/locked fxSP raw=%s/%s, market 16/17 cached WBTC sats %s/%s -> %s/%s (rounding <= 1 sat).\n' "$held_during_cooldown" "${queued[0]}" "$before_16" "$before_17" "$cooldown_16" "$cooldown_17"
+cooldown_7=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)
+test "$(one "$cb" 'balanceOf(address)(uint256)' "$v")" = 0
+for market in 16 17 49; do
+  test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' "$market")" = 0
+done
+python3 -c 'import sys; held,locked,before,after=map(int,sys.argv[1:]); assert held >= locked > 0 and before > 0 and abs(before-after) <= 1, (held,locked,before,after)' "$held_during_cooldown" "${queued[0]}" "$before_7" "$cooldown_7"
+printf 'Cooldown accounting: held/locked fxSP raw=%s/%s, market 7 WBTC sats %s -> %s; legacy slots stayed zero.\n' "$held_during_cooldown" "${queued[0]}" "$before_7" "$cooldown_7"
 request_time_hex=$(rpc eth_getBlockByNumber latest false | jq -r .timestamp)
 test "$((queued[1] - request_time_hex))" -ge 3600
 if early=$(call --from "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user" 2>&1); then
@@ -240,6 +271,8 @@ final_investor_wbtc=$(one "$wbtc" 'balanceOf(address)(uint256)' "$user")
 test "$final_investor_wbtc" != 0
 test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
 test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" = 0
+test "$(one "$bal" 'balanceOf(address)(uint256)' "$v")" = 0
+test "$(one "$cb" 'balanceOf(address)(uint256)' "$v")" = 0
 printf 'Final test investor payout: %s satoshis. Pending fxSP request and Convex stake both zero.\n' "$final_investor_wbtc"
 readarray -t result < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' "$id" | awk '{print $1}')
 test "${result[0]}" = 0
