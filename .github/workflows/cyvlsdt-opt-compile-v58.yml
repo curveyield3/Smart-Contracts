@@ -60,9 +60,9 @@ jobs:
           sha256sum -c <<'EOF'
           7651f57a90400422319a9d627daa4a71f8bf1db76c528f587f0d58db282ab7a4  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
-          eb58035e6424329ea8cc8e1733fb5690c400f98a14248bbed0bcf72bfebde3e6  contracts/CurveYieldRevenueStrategyV8.sol
+          30c5c19cf7e1c047f13c481df6286f7b7a4213de216ea45926b614b079860dfd  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
-          ca9dea020391a527e89e010cb3ea09e859ec129332185ae2248be4eb0fe259b6  contracts/CurveYieldVaultV9cyvlSDT.sol
+          72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
           a28adcdf301f7820b17a7be7e725fc9ec118ca566b8e3e3a7fd9ffa2cb2118cf  contracts/CurveYieldVlSDTLocker.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           d9f2b282f6b071c9cb14d8f59612f9d0dd645db332bfddc13b783285cc540e08  contracts/CurveYieldVlSDTBoostMerchant.sol

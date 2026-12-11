@@ -93,6 +93,8 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     uint8 public apyCount;
     uint256 public constant APY_MIN_INTERVAL = 24 hours;
     uint256 public constant APY_SAMPLES = 15;
+    uint256 private constant APY_HOOK_GAS = 300_000;
+    uint256 private constant APY_HOOK_RESERVE = 250_000;
     uint256 private constant WAD = 1e18;
     uint256 private constant YEAR = 365 days;
     // Saturation prevents an extreme PPS movement from reverting public APY reads.
@@ -147,8 +149,7 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     }
 
     function getPricePerFullShare() public view returns (uint256) {
-        uint256 supply = totalSupply();
-        return supply == 0 ? WAD : Math.mulDiv(balance(), WAD, supply);
+        return convertToAssets(WAD);
     }
 
     /// @notice ERC-4626 asset metadata used by Curve StableSwap-NG (asset type 3).
@@ -211,7 +212,8 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     }
 
     function maxDeposit(address receiver) public view returns (uint256) {
-        return receiver == address(0) || strategy.paused() ? 0 : type(uint256).max;
+        return receiver == address(0) || strategy.paused()
+            || (totalSupply() != 0 && balance() == 0) ? 0 : type(uint256).max;
     }
 
     function maxMint(address receiver) external view returns (uint256) {
@@ -251,7 +253,7 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         emit APYHistoryReset();
     }
 
-    /// @dev Reuse already-settled NAV; no optional external valuation during user settlement.
+    /// @dev Reuse already-settled NAV on deposits. Withdrawals observe actual remaining NAV.
     function _recordAPY(uint256 nav, uint256 supply) private {
         if (supply == 0) { _resetAPY(); return; }
         if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
@@ -378,7 +380,7 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         if (shares > affordable) revert VaultMintExecutionShortfall();
         _mint(receiver, shares);
         emit Deposit(msg.sender, receiver, assets, shares);
-        _recordAPY(afterPool, supply + shares);
+        if (gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) _recordAPY(afterPool, supply + shares);
     }
 
     function withdrawAll() external {
@@ -429,7 +431,12 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         if (fromIdle != 0) underlying.safeTransfer(receiver, fromIdle);
         if (assetsOut > fromIdle) strategy.withdraw(assetsOut - fromIdle, receiver);
         emit Withdraw(msg.sender, receiver, owner, assetsOut, shares);
-        _recordAPY(remainingSupply == 0 ? 0 : pool - assetsOut, remainingSupply);
+        if (remainingSupply == 0) _resetAPY();
+        else if ((apyCount == 0 || block.timestamp >= uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL)
+            && gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) {
+            // Payout recipients may themselves be vault/strategy addresses; read actual NAV.
+            try this.updateAPY{gas: APY_HOOK_GAS}() {} catch {}
+        }
     }
 
     function proposeAdminFeeReceiver(address _newReceiver) external {

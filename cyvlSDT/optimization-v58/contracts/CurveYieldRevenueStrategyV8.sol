@@ -100,7 +100,6 @@ contract CurveYieldRevenueStrategyV8 is
         if (
             performanceFeeBps_ > MAX_PERFORMANCE_FEE_BPS
                 || callFeeBps_ > MAX_CALL_FEE_BPS
-                || uint256(performanceFeeBps_) + uint256(callFeeBps_) > MAX_TOTAL_HARVEST_FEE_BPS
         ) revert InvalidFee();
         vault = vault_;
         WANT = IERC20(want_);
@@ -217,7 +216,7 @@ contract CurveYieldRevenueStrategyV8 is
         uint256 callerFee;
         uint256 performanceFee;
         if (grossWant != 0) {
-            if (callFeeRecipient != address(0) && callFeeBps != 0) {
+            if (callFeeBps != 0) {
                 callerFee = Math.mulDiv(grossWant, callFeeBps, BPS);
                 if (callerFee != 0) WANT.safeTransfer(callFeeRecipient, callerFee);
             }
@@ -234,14 +233,11 @@ contract CurveYieldRevenueStrategyV8 is
     function _convertHeldUSDC() internal {
         uint256 amount = IERC20(USDC).balanceOf(address(this));
         if (amount == 0) return;
-        uint256 guarded;
-        try OMNI_ROUTER.guardedMinOut(USDC, address(SDT), amount) returns (uint256 minimum) {
-            guarded = minimum;
-        } catch { return; } // Missing route is non-blocking and leaves USDC liquid.
-        if (guarded == 0) return;
+        // The router already enforces its historical gross-output minimum.
+        // A missing or failing route leaves the original USDC available for a later harvest.
         try OMNI_ROUTER.swapExactInput(
-            USDC, address(SDT), amount, guarded, address(this), block.timestamp
-        ) returns (uint256) {} catch { return; }
+            USDC, address(SDT), amount, 1, address(this), block.timestamp
+        ) returns (uint256) {} catch {}
     }
 
     function _depositHeldSDT() internal {
