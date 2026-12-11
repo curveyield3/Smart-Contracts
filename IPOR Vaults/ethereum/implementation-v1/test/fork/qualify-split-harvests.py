@@ -73,11 +73,25 @@ def decode(d):
         inner.append((raw[i:i+2],"0x"+raw[i+2:i+42],raw[i+170:i+170+n*2]));i+=170+n*2
     assert i==len(raw)
     return inner
-def safe_exec(inner, gas=FIT_LIMIT):
+def safe_data(inner):
     payload=dynamic(multisend(inner))
     signature=dynamic(aw(OWNER)+w(0)+"01")
     args=aw(MULTI)+w(0)+w(320)+w(1)+w(0)*5+w(320+len(payload)//2)
-    r=send(OWNER,SAFE,"6a761202"+args+payload+signature,gas)
+    return "6a761202"+args+payload+signature
+
+def check_exec(inner,gas):
+    try:
+        out=load_rpc("eth_call",[{"from":OWNER,"to":SAFE,"data":"0x"+safe_data(inner),"gas":hex(gas)},"latest"])
+    except RuntimeError as e:
+        m=str(e).lower()
+        if not any(key in m for key in ("gs013","gs010","out of gas","gas required exceeds","intrinsic gas","execution reverted")):
+            raise
+        return False
+    return int(out,16)==1
+
+def safe_exec(inner, gas=FIT_LIMIT):
+    if not check_exec(inner,gas): raise RuntimeError("Safe stage failed: bounded eth_call "+str(gas))
+    r=send(OWNER,SAFE,safe_data(inner),gas)
     if r["status"]!="0x1" or not any(t["address"].lower()==SAFE and t["topics"][0]==SUCCESS for t in r["logs"]):
         # Expose original revert from the same Safe context, not a retry.
         sim="b4faba09"+aw(MULTI)+w(64)+dynamic(multisend(inner))
@@ -173,14 +187,9 @@ def stage(base,universe,seed):
     # with successively tighter gas limits on snapshot-restored local state.
     low=proof[0];high=FIT_LIMIT
     for _ in range(6):
-        mid=(low+high)//2; handle=snap()
-        try:
-            safe_exec(final,mid)
-        except RuntimeError as e:
-            if not str(e).startswith("Safe stage failed:"): raise
-            low=mid+1
-        else: high=mid
-        finally: revert(handle)
+        mid=(low+high)//2
+        if check_exec(final,mid): high=mid
+        else: low=mid+1
     before=balances()
     used=safe_exec(final);pay=delta(before,balances())
     assert used<=CAP and used==proof[0] and pay==proof[1], (used,pay,proof)
