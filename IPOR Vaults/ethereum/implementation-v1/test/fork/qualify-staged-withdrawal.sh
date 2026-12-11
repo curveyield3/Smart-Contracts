@@ -175,7 +175,6 @@ ltv=$(create FXMintLTVManager \
   'f((address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address),uint256)' \
   "($v,$safe,$bal,$pool,$pm,$wbtc,$fxusd,$act,$fxsp_act,$fxsp,$ca,$gauge,$swap,$router,$usdc,$wm)" \
   "$(one "$old" 'targetLtvWad()(uint256)')")
-instant=$(create FXMintInstantWithdrawFuse 'f(address,address)' "$v" "$ltv")
 harvest=$(create cyWBTCHarvestFuse 'f(address,address,address,address)' "$ltv" "$ca" "$swap" "$fxn")
 migrate=$(create cyWBTCMigrateFuse 'f(address,address,address,address,address,address)' "$ltv" "$harvest" "$ca" "$usdc" "$safe" "$swap")
 dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$harvest")
@@ -203,10 +202,10 @@ accounting_inputs=(
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 17 "$cb")"
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$bal")"
   "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$substrates7")"
-  "$v" "$(cast calldata 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate,$swap]")"
+  "$v" "$(cast calldata 'addFuses(address[])' "[$act,$ca,$ltv,$harvest,$migrate,$swap]")"
   "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 200 "$ltv" 0)"
   "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0)"
-  "$v" "$(cast calldata 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($instant,[$(cast abi-encode 'f(uint256)' 0)])]")"
+  "$v" "$(cast calldata 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($ltv,[$(cast abi-encode 'f(uint256)' 0)])]")"
   "$v" "$(cast calldata 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate,0x2fb9dc217595957309c1d9a3ae277ad4bea15a92,$old_swap]")"
   "$access" "$(cast calldata 'revokeRole(uint64,address)' 200 "$old")"
   "$access" "$(cast calldata 'revokeRole(uint64,address)' 1000 "$old")"
@@ -278,7 +277,7 @@ while cursor<len(raw):
     ops.append(raw[cursor:cursor+2])
     size=int(raw[cursor+106:cursor+170],16)
     cursor+=170+size*2
-assert cursor==len(raw) and len(ops)==32 and ops[-1]=="00"
+assert cursor==len(raw) and len(ops)==31 and ops[-1]=="00"
 data="0x8d80ff0a"+f"{32:064x}{len(raw)//2:064x}"+raw.ljust((len(raw)+63)//64*64,"0")
 Path("out/cywbtc-single-safe-calldata.txt").write_text(data+"\n")
 PY
@@ -404,6 +403,25 @@ test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)" != 0
 printf 'Market 7 reports real Convex shares and net f(x) equity in USD WAD: %s\n' "$net_usd"
 test "${levered[1]}" != 0
 printf 'Real f(x) leverage: collateralRaw=%s debtRaw=%s Convex-staked fxSP raw=%s\n' "${levered[0]}" "${levered[1]}" "$staked_after"
+# Exercise the LTV manager itself through the exact native instant-withdraw queue.
+test "$(call "$v" 'getInstantWithdrawalFuses()(address[])' | tr A-Z a-z)" = "[$ltv]"
+instant_test_snapshot=$(rpc evm_snapshot | jq -r '.')
+instant_receipt_start=$(wc -l < out/staged-fork-receipts.ndjson)
+test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" -lt 200000
+instant_user_before=$(one "$wbtc" 'balanceOf(address)(uint256)' "$user")
+tx "$user" "$v" 'withdraw(uint256,address,address)' 200000 "$user" "$user" >/dev/null
+readarray -t instant_position < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
+test "${instant_position[1]}" = "${levered[1]}"
+test "${instant_position[0]}" -lt "${levered[0]}"
+test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$user")" -eq "$((instant_user_before + 200000))"
+rpc evm_revert "$instant_test_snapshot" | jq -e '. == true' >/dev/null
+sed -i "$((instant_receipt_start+1)),\$d" out/staged-fork-receipts.ndjson
+reject_selector=$(cast sig 'DebtRepaymentRequiresScheduledWithdrawal(uint256)')
+if large_instant=$(call --from "$user" "$v" 'withdraw(uint256,address,address)(uint256)' 8000000 "$user" "$user" 2>&1); then
+  echo 'Unexpected success: debt-repaying instant exit must be rejected' >&2; exit 1
+fi
+grep -Eiq "${reject_selector#0x}|DebtRepaymentRequiresScheduledWithdrawal" <<< "$large_instant"
+echo 'Direct manager queue: 200000 sats of real collateral released, debt unchanged; debt-repaying instant exit rejected.'
 # Smoke-test the authorized maintenance path on actual staked holdings while
 # keeping the standalone staged-exit scenario unchanged.
 snapshot=$(rpc evm_snapshot | jq -r '.')
