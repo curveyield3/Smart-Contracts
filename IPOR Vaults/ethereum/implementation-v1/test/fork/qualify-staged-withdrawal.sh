@@ -15,7 +15,7 @@ for retry in {1..35}; do
   kill -0 "$pid"
   sleep 1
 done
-observed=$(rpc eth_getBlockByNumber 0x195e31d false | jq -r '.hash')
+observed=$(cast rpc --rpc-url "$local_rpc" eth_getBlockByNumber 0x195e31d false | jq -r '.hash')
 printf 'Loopback fork header %s: %s\n' "$height" "$observed"
 test "$observed" = "$expected"
 v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
