@@ -43,6 +43,8 @@ router=0xa4a533025fef8d3446e7cb8a434824e1ee865b00
 usdc=0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48
 erc20=0x9cb7d0f6c61ced1d3373f2332f9afc47d6b7c745
 donor=0x7f86bf177dd4f3494b841a37e810a34dd56c829b
+fxn_donor=0xc15f285679a1ef2d25f53d4cbd0265e1d02f2a92
+fxusd_donor=0x5018be882dcce5e3f2f3b0913ae2096b9b3fb61f
 user=0x000000000000000000000000000000000000b001
 keeper=0x000000000000000000000000000000000000b002
 zero=0x0000000000000000000000000000000000000000
@@ -66,7 +68,7 @@ create() {
   if [ "$#" -gt 0 ]; then data=$(cast abi-encode "$@"); code+="${data#0x}"; fi
   tx "$safe" --create "$code" | jq -er '.contractAddress'
 }
-for actor in "$safe" "$donor" "$user" "$keeper"; do
+for actor in "$safe" "$donor" "$fxn_donor" "$fxusd_donor" "$user" "$keeper"; do
   rpc anvil_impersonateAccount "$actor" >/dev/null
   rpc anvil_setBalance "$actor" 0x56bc75e2d63100000 >/dev/null
 done
@@ -111,6 +113,21 @@ test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old")" = fals
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$old")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" = false
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$dispatch")" = false
+# Dust-share cleanup on a separate snapshot of the pre-deposit configuration.
+# Supply and the original owned NFT are unchanged; cover its real tiny debt.
+m_snapshot=$(rpc evm_snapshot | jq -r '.')
+m_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
+test "$(one "$v" 'totalSupply()(uint256)')" -lt 2000000
+fee_wbtc_before=$(one "$wbtc" 'balanceOf(address)(uint256)' "$safe")
+tx "$fxusd_donor" "$fxusd" 'transfer(address,uint256)' "$v" 3000000000000000000 >/dev/null
+tx "$safe" "$v" 'execute((address,bytes)[])' "[($migrate,$(cast calldata 'migrate()'))]" >/dev/null
+test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$safe")" -gt "$fee_wbtc_before"
+test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = 0
+readarray -t cleared < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
+test "${cleared[0]}" = 0 && test "${cleared[1]}" = 0
+rpc evm_revert "$m_snapshot" | jq -e '. == true' >/dev/null
+sed -i "$((m_receipts+1)),\$d" out/staged-fork-receipts.ndjson
+echo 'Rebound dust-share migration settled the existing position and paid the configured receiver.'
 tx "$donor" "$wbtc" 'transfer(address,uint256)' "$user" 10000000 >/dev/null
 tx "$user" "$wbtc" 'approve(address,uint256)' "$v" 10000000 >/dev/null
 tx "$user" "$v" 'deposit(uint256,address)' 10000000 "$user" >/dev/null
@@ -128,6 +145,17 @@ test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = "$before_wbtc"
 rpc evm_revert "$snapshot" | jq -e '. == true' >/dev/null
 sed -i '$d' out/staged-fork-receipts.ndjson
 echo 'Sub-satoshi harvest retained claimed FXN; old roles and fuses retired on the fork.'
+h_snapshot=$(rpc evm_snapshot | jq -r '.')
+h_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
+old_collateral=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
+tx "$fxn_donor" "$fxn" 'transfer(address,uint256)' "$v" 1000000000000000000 >/dev/null
+tx "$safe" "$v" 'execute((address,bytes)[])' "[($harvest,$(cast calldata 'harvest()'))]" >/dev/null
+test "$(one "$fxn" 'balanceOf(address)(uint256)' "$v")" = 0
+new_collateral=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
+python3 -c 'import sys; assert int(sys.argv[2]) > int(sys.argv[1])' "$old_collateral" "$new_collateral"
+rpc evm_revert "$h_snapshot" | jq -e '. == true' >/dev/null
+sed -i "$((h_receipts+1)),\$d" out/staged-fork-receipts.ndjson
+echo 'Regular harvest swapped real FXN and increased FXMint collateral.'
 tx "$safe" "$v" 'transfer(address,uint256)' "$user" "$(one "$v" 'balanceOf(address)(uint256)' "$safe")" >/dev/null
 tx "$user" "$wm" 'requestShares(uint256)' "$(one "$v" 'balanceOf(address)(uint256)' "$user")" >/dev/null
 tx "$user" "$v" 'approve(address,uint256)' "$ltv" "$(one "$wm" 'requestInfo(address)(uint256,uint256,bool,uint256)' "$user")" >/dev/null
