@@ -509,3 +509,6 @@ instant_topic=$(cast keccak 'InstantRedeem(address,address,uint256,uint256,uint2
 jq -se --arg pool "$fxsp" --arg scheduled "$normal_topic" --arg instant "$instant_topic" '([.[] | select((.address|ascii_downcase)==$pool and .topics[0]==$scheduled)] | length) == 1 and ([.[] | select((.address|ascii_downcase)==$pool and .topics[0]==$instant)] | length) == 0' out/staged-fork-withdraw-logs.ndjson >/dev/null
 printf 'Verified fxSP scheduled Redeem event and zero InstantRedeem events. Configured instant fee WAD: %s.\n' "$(one "$fxsp" 'instantRedeemFeeRatio()(uint256)')"
 echo "Unfunded FXMint exit finished after $n individually mined advances; shares, collateral and debt cleared."
+
+# Rehearse exactly two sequential Safe batches with current-state public rewards.
+python3 test/fork/qualify-split-harvests.py
