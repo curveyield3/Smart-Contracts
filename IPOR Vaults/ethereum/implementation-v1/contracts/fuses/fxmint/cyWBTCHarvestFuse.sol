@@ -46,11 +46,9 @@ contract cyWBTCHarvestFuse is IFuseCommon {
         if (personal != address(0)) ICyWBTCConvexRewards(personal).getReward();
         uint256 amount = IERC20(FXN).balanceOf(VAULT);
         if (amount == 0) return;
-        // For dust-share migration, claim and convert but never re-open leverage.
-        bool compound = IERC20(VAULT).totalSupply() >= 2_000_000;
-        FuseAction[] memory actions = new FuseAction[](compound ? 2 : 1);
+        FuseAction[] memory actions = new FuseAction[](2);
         actions[0] = FuseAction(SWAP_FUSE, LTV_MANAGER.swapData(FXN, WBTC, amount));
-        if (compound) actions[1] = FuseAction(address(LTV_MANAGER), abi.encodeCall(FXMintLTVManager.rebalanceUp, (0)));
+        actions[1] = FuseAction(address(LTV_MANAGER), abi.encodeCall(FXMintLTVManager.rebalanceUp, (0)));
         try IFXMintManagerVault(VAULT).executeInternal(actions) {} catch (bytes memory reason) {
             // Keep the claimed FXN in the vault (market 7) for the next harvest.
             // Never swallow slippage, oracle, or any unrelated execution failure.

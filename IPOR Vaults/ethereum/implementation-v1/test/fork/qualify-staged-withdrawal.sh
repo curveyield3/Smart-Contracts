@@ -25,6 +25,7 @@ old_action=0xc50ecef96d6ffe39c9424b364418a00e8f87080c
 old_convex=0x5b27faf11abbbb814160364690177c7be6b1a9e0
 old_harvest=0x817fbed2548b2ec7c01d8976dd32b7a88372eca6
 old_migrate=0x8131a05c7480d80092feb847c911b230dfb39d33
+old_dispatch=0x664a6f84d2e7d96be3713031a119d3467356f8ad
 fxn=0x365accfca291e7d3914637abf1f7635db165bb09
 wm=0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8
 access=0x63de0303fddf536c775c1006b8c8395333658b3f
@@ -176,7 +177,6 @@ ltv=$(create FXMintLTVManager \
   "($v,$safe,$bal,$pool,$pm,$wbtc,$fxusd,$act,$fxsp_act,$fxsp,$ca,$gauge,$swap,$router,$usdc,$wm)" \
   "$(one "$old" 'targetLtvWad()(uint256)')")
 harvest=$(create cyWBTCHarvestFuse 'f(address,address,address,address)' "$ltv" "$ca" "$swap" "$fxn")
-migrate=$(create cyWBTCMigrateFuse 'f(address,address,address,address,address,address)' "$ltv" "$harvest" "$ca" "$usdc" "$safe" "$swap")
 dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$harvest")
 deploy_group 2
 tag=$(one "$act" 'RISK_MANAGER_SUBSTRATE_TAG()(uint96)')
@@ -202,8 +202,10 @@ accounting_inputs=(
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 17 "$cb")"
   "$v" "$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$bal")"
   "$v" "$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$substrates7")"
-  "$v" "$(cast calldata 'addFuses(address[])' "[$act,$ca,$ltv,$harvest,$migrate,$swap]")"
+  "$v" "$(cast calldata 'addFuses(address[])' "[$act,$ca,$ltv,$harvest,$swap]")"
   "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 200 "$ltv" 0)"
+  "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 200 "$dispatch" 0)"
+  "$access" "$(cast calldata 'revokeRole(uint64,address)' 200 "$old_dispatch")"
   "$access" "$(cast calldata 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0)"
   "$v" "$(cast calldata 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($ltv,[$(cast abi-encode 'f(uint256)' 0)])]")"
   "$v" "$(cast calldata 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate,0x2fb9dc217595957309c1d9a3ae277ad4bea15a92,$old_swap]")"
@@ -277,7 +279,7 @@ while cursor<len(raw):
     ops.append(raw[cursor:cursor+2])
     size=int(raw[cursor+106:cursor+170],16)
     cursor+=170+size*2
-assert cursor==len(raw) and len(ops)==31 and ops[-1]=="00"
+assert cursor==len(raw) and len(ops)==32 and ops[-1]=="00"
 data="0x8d80ff0a"+f"{32:064x}{len(raw)//2:064x}"+raw.ljust((len(raw)+63)//64*64,"0")
 Path("out/cywbtc-single-safe-calldata.txt").write_text(data+"\n")
 PY
@@ -373,20 +375,28 @@ test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$dispatch")" 
 # Dust-share cleanup on a separate snapshot of the pre-deposit configuration.
 # Supply and the original owned NFT are unchanged; cover its real tiny debt.
  : >out/staged-fork-withdraw-logs.ndjson
-m_snapshot=$(rpc evm_snapshot | jq -r '.')
-m_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
+# Exercise the permissionless helper below the removed raw-share threshold.
+# Fork-only donor capital creates realistic positions without increasing share supply.
+pub_snapshot=$(rpc evm_snapshot | jq -r '.')
+pub_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
 test "$(one "$v" 'totalSupply()(uint256)')" -lt 2000000
-fee_wbtc_before=$(one "$wbtc" 'balanceOf(address)(uint256)' "$safe")
-tx "$fxusd_donor" "$fxusd" 'transfer(address,uint256)' "$v" 3000000000000000000 >/dev/null
-tx "$safe" "$v" 'execute((address,bytes)[])' "[($migrate,$(cast calldata 'migrate()'))]" >/dev/null
-test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$safe")" -gt "$fee_wbtc_before"
-test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = 0
-readarray -t cleared < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
-test "${cleared[0]}" = 0
-test "${cleared[1]}" = 0
-rpc evm_revert "$m_snapshot" | jq -e '. == true' >/dev/null
-sed -i "$((m_receipts+1)),\$d" out/staged-fork-receipts.ndjson
-echo 'Rebound dust-share migration settled the existing position and paid the configured receiver.'
+test "$(one "$v" 'isFuseSupported(address)(bool)' "$old_migrate")" = false
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" = true
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old_dispatch")" = false
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$keeper")" = false
+tx "$donor" "$wbtc" 'transfer(address,uint256)' "$v" 10000000 >/dev/null
+tx "$keeper" "$dispatch" 'rebalanceUp()' >/dev/null
+test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" != 0
+tx "$keeper" "$dispatch" 'rebalanceDown()' >/dev/null
+before_public_harvest=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
+tx "$fxn_donor" "$fxn" 'transfer(address,uint256)' "$v" 1000000000000000000 >/dev/null
+tx "$keeper" "$dispatch" 'harvest()' >/dev/null
+after_public_harvest=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
+python3 -c 'import sys; assert int(sys.argv[2]) > int(sys.argv[1])' "$before_public_harvest" "$after_public_harvest"
+test "$(one "$v" 'totalSupply()(uint256)')" -lt 2000000
+rpc evm_revert "$pub_snapshot" | jq -e '. == true' >/dev/null
+sed -i "$((pub_receipts+1)),\$d" out/staged-fork-receipts.ndjson
+echo 'Permissionless rebalance up/down and genuine swap-and-compound harvest passed below 2,000,000 raw shares; old dispatcher and migration disabled.'
 tx "$donor" "$wbtc" 'transfer(address,uint256)' "$user" 10000000 >/dev/null
 tx "$user" "$wbtc" 'approve(address,uint256)' "$v" 10000000 >/dev/null
 tx "$user" "$v" 'deposit(uint256,address)' 10000000 "$user" >/dev/null
