@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 trap 'printf "Anvil qualification stopped at line %s (status %s)\\n" "$LINENO" "$?" >&2' ERR
 readonly local_rpc=http://127.0.0.1:18547
-height=26600221
-expected=0xa4a98161efc4831d2f05291d3fcae401d9c771ef5ad47143c8a958dc6070076d
+height=26607820
+expected=0xd341ea652df27b909a49dcb5b35d6c617b94b75eb59b76dd15b5a97ccc4c83d2
 if cast chain-id --rpc-url "$local_rpc" >/dev/null 2>&1; then exit 1; fi
 anvil --host 127.0.0.1 --port 18547 --fork-url "${ETH_FORK_RPC:?}" --fork-block-number "$height" \
   --chain-id 1 --silent >"${RUNNER_TEMP:?}/cywbtc-anvil.log" 2>&1 &
@@ -15,7 +15,7 @@ for retry in {1..35}; do
   kill -0 "$pid"
   sleep 1
 done
-observed=$(cast rpc --rpc-url "$local_rpc" eth_getBlockByNumber 0x195e31d false | jq -r '.hash')
+observed=$(cast rpc --rpc-url "$local_rpc" eth_getBlockByNumber 0x19600cc false | jq -r '.hash')
 printf 'Loopback fork header %s: %s\n' "$height" "$observed"
 test "$observed" = "$expected"
 v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
@@ -68,12 +68,48 @@ create() {
   if [ "$#" -gt 0 ]; then data=$(cast abi-encode "$@"); code+="${data#0x}"; fi
   tx "$safe" --create "$code" | jq -er '.contractAddress'
 }
-for actor in "$safe" "$donor" "$fxn_donor" "$fxusd_donor" "$user" "$keeper"; do
+owner=0xb0f96d1d0c9eef6265285f33056ed46eab058250
+fee=0x3be66678baac9ec9f2514a2e31b18a186173c15c
+max=0xbc2907d76964510a4232878e7ac6e2b18c474efb
+multi=0x40a2accbd92bca938b02010e17a5b8929b49130d
+multidata=0x8d80ff0a000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002240045849ce33dd49db664d37af44d0e0aa3d3dd61de000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440c63abc600000000000000000000000000000000000000000000000000000000000000070000000000000000000000009cb7d0f6c61ced1d3373f2332f9afc47d6b7c7450045849ce33dd49db664d37af44d0e0aa3d3dd61de000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000440c63abc6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff000000000000000000000000bc2907d76964510a4232878e7ac6e2b18c474efb003be66678baac9ec9f2514a2e31b18a186173c15c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024490ae210000000000000000000000000000000000000000000000000000e35fa931a000000bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024daf635de000000000000000000000000000000000000000000000000000e35fa931a000000000000000000000000000000000000000000000000000000000000
+for actor in "$owner" "$safe" "$donor" "$fxn_donor" "$fxusd_donor" "$user" "$keeper"; do
   rpc anvil_impersonateAccount "$actor" >/dev/null
   rpc anvil_setBalance "$actor" 0x56bc75e2d63100000 >/dev/null
 done
 : >out/staged-fork-receipts.ndjson
-echo "Deploying exact candidate bytecode on loopback"
+
+# Exact production-capable subset: public Safe MultiSend, only the two compatible
+# official balance fuses plus deposit/instant-withdraw fees. Do not submit from CI.
+echo "Rehearsing only the compatible official balance pair and 40 bp rates"
+test "$(one "$safe" 'getThreshold()(uint256)')" = 1
+owner_found=$(one "$safe" 'isOwner(address)(bool)' "$owner")
+test "$owner_found" = true
+test "$(one "$max" 'MARKET_ID()(uint256)')" = 115792089237316195423570985008687907853269984665640564039457584007913129639935
+test "$(one "$erc20" 'MARKET_ID()(uint256)')" = 7
+pre_assets=$(one "$v" 'totalAssets()(uint256)')
+pre_supply=$(one "$v" 'totalSupply()(uint256)')
+pre_request_fee=$(one "$wm" 'getRequestFee()(uint256)')
+pre_deposit_fee=$(one "$fee" 'getDepositFee()(uint256)')
+pre_withdraw_fee=$(one "$wm" 'getWithdrawFee()(uint256)')
+zero_word=$(printf '%064d' 0)
+sig="0x000000000000000000000000${owner#0x}${zero_word}01"
+receipt=$(tx "$owner" "$safe" 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$multidata" 1 0 0 0 "$zero" "$zero" "$sig")
+success_topic=$(cast keccak 'ExecutionSuccess(bytes32,uint256)')
+jq -e --arg safe "$safe" --arg topic "$success_topic" 'any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
+test "$(one "$fee" 'getDepositFee()(uint256)')" = 4000000000000000
+test "$(one "$wm" 'getWithdrawFee()(uint256)')" = 4000000000000000
+test "$(one "$wm" 'getRequestFee()(uint256)')" = "$pre_request_fee"
+test "$(one "$v" 'totalAssets()(uint256)')" = "$pre_assets"
+test "$(one "$v" 'totalSupply()(uint256)')" = "$pre_supply"
+test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 7 "$erc20")" = true
+test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 115792089237316195423570985008687907853269984665640564039457584007913129639935 "$max")" = true
+printf 'Official subset preserved NAV=%s and supply=%s; deposit=%s and instant=%s now 4000000000000000; request unchanged=%s\n' "$pre_assets" "$pre_supply" "$pre_deposit_fee" "$pre_withdraw_fee" "$pre_request_fee"
+printf '%s\n' "$multidata" > out/official-subset-safe-calldata.txt
+# The three strategy-specific balances below are repaired custom candidates,
+# NOT official IPOR or deployable without an explicit alternative decision.
+
+echo "Deploying hybrid candidate bytecode on loopback (three custom balance fuses retained)"
 feed=$(create FxSPNavPriceFeedEthereum)
 act=$(create FXMintActionFuse 'f(address,address,address,address)' "$pool" "$pm" "$wbtc" "$v")
 bal=$(create FXMintBalanceFuse 'f(address,address,address,address)' "$v" "$pool" "$wbtc" "$fxusd")
@@ -94,7 +130,7 @@ echo "Installing native fork configuration"
 tx "$safe" "$oracle" 'setAssetsPriceSources(address[],address[])' "[$fxsp]" "[$feed]" >/dev/null
 tx "$safe" "$v" 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$(cast abi-encode 'f(address)' "$pool"),$risk]" >/dev/null
 tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate]" >/dev/null
-for entry in "7:$erc20" "16:$sb" "17:$cb" "49:$bal"; do
+for entry in "16:$sb" "17:$cb" "49:$bal"; do
   tx "$safe" "$v" 'addBalanceFuse(uint256,address)' "${entry%:*}" "${entry#*:}" >/dev/null
 done
 tx "$safe" "$v" 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($instant,[$(cast abi-encode 'f(uint256)' 0)])]" >/dev/null
@@ -106,7 +142,7 @@ tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0 >/dev/null
 test "$(one "$old" 'pendingRequest()(address,uint256,uint256,uint256,uint256,uint256,uint256,uint8)')" = "$zero"
 test "$(one "$wm" 'getSharesToRelease()(uint256)')" = 0
 test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
-tx "$safe" "$v" 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate]" >/dev/null
+tx "$safe" "$v" 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate,0x2fb9dc217595957309c1d9a3ae277ad4bea15a92]" >/dev/null
 tx "$safe" "$access" 'revokeRole(uint64,address)' 200 "$old" >/dev/null
 tx "$safe" "$access" 'revokeRole(uint64,address)' 1000 "$old" >/dev/null
 test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old")" = false
@@ -133,7 +169,11 @@ tx "$donor" "$wbtc" 'transfer(address,uint256)' "$user" 10000000 >/dev/null
 tx "$user" "$wbtc" 'approve(address,uint256)' "$v" 10000000 >/dev/null
 tx "$user" "$v" 'deposit(uint256,address)' 10000000 "$user" >/dev/null
 tx "$safe" "$v" 'execute((address,bytes)[])' "[($ltv,$(cast calldata 'rebalanceUp(uint256)' 0))]" >/dev/null
-test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" != 0
+staked_after=$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")
+readarray -t levered < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
+test "$staked_after" != 0
+test "${levered[1]}" != 0
+printf 'Real f(x) leverage: collateralRaw=%s debtRaw=%s Convex-staked fxSP raw=%s\n' "${levered[0]}" "${levered[1]}" "$staked_after"
 # Smoke-test the authorized maintenance path on actual staked holdings while
 # keeping the standalone staged-exit scenario unchanged.
 snapshot=$(rpc evm_snapshot | jq -r '.')
@@ -146,22 +186,22 @@ test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = "$before_wbtc"
 rpc evm_revert "$snapshot" | jq -e '. == true' >/dev/null
 sed -i '$d' out/staged-fork-receipts.ndjson
 echo 'Sub-satoshi harvest retained claimed FXN; old roles and fuses retired on the fork.'
-h_snapshot=$(rpc evm_snapshot | jq -r '.')
-h_receipts=$(wc -l < out/staged-fork-receipts.ndjson)
 old_collateral=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
 tx "$fxn_donor" "$fxn" 'transfer(address,uint256)' "$v" 1000000000000000000 >/dev/null
 tx "$safe" "$v" 'execute((address,bytes)[])' "[($harvest,$(cast calldata 'harvest()'))]" >/dev/null
 test "$(one "$fxn" 'balanceOf(address)(uint256)' "$v")" = 0
 new_collateral=$(one "$pool" 'getPosition(uint256)(uint256,uint256)' 1005)
 python3 -c 'import sys; assert int(sys.argv[2]) > int(sys.argv[1])' "$old_collateral" "$new_collateral"
-rpc evm_revert "$h_snapshot" | jq -e '. == true' >/dev/null
-sed -i "$((h_receipts+1)),\$d" out/staged-fork-receipts.ndjson
-echo 'Regular harvest swapped real FXN and increased FXMint collateral.'
+echo 'Regular harvest used fork-seeded FXN and compounded into FXMint collateral in the same lifecycle.'
 tx "$safe" "$v" 'transfer(address,uint256)' "$user" "$(one "$v" 'balanceOf(address)(uint256)' "$safe")" >/dev/null
 tx "$user" "$wm" 'requestShares(uint256)' "$(one "$v" 'balanceOf(address)(uint256)' "$user")" >/dev/null
 tx "$user" "$v" 'approve(address,uint256)' "$ltv" "$(one "$wm" 'requestInfo(address)(uint256,uint256,bool,uint256)' "$user")" >/dev/null
 pending() { call "$ltv" 'pendingRequest()(address,uint256,uint256,uint256,uint256,uint256,uint256,uint8)' | awk '{print $1}'; }
-advance() { tx "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user" >/dev/null; }
+advance() {
+  local receipt
+  receipt=$(tx "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user")
+  jq -c '.logs[]' <<<"$receipt" >> out/staged-fork-withdraw-logs.ndjson
+}
 advance
 readarray -t before < <(pending)
 test "${before[0],,}" = "$user"
@@ -169,6 +209,17 @@ test "${before[5]}" != 0
 test "${before[7]}" = 0
 test "${before[3]}" != 0
 id=${before[2]}
+readarray -t queued < <(call "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v" | awk '{print $1}')
+test "${queued[0]}" = "${before[5]}"
+test "${queued[1]}" = "${before[6]}"
+request_time_hex=$(rpc eth_getBlockByNumber latest false | jq -r .timestamp)
+test "$((queued[1] - request_time_hex))" -ge 3600
+set +e
+early=$(call --from "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user" 2>&1)
+early_rc=$?
+set -e
+test "$early_rc" != 0
+echo "Early scheduled fulfillment rejected; request shares=${queued[0]} unlockAt=${queued[1]}."
 rpc evm_setNextBlockTimestamp "$((before[6]+2))" >/dev/null
 for n in {1..8}; do
   advance
