@@ -34,7 +34,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {IBoostMarketplace} from "./interfaces/IStakeDao.sol";
+import {IBoostMarketplace, IVlBoost} from "./interfaces/IStakeDao.sol";
 import {ICurveYieldvlSDTLocker, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
 
 /// @dev The Merchant owns the route policy and rate checks; Locker alone owns vlSDT voting power.
@@ -59,29 +59,21 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     IAladdinRewardHistory public constant ALADDIN =
         IAladdinRewardHistory(0x322c76e1205dE5ee4146e40644563B482B1CDA43);
 
-    // Owner-maintained prices: USDC base units per 1e18 vlBoost per week.
-    // Conversion: SDT wei per 1 whole USDC; no external price oracle.
-    enum Route { FillOffer, PostListing, DelegateAladdin, Best }
-
-    struct RouteParams {
-        uint256 offerId;
-        uint256 amount;
-        uint256 minPayment;
-        uint256 listingExpiry;
-        uint256 minListingWeeks;
-        uint256 maxListingWeeks;
-        uint256 aladdinEndtime;
-        uint256 maxEffectiveDuration;
-    }
-
-    ICurveYieldvlSDTLocker public LOCKER;
-
+    // Configured minimum price and SDT conversion; dynamic Aladdin floor is applied on every quote.
+    ICurveYieldvlSDTLocker public immutable LOCKER;
     uint96 public postPricePerWeek;
-    uint96 public minimumFillPricePerWeek;
     uint256 public sdtWeiPerUsdc;
-    mapping(address => bool) public isKeeper;
     uint256 public minimumLeaseBoost = 1e18;
-    bool public postListingIfNoAcceptableOffer;
+    uint16 public listingShareBps;
+    uint256 public listingId;
+
+    struct SaleState {
+        IBoostMarketplace market;
+        IBoostMarketplace.SellListing listing;
+        uint256 cap;
+        uint256 available;
+        uint256 baseRate;
+    }
 
     error ZeroAddress();
     error ZeroAmount();
@@ -89,29 +81,21 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     error InvalidDuration();
     error DeadlineExpired();
     error MaximumPaymentExceeded();
-    error OfferBelowCurrentRate();
     error InvalidOffer();
-    error NotOwnerOrKeeper();
     error BelowMinimumLease();
     error InsufficientBoostCapacity();
     error StaleAladdinEpoch();
     error NoAladdinDelegations();
-    error BelowAladdinPremium();
     error InvalidConversion();
 
-    event SaleRatesSet(uint256 postPricePerWeek, uint256 minimumFillPricePerWeek, uint256 sdtWeiPerUsdc);
+    event SaleRatesSet(uint256 postPricePerWeek, uint256 sdtWeiPerUsdc, uint16 listingShareBps);
     event DirectLease(address indexed buyer, address indexed recipient, address indexed paymentToken,
         uint256 boostAmount, uint256 pricePerWeek, uint256 payment, uint256 endtime);
     event MarketplaceListingCreated(uint256 indexed listingId, address indexed paymentToken, uint256 amount, uint256 price);
     event MarketplaceListingUpdated(uint256 indexed listingId, uint256 amount, uint256 price);
     event MarketplaceListingCancelled(uint256 indexed listingId);
-    event MarketplaceOfferFilled(uint256 indexed offerId, uint256 fillAmount, uint256 pricePerWeek);
-    event KeeperSet(address indexed keeper, bool allowed);
     event MinimumLeaseBoostSet(uint256 amount);
-    event PostListingFallbackSet(bool enabled);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
-    event RouteSelected(Route indexed route, uint256 indexed referenceId, uint256 amount);
-    event LockerRebound(address indexed previous,address indexed next);
     error UnauthorizedLane();
 
     constructor(address initialOwner_, address locker_, address marketplace_)
@@ -123,24 +107,23 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         if (LOCKER.BOOST_MARKETPLACE() != marketplace_) revert InvalidOffer();
     }
 
-    function _checkOperator() private view {
-        if (msg.sender != owner() && !isKeeper[msg.sender]) revert NotOwnerOrKeeper();
-    }
-
     function MARKETPLACE() public view returns (IBoostMarketplace) {
         return IBoostMarketplace(LOCKER.BOOST_MARKETPLACE());
     }
 
-    function setLocker(address next) external onlyOwner {
-        if (next == address(0)) revert ZeroAddress();
-        emit LockerRebound(address(LOCKER), next);
-        LOCKER = ICurveYieldvlSDTLocker(next);
-    }
-
-    /// @notice Native marketplace configuration and operator permission share one operation.
+    /// @notice Replace/revoke marketplace authorization; cancel the old listing before rebinding.
     function setMarketplace(address next, bool approved) external nonReentrant {
         if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
+        IBoostMarketplace market = MARKETPLACE();
+        if (!approved || next != address(market)) {
+            if (listingId != 0) {
+                if (market.getListing(listingId).seller != address(0))
+                    _execute(BoostAction.Listing, abi.encode(listingId, 0, 0, 0, 0, 0));
+                delete listingId;
+            }
+        }
         _execute(BoostAction.ConfigureMarketplace, abi.encode(next, approved));
+        if (approved && sdtWeiPerUsdc != 0) _syncListing(_saleState(), 0);
     }
 
     function _execute(BoostAction action, bytes memory data) private returns (uint256 result) {
@@ -149,27 +132,19 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         result = LOCKER.merchantExecute(calls)[0];
     }
 
-    function setKeeper(address keeper, bool allowed) external onlyOwner {
-        if (keeper == address(0)) revert ZeroAddress();
-        isKeeper[keeper] = allowed;
-        emit KeeperSet(keeper, allowed);
-    }
-
-    /// @notice Configure sale thresholds, minimum lease size and listing preference together.
-    function setSalePolicy(uint256 postRate, uint256 fillRate, uint256 sdtPerUsdc,
-        uint256 minimumAmount, bool listingFallback) external onlyOwner {
-        if (postRate == 0 || fillRate == 0
-            || postRate > type(uint96).max || fillRate > type(uint96).max) revert InvalidPriceRange();
+    /// @notice Configure the minimum rate, conversion, minimum lease and listed share of available boost.
+    function setSalePolicy(uint256 postRate, uint256 sdtPerUsdc,
+        uint256 minimumAmount, uint16 shareBps) external onlyOwner nonReentrant {
+        if (postRate == 0 || postRate > type(uint96).max || shareBps > BPS) revert InvalidPriceRange();
         if (sdtPerUsdc == 0) revert InvalidConversion();
         if (minimumAmount == 0) revert ZeroAmount();
         postPricePerWeek = uint96(postRate);
-        minimumFillPricePerWeek = uint96(fillRate);
         sdtWeiPerUsdc = sdtPerUsdc;
         minimumLeaseBoost = minimumAmount;
-        postListingIfNoAcceptableOffer = listingFallback;
-        emit SaleRatesSet(postRate, fillRate, sdtPerUsdc);
+        listingShareBps = shareBps;
+        emit SaleRatesSet(postRate, sdtPerUsdc, shareBps);
         emit MinimumLeaseBoostSet(minimumAmount);
-        emit PostListingFallbackSet(listingFallback);
+        if (LOCKER.boostMerchant() == address(this)) _syncListing(_saleState(), 0);
     }
 
     /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
@@ -204,13 +179,75 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         return Math.mulDiv(pricePerWeek, sdtWeiPerUsdc, USDC_UNIT);
     }
 
-    /// @notice Validated posting or fill price. The raw configured prices remain readable.
-    function salePricePerWeek(bool fill) public view returns (uint256 price) {
-        price = fill ? minimumFillPricePerWeek : postPricePerWeek;
-        if (price == 0) revert InvalidPriceRange();
+    /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
+    function salePricePerWeek() public view returns (uint256 price) {
+        uint256 conversion = sdtWeiPerUsdc;
+        if (conversion == 0) revert InvalidConversion();
         uint256 fee = MARKETPLACE().feeBps();
-        if (fee >= BPS || Math.mulDiv(priceInSDT(price), BPS - fee, BPS) < aladdinMinimumPriceInSDT())
-            revert BelowAladdinPremium();
+        if (fee >= BPS) revert InvalidPriceRange();
+        uint256 floorSDT = Math.mulDiv(aladdinMinimumPriceInSDT(), BPS, BPS - fee, Math.Rounding.Ceil);
+        price = Math.max(postPricePerWeek, Math.mulDiv(floorSDT, USDC_UNIT, conversion, Math.Rounding.Ceil));
+    }
+
+    function _saleState() private view returns (SaleState memory state) {
+        state.market = MARKETPLACE();
+        (state.cap,,state.available) = LOCKER.boostCapacity(BoostLane.Merchant);
+        if (listingId != 0) state.listing = state.market.getListing(listingId);
+        uint256 own = uint256(state.listing.amount) - state.listing.filled;
+        uint256 committed = state.market.committedBalance(address(LOCKER));
+        // The managed listing is available to either sales channel; other listings remain reserved.
+        uint256 other = committed - own;
+        state.available = state.available > other ? state.available - other : 0;
+        if (state.available != 0) state.baseRate = salePricePerWeek();
+    }
+
+    function _price(SaleState memory state, uint256 amount) private pure returns (uint256) {
+        uint256 utilization = Math.mulDiv(state.cap - (state.available - amount),
+            PRECISION, state.cap, Math.Rounding.Ceil);
+        return state.baseRate + Math.mulDiv(state.baseRate, utilization * utilization,
+            PRECISION * PRECISION, Math.Rounding.Ceil);
+    }
+
+    /// @notice Refresh the single public listing. No transaction is needed when its terms are unchanged.
+    function update() external nonReentrant returns (uint256 baseRate, uint256 available) {
+        SaleState memory state = _saleState();
+        _syncListing(state, 0);
+        return (state.baseRate, state.available);
+    }
+
+    function _syncListing(SaleState memory state, uint256 consumed) private {
+        uint256 desired;
+        uint256 maxWeeks;
+        if (listingShareBps != 0 && state.available > consumed
+            && IVlBoost(LOCKER.VLBOOST()).isOperator(address(LOCKER), address(state.market))) {
+            desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
+            maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, state.market.maxDurationWeeks());
+            if (maxWeeks == 0 || desired < Math.max(minimumLeaseBoost, state.market.minOrderAmount()))
+                desired = 0;
+        }
+        uint256 id = listingId;
+        if (state.listing.seller != address(0)
+            && (desired == 0 || state.listing.maxDuration != maxWeeks)) {
+            _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));
+            emit MarketplaceListingCancelled(id);
+            state.listing.seller = address(0);
+            state.listing.filled = 0;
+        }
+        if (desired == 0) {
+            if (id != 0) delete listingId;
+            return;
+        }
+        uint256 price = _price(state, consumed + desired);
+        if (state.listing.seller == address(0)) {
+            listingId = _execute(BoostAction.Listing, abi.encode(0, desired, price, 1, maxWeeks, 0));
+            emit MarketplaceListingCreated(listingId, USDC, desired, price);
+        } else {
+            uint256 total = desired + state.listing.filled;
+            if (total != state.listing.amount || price != state.listing.pricePerWeek) {
+                _execute(BoostAction.Listing, abi.encode(id, total, price, 0, 0, 0));
+                emit MarketplaceListingUpdated(id, total, price);
+            }
+        }
     }
 
     function _checkLeaseAmount(uint256 amount) internal view {
@@ -231,14 +268,14 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     function quoteLease(uint256 boostAmount, uint256 durationWeeks)
         public view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
+        return _quote(_saleState(), boostAmount, durationWeeks);
+    }
+
+    function _quote(SaleState memory state, uint256 boostAmount, uint256 durationWeeks)
+        private view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
         _checkLeaseAmount(boostAmount);
-        pricePerWeek = salePricePerWeek(false);
-        // Price every unit at post-lease utilization; the base rate doubles at full capacity.
-        (uint256 cap,, uint256 available) = LOCKER.boostCapacity(BoostLane.Merchant);
-        if (boostAmount > available) revert InsufficientBoostCapacity();
-        uint256 utilization = Math.mulDiv(cap - (available - boostAmount), PRECISION, cap, Math.Rounding.Ceil);
-        // Base price is uint96 and utilization <= 1e18; the product fits in uint256.
-        pricePerWeek += Math.ceilDiv(pricePerWeek * utilization * utilization, PRECISION * PRECISION);
+        if (boostAmount > state.available) revert InsufficientBoostCapacity();
+        pricePerWeek = _price(state, boostAmount);
         endtime = _alignedEndtime(durationWeeks);
         totalPayment = Math.mulDiv(boostAmount, pricePerWeek * (endtime - block.timestamp), WEEK * PRECISION);
     }
@@ -250,113 +287,35 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         // Aladdin's proxy is an internal route selector, never a direct lease buyer.
         if (recipient == address(ALADDIN)) revert InvalidOffer();
         if (block.timestamp > deadline) revert DeadlineExpired();
-        (uint256 price, uint256 end, uint256 due) = quoteLease(boostAmount, durationWeeks);
+        SaleState memory state = _saleState();
+        (uint256 price, uint256 end, uint256 due) = _quote(state, boostAmount, durationWeeks);
         if (due > maxPayment) revert MaximumPaymentExceeded();
         payment = due;
         endtime = end;
         if (payment == 0) revert ZeroAmount();
+        _syncListing(state, boostAmount);
         IERC20(USDC).safeTransferFrom(msg.sender, address(LOCKER), payment);
         LOCKER.forwardRevenue();
         _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, boostAmount, endtime, recipient));
         emit DirectLease(msg.sender, recipient, USDC, boostAmount, price, payment, endtime);
     }
 
-    /// @notice Create (id zero), update, or cancel (existing id and zero amount) a listing.
-    function manageListing(uint256 id, uint256 amount, uint256 minDuration,
-        uint256 maxDuration, uint256 expiry) external nonReentrant returns (uint256) {
-        _checkOperator();
-        return _manageListing(id, amount, minDuration, maxDuration, expiry);
-    }
-
-    function _manageListing(uint256 id, uint256 amount, uint256 minDuration,
-        uint256 maxDuration, uint256 expiry) private returns (uint256) {
-        uint256 price;
-        if (id == 0) {
+    /// @notice DAO reservation or owner-directed commercial delegation to Aladdin.
+    function delegateBoost(BoostLane lane, uint256 amount, uint256 endtime, address recipient)
+        external nonReentrant returns (uint256 expiry) {
+        if (lane == BoostLane.Dao) {
+            if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
+        } else if (lane == BoostLane.Merchant) {
+            if (msg.sender != owner()) revert UnauthorizedLane();
+            if (recipient != address(ALADDIN)) revert InvalidOffer();
             _checkLeaseAmount(amount);
-            if (minDuration == 0 || maxDuration < minDuration || maxDuration > MAX_MARKETPLACE_LISTING_WEEKS)
-                revert InvalidDuration();
-        }
-        if (id == 0 || amount != 0) price = salePricePerWeek(false);
-        uint256 result = _execute(BoostAction.Listing, abi.encode(id, amount, price, minDuration, maxDuration, expiry));
-        if (id == 0) emit MarketplaceListingCreated(result, USDC, amount, price);
-        else if (amount != 0) emit MarketplaceListingUpdated(id, amount, price);
-        else emit MarketplaceListingCancelled(id);
-        return result;
-    }
-
-    /// @dev A live offer is read once per attempted fill. All fee and Aladdin
-    ///      price reads are shared between offer approval and the fill-rate floor.
-    function _acceptableOffer(IBoostMarketplace.BuyOffer memory offer, uint256 amount)
-        internal view returns (bool)
-    {
-        if (offer.buyer == address(0) || offer.expiry <= block.timestamp
-            || offer.paymentToken != USDC || offer.amount < offer.filled
-            || amount == 0 || uint256(offer.amount) - uint256(offer.filled) < amount) return false;
-        if (offer.duration == 0 || offer.duration > MAX_REQUEST_WEEKS) return false;
-        uint256 endtime = Math.ceilDiv(block.timestamp + uint256(offer.duration) * WEEK, WEEK) * WEEK;
-        if (endtime - block.timestamp > MAX_LEASE_SECONDS) return false;
-        if (minimumFillPricePerWeek == 0 || sdtWeiPerUsdc == 0
-            || offer.pricePerWeek < minimumFillPricePerWeek) return false;
-        uint256 marketFee = MARKETPLACE().feeBps();
-        if (marketFee >= BPS) return false;
-        uint256 netBps = BPS - marketFee;
-        uint256 aladdinMin = aladdinMinimumPriceInSDT();
-        if (Math.mulDiv(priceInSDT(offer.pricePerWeek), netBps, BPS) < aladdinMin) return false;
-        // The configured floor must independently satisfy the premium.
-        if (Math.mulDiv(priceInSDT(minimumFillPricePerWeek), netBps, BPS) < aladdinMin)
-            revert BelowAladdinPremium();
-        return true;
-    }
-
-    function _acceptOffer(uint256 offerId, uint256 fillAmount, uint256 minTotalPayment,
-        uint256 maxEffectiveDuration, uint256 pricePerWeek) private returns (uint256 revenueAmount) {
-        if (maxEffectiveDuration == 0 || maxEffectiveDuration > MAX_LEASE_SECONDS)
-            maxEffectiveDuration = MAX_LEASE_SECONDS;
-        revenueAmount = _execute(BoostAction.FillOffer,
-            abi.encode(offerId, fillAmount, minTotalPayment, maxEffectiveDuration));
-        emit MarketplaceOfferFilled(offerId, fillAmount, pricePerWeek);
-    }
-
-    /// @notice The DAO may directly delegate its reserved allocation.
-    function delegateReservedBoost(uint256 amount, uint256 endtime, address recipient)
-        external nonReentrant returns (uint256) {
-        if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-        return _execute(BoostAction.Delegate, abi.encode(BoostLane.Dao, amount, endtime, recipient));
-    }
-
-    function _delegateAladdinBoost(uint256 amount, uint256 endtime)
-        internal returns (uint256 expiry) {
-        uint256 aligned = endtime / WEEK * WEEK;
-        _checkEndtime(aligned);
-        expiry = _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, amount, aligned, address(ALADDIN)));
-        emit AladdinDelegationSelected(expiry, amount);
-    }
-
-    /// @notice Public profitable fills; keeper-controlled best route or Aladdin delegation.
-    ///         Explicit listing management uses manageListing; Best may select it as a fallback.
-    function executeRoute(Route mode, RouteParams calldata p)
-        external nonReentrant returns (Route route, uint256 referenceId, uint256 revenueAmount) {
-        if (mode != Route.FillOffer) _checkOperator();
-        if (mode == Route.FillOffer && p.offerId == 0) revert OfferBelowCurrentRate();
-        if (mode == Route.FillOffer || (mode == Route.Best && p.offerId != 0)) {
-            _checkLeaseAmount(p.amount);
-            IBoostMarketplace.BuyOffer memory offer = MARKETPLACE().getOffer(p.offerId);
-            if (_acceptableOffer(offer, p.amount)) {
-                revenueAmount = _acceptOffer(p.offerId, p.amount, p.minPayment,
-                    mode == Route.Best ? MAX_LEASE_SECONDS : p.maxEffectiveDuration, offer.pricePerWeek);
-                emit RouteSelected(Route.FillOffer, p.offerId, p.amount);
-                return (Route.FillOffer, p.offerId, revenueAmount);
-            }
-            if (mode == Route.FillOffer) revert OfferBelowCurrentRate();
-        }
-        if (mode == Route.PostListing || (mode == Route.Best && postListingIfNoAcceptableOffer && postPricePerWeek != 0)) {
-            referenceId = _manageListing(0, p.amount, p.minListingWeeks, p.maxListingWeeks, p.listingExpiry);
-            route = Route.PostListing;
-        } else {
-            _checkLeaseAmount(p.amount);
-            referenceId = _delegateAladdinBoost(p.amount, p.aladdinEndtime);
-            route = Route.DelegateAladdin;
-        }
-        emit RouteSelected(route, referenceId, p.amount);
+            endtime = endtime / WEEK * WEEK;
+            _checkEndtime(endtime);
+            SaleState memory state = _saleState();
+            if (amount > state.available) revert InsufficientBoostCapacity();
+            _syncListing(state, amount);
+        } else revert UnauthorizedLane();
+        expiry = _execute(BoostAction.Delegate, abi.encode(lane, amount, endtime, recipient));
+        if (lane == BoostLane.Merchant) emit AladdinDelegationSelected(expiry, amount);
     }
 }

@@ -299,7 +299,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         }
     }
 
-    /// @notice Merchant uses native total delegations minus active DAO delegations.
+    /// @notice Raw unleased capacity. Marketplace reservations are enforced at the custody boundary.
     function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
         uint256 delegated = VLBOOST.delegatedOut(address(this));
@@ -308,8 +308,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         uint256 bps;
         if (lane == BoostLane.Merchant) {
             bps = BPS - DAO_BOOST_BPS;
-            used = (delegated > daoUsed ? delegated - daoUsed : 0)
-                + BOOST_MARKETPLACE.committedBalance(address(this));
+            used = delegated > daoUsed ? delegated - daoUsed : 0;
         } else if (lane == BoostLane.Dao) {
             bps = DAO_BOOST_BPS;
             used = daoUsed;
@@ -321,6 +320,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
         if (amount == 0) revert ZeroAmount();
         (,,uint256 available) = boostCapacity(lane);
+        if (lane == BoostLane.Merchant) {
+            uint256 committed = BOOST_MARKETPLACE.committedBalance(address(this));
+            available = available > committed ? available - committed : 0;
+        }
         if (amount > available) revert InsufficientBoostCapacity();
     }
 
@@ -367,23 +370,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         else {
             if (migrationState == MigrationState.Enabled) revert MigrationEnabled();
             BOOST_MARKETPLACE.updateListing(id, amount, price);
-            (uint256 cap, uint256 used,) = boostCapacity(BoostLane.Merchant);
-            if (used > cap) revert InsufficientBoostCapacity();
+            (,,uint256 available) = boostCapacity(BoostLane.Merchant);
+            if (BOOST_MARKETPLACE.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
         }
         return id;
-    }
-
-    function _fillOffer(uint256 offerId, uint256 amount, uint256 minTotalPayment,
-        uint256 maxEffectiveDuration) private returns (uint256 revenue) {
-        _checkCapacity(BoostLane.Merchant, amount);
-        IBoostMarketplace.BuyOffer memory offer = BOOST_MARKETPLACE.getOffer(offerId);
-        if (offer.duration == 0 || offer.duration > MAX_BOOST_DURATION_WEEKS) revert InvalidBoostDuration();
-        if (offer.paymentToken != address(USDC_REWARD_TOKEN) && offer.paymentToken != address(SDT))
-            revert InvalidRevenueToken();
-        uint256 beforeBalance = IERC20(offer.paymentToken).balanceOf(address(this));
-        BOOST_MARKETPLACE.acceptOffer(offerId, amount, minTotalPayment, maxEffectiveDuration);
-        revenue = IERC20(offer.paymentToken).balanceOf(address(this)) - beforeBalance;
-        _forwardHeldRevenue();
     }
 
     /// @notice All Merchant state-changing operations enter here, atomically.
@@ -402,10 +392,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
                 (uint256 id,uint256 amount,uint256 price,uint256 minDuration,uint256 maxDuration,uint256 expiry) =
                     abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));
                 results[j] = _listing(id, amount, price, minDuration, maxDuration, expiry);
-            } else if (c.action == BoostAction.FillOffer) {
-                (uint256 id,uint256 amount,uint256 minPayment,uint256 maxDuration) =
-                    abi.decode(c.data, (uint256,uint256,uint256,uint256));
-                results[j] = _fillOffer(id, amount, minPayment, maxDuration);
             } else {
                 (address next, bool approved) = abi.decode(c.data, (address,bool));
                 if (migrationState == MigrationState.Enabled && approved) revert MigrationEnabled();

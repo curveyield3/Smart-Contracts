@@ -68,17 +68,6 @@ interface IBoostMarketplace {
         uint32 minDuration;
     }
 
-    struct BuyOffer {
-        address buyer;
-        uint96 pricePerWeek;
-        address paymentToken;
-        uint32 duration;
-        uint64 expiry;
-        address recipient;
-        uint128 amount;
-        uint128 filled;
-    }
-
     function createListing(
         uint256 amount,
         uint256 pricePerWeek,
@@ -94,12 +83,6 @@ interface IBoostMarketplace {
     function feeBps() external view returns (uint256);
     function getListing(uint256 listingId) external view returns (SellListing memory);
 
-    function acceptOffer(
-        uint256 offerId,
-        uint256 fillAmount,
-        uint256 minTotalPayment,
-        uint256 maxEffectiveDuration
-    ) external;
-
-    function getOffer(uint256 offerId) external view returns (BuyOffer memory);
+    function minOrderAmount() external view returns (uint256);
+    function maxDurationWeeks() external view returns (uint256);
 }
