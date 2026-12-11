@@ -173,16 +173,31 @@ contract CurveYieldRevenueStrategyV8 is
         return gross - Math.min(gross, lockedProfit());
     }
 
-    /// @notice Conservative unharvested estimate; unpriced USDC contributes zero.
+    /// @notice Conservatively value rewards before they are actually harvested.
+    /// @dev Does not require a not-yet-configured USDC->SDT or SDT->cyvlSDT route.
+    ///      Unavailable USDC pricing contributes zero rather than blocking vault deposits.
     function estimatedUnharvestedWant() external view returns (uint256 estimatedWant) {
-        ICurveYieldvlSDTStaking staking = REVENUE_STAKING;
-        estimatedWant = staking.earned(address(this), address(WANT))
-            + staking.earned(address(this), address(SDT)) + SDT.balanceOf(address(this));
-        uint256 usdc = staking.earned(address(this), USDC) + IERC20(USDC).balanceOf(address(this));
-        if (usdc != 0) {
-            try OMNI_ROUTER.guardedMinOut(USDC, address(SDT), usdc) returns (uint256 quotedSdt) {
-                estimatedWant += quotedSdt;
-            } catch {}
+        uint256 count = REVENUE_STAKING.rewardTokenCount();
+        bool sdtObserved;
+        for (uint256 i; i < count; ++i) {
+            address token = REVENUE_STAKING.rewardTokens(i);
+            if (token == address(0)) continue;
+            uint256 held = token == address(WANT) ? 0 : IERC20(token).balanceOf(address(this));
+            uint256 amount = REVENUE_STAKING.earned(address(this), token) + held;
+            if (amount == 0) continue;
+            if (token == address(WANT) || token == address(SDT)) {
+                // The Locker issues 1 cyvlSDT per input SDT, even when it diverts a PoL share.
+                estimatedWant += amount;
+                if (token == address(SDT)) sdtObserved = true;
+            } else if (token == USDC) {
+                try OMNI_ROUTER.guardedMinOut(USDC, address(SDT), amount) returns (uint256 quotedSdt) {
+                    estimatedWant += quotedSdt;
+                } catch {}
+            }
+        }
+        if (!sdtObserved) {
+            uint256 heldSdt = SDT.balanceOf(address(this));
+            estimatedWant += heldSdt;
         }
     }
 
@@ -208,7 +223,15 @@ contract CurveYieldRevenueStrategyV8 is
         uint256 beforeWant = WANT.balanceOf(address(this));
         REVENUE_STAKING.claimRewardsSelf();
 
-        _convertHeldUSDC();
+        uint256 count = REVENUE_STAKING.rewardTokenCount();
+        bool convertUSDC;
+        for (uint256 i; i < count; ++i) {
+            address token = REVENUE_STAKING.rewardTokens(i);
+            if (token == USDC && token != address(WANT)) convertUSDC = true;
+            // SDT and unknown assets remain untouched until the single conversion below.
+        }
+        if (convertUSDC) _convertHeldUSDC();
+        // Deposit SDT received directly and from the guarded USDC swap exactly once.
         _depositHeldSDT();
 
         uint256 afterWant = WANT.balanceOf(address(this));
@@ -233,11 +256,14 @@ contract CurveYieldRevenueStrategyV8 is
     function _convertHeldUSDC() internal {
         uint256 amount = IERC20(USDC).balanceOf(address(this));
         if (amount == 0) return;
-        // The router already enforces its historical gross-output minimum.
-        // A missing or failing route leaves the original USDC available for a later harvest.
+        uint256 guarded;
+        try OMNI_ROUTER.guardedMinOut(USDC, address(SDT), amount) returns (uint256 minimum) {
+            guarded = minimum;
+        } catch { return; } // Missing route is non-blocking and leaves USDC liquid.
+        if (guarded == 0) return;
         try OMNI_ROUTER.swapExactInput(
-            USDC, address(SDT), amount, 1, address(this), block.timestamp
-        ) returns (uint256) {} catch {}
+            USDC, address(SDT), amount, guarded, address(this), block.timestamp
+        ) returns (uint256) {} catch { return; }
     }
 
     function _depositHeldSDT() internal {
