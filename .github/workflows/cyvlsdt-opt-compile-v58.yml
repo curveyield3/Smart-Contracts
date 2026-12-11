@@ -61,9 +61,9 @@ jobs:
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
-          ae78fde3b104e4d8219bba501feecb4a9c577b7fab22737be613dc36c658beca  contracts/CurveYieldVlSDTLocker.sol
+          03e56df1c4ce5f6c619b3495772f364602ed10fa209d25815a812248af9fad21  contracts/CurveYieldVlSDTLocker.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
-          c35830b148b920cdd81eb66fbf0b8aa6f657a1d3b10ddc6659d52d14c762570b  contracts/CurveYieldVlSDTBoostMerchant.sol
+          dab66e999a65246a87587d22ede7f46c07d6bffbf84d9dd5b6e7c58c4e956745  contracts/CurveYieldVlSDTBoostMerchant.sol
           43c9635ee94b09250d2d6628dc91335d5c72b9f01400951e94a2e5b68381ef15  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF

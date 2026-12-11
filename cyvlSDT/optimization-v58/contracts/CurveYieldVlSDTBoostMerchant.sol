@@ -67,6 +67,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     uint16 public listingShareBps;
     uint256 public listingId;
 
+    // 1–1000 = tenths of a percent; larger amounts are exact token wei.
+    struct DelegationConfig { uint256 amount; uint8 durationWeeks; bool useAvailableCapacity; }
+    DelegationConfig[] private schedule;
+    mapping(uint256 => uint256) public delegationExpiry;
+
     struct SaleState {
         IBoostMarketplace market;
         IBoostMarketplace.SellListing listing;
@@ -96,6 +101,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     event MarketplaceListingCancelled(uint256 indexed listingId);
     event MinimumLeaseBoostSet(uint256 amount);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
+    event AladdinScheduleSet(uint256 slots);
     error UnauthorizedLane();
 
     constructor(address initialOwner_, address locker_, address marketplace_)
@@ -123,7 +129,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             }
         }
         _execute(BoostAction.ConfigureMarketplace, abi.encode(next, approved));
-        if (approved && sdtWeiPerUsdc != 0) _syncListing(_saleState(), 0);
+        if (approved && sdtWeiPerUsdc != 0) _refresh();
     }
 
     function _execute(BoostAction action, bytes memory data) private returns (uint256 result) {
@@ -134,7 +140,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     /// @notice Configure the minimum rate, conversion, minimum lease and listed share of available boost.
     function setSalePolicy(uint256 postRate, uint256 sdtPerUsdc,
-        uint256 minimumAmount, uint16 shareBps) external onlyOwner nonReentrant {
+        uint256 minimumAmount, uint16 shareBps, DelegationConfig[] calldata delegations) external onlyOwner nonReentrant {
         if (postRate == 0 || postRate > type(uint96).max || shareBps > BPS) revert InvalidPriceRange();
         if (sdtPerUsdc == 0) revert InvalidConversion();
         if (minimumAmount == 0) revert ZeroAmount();
@@ -142,9 +148,18 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         sdtWeiPerUsdc = sdtPerUsdc;
         minimumLeaseBoost = minimumAmount;
         listingShareBps = shareBps;
+        delete schedule;
+        for (uint256 i; i < delegations.length; ++i) {
+            DelegationConfig calldata d = delegations[i];
+            if (d.amount == 0) revert ZeroAmount();
+            if (d.durationWeeks < 6 || d.durationWeeks > 26) revert InvalidDuration();
+            schedule.push(d);
+        }
+        // Expiries are deliberately independent of the editable schedule.
+        emit AladdinScheduleSet(delegations.length);
         emit SaleRatesSet(postRate, sdtPerUsdc, shareBps);
         emit MinimumLeaseBoostSet(minimumAmount);
-        if (LOCKER.boostMerchant() == address(this)) _syncListing(_saleState(), 0);
+        if (LOCKER.boostMerchant() == address(this)) _refresh();
     }
 
     /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
@@ -208,11 +223,50 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             PRECISION * PRECISION, Math.Rounding.Ceil);
     }
 
-    /// @notice Refresh the single public listing. No transaction is needed when its terms are unchanged.
-    function update() external nonReentrant returns (uint256 baseRate, uint256 available) {
+    function delegationSchedule() external view returns (DelegationConfig[] memory) {
+        return schedule;
+    }
+
+    /// @dev Plan in slot order using native free capacity; never resize active commitments.
+    function _plan(SaleState memory state) private view returns (uint256[] memory amounts, uint256 allocated) {
+        uint256 n = schedule.length;
+        amounts = new uint256[](n);
+        for (uint256 i; i < n && allocated < state.available; ++i) {
+            if (delegationExpiry[i] > block.timestamp) continue;
+            DelegationConfig storage d = schedule[i];
+            uint256 remaining = state.available - allocated;
+            uint256 amount = d.amount;
+            if (amount <= 1000)
+                amount = Math.mulDiv(d.useAvailableCapacity ? remaining : state.cap, amount, 1000);
+            if (amount == 0 || amount > remaining) continue;
+            amounts[i] = amount;
+            allocated += amount;
+        }
+    }
+
+    /// @dev The managed listing is resized before consuming its advertised capacity.
+    function _renew(uint256[] memory amounts) private {
+        for (uint256 i; i < amounts.length; ++i) {
+            uint256 amount = amounts[i];
+            if (amount == 0) continue;
+            uint256 expiry = (block.timestamp / WEEK + schedule[i].durationWeeks) * WEEK;
+            delegationExpiry[i] = expiry;
+            _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, amount, expiry, address(ALADDIN)));
+            emit AladdinDelegationSelected(expiry, amount);
+        }
+    }
+
+    function _refresh() private returns (uint256 baseRate, uint256 available) {
         SaleState memory state = _saleState();
-        _syncListing(state, 0);
-        return (state.baseRate, state.available);
+        (uint256[] memory amounts, uint256 allocated) = _plan(state);
+        _syncListing(state, allocated);
+        _renew(amounts);
+        return (state.baseRate, state.available - allocated);
+    }
+
+    /// @notice Renew eligible Aladdin slots and refresh the single public listing.
+    function update() external nonReentrant returns (uint256 baseRate, uint256 available) {
+        return _refresh();
     }
 
     function _syncListing(SaleState memory state, uint256 consumed) private {
@@ -268,14 +322,16 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     function quoteLease(uint256 boostAmount, uint256 durationWeeks)
         public view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
-        return _quote(_saleState(), boostAmount, durationWeeks);
+        SaleState memory state = _saleState();
+        (, uint256 allocated) = _plan(state);
+        return _quote(state, allocated, boostAmount, durationWeeks);
     }
 
-    function _quote(SaleState memory state, uint256 boostAmount, uint256 durationWeeks)
+    function _quote(SaleState memory state, uint256 allocated, uint256 boostAmount, uint256 durationWeeks)
         private view returns (uint256 pricePerWeek, uint256 endtime, uint256 totalPayment) {
         _checkLeaseAmount(boostAmount);
-        if (boostAmount > state.available) revert InsufficientBoostCapacity();
-        pricePerWeek = _price(state, boostAmount);
+        if (boostAmount > state.available - allocated) revert InsufficientBoostCapacity();
+        pricePerWeek = _price(state, allocated + boostAmount);
         endtime = _alignedEndtime(durationWeeks);
         totalPayment = Math.mulDiv(boostAmount, pricePerWeek * (endtime - block.timestamp), WEEK * PRECISION);
     }
@@ -288,34 +344,24 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         if (recipient == address(ALADDIN)) revert InvalidOffer();
         if (block.timestamp > deadline) revert DeadlineExpired();
         SaleState memory state = _saleState();
-        (uint256 price, uint256 end, uint256 due) = _quote(state, boostAmount, durationWeeks);
+        (uint256[] memory amounts, uint256 allocated) = _plan(state);
+        (uint256 price, uint256 end, uint256 due) = _quote(state, allocated, boostAmount, durationWeeks);
         if (due > maxPayment) revert MaximumPaymentExceeded();
         payment = due;
         endtime = end;
         if (payment == 0) revert ZeroAmount();
-        _syncListing(state, boostAmount);
+        _syncListing(state, allocated + boostAmount);
+        _renew(amounts);
         IERC20(USDC).safeTransferFrom(msg.sender, address(LOCKER), payment);
         LOCKER.forwardRevenue();
         _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, boostAmount, endtime, recipient));
         emit DirectLease(msg.sender, recipient, USDC, boostAmount, price, payment, endtime);
     }
 
-    /// @notice DAO reservation or owner-directed commercial delegation to Aladdin.
-    function delegateBoost(BoostLane lane, uint256 amount, uint256 endtime, address recipient)
+    /// @notice The DAO may directly delegate its reserved allocation.
+    function delegateReservedBoost(uint256 amount, uint256 endtime, address recipient)
         external nonReentrant returns (uint256 expiry) {
-        if (lane == BoostLane.Dao) {
-            if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-        } else if (lane == BoostLane.Merchant) {
-            if (msg.sender != owner()) revert UnauthorizedLane();
-            if (recipient != address(ALADDIN)) revert InvalidOffer();
-            _checkLeaseAmount(amount);
-            endtime = endtime / WEEK * WEEK;
-            _checkEndtime(endtime);
-            SaleState memory state = _saleState();
-            if (amount > state.available) revert InsufficientBoostCapacity();
-            _syncListing(state, amount);
-        } else revert UnauthorizedLane();
-        expiry = _execute(BoostAction.Delegate, abi.encode(lane, amount, endtime, recipient));
-        if (lane == BoostLane.Merchant) emit AladdinDelegationSelected(expiry, amount);
+        if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
+        return _execute(BoostAction.Delegate, abi.encode(BoostLane.Dao, amount, endtime, recipient));
     }
 }

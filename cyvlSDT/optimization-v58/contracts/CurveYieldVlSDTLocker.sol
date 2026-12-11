@@ -340,12 +340,14 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
 
     function _delegate(BoostLane lane, uint256 amount, uint256 endtime, address recipient) private returns (uint256 expiry) {
         if (recipient == address(0)) revert ZeroAddress();
-        uint256 ceiling = Math.ceilDiv(block.timestamp + MAX_BOOST_DURATION_WEEKS * WEEK, WEEK) * WEEK;
+        bool aladdin = lane == BoostLane.Merchant && recipient == ALADDIN_DELEGATION;
+        uint256 ceiling = aladdin ? (block.timestamp / WEEK + 26) * WEEK
+            : Math.ceilDiv(block.timestamp + MAX_BOOST_DURATION_WEEKS * WEEK, WEEK) * WEEK;
         if (endtime <= block.timestamp || endtime > ceiling) revert InvalidBoostDuration();
         _checkCapacity(lane, amount);
         expiry = endtime / WEEK * WEEK;
         if (lane == BoostLane.Dao) _recordDao(amount, expiry);
-        if (lane == BoostLane.Merchant && recipient == ALADDIN_DELEGATION) {
+        if (aladdin) {
             if (endtime % WEEK != 0) revert InvalidBoostDuration();
             if (!VLBOOST.isOperator(address(this), ALADDIN_DELEGATION))
                 VLBOOST.setOperator(ALADDIN_DELEGATION, true);
