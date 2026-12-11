@@ -39,6 +39,10 @@ def usd(amounts): return sum(n*p for n,p in zip(amounts,PRICES))/10**18
 def snap(): return load_rpc("evm_snapshot")
 def revert(s): assert load_rpc("evm_revert",[s])
 def send(frm,to,data,gas):
+    # Snapshot rollback resets state and height, not the host wall clock.
+    # Make identical candidates run at the same next-slot timestamp.
+    parent=load_rpc("eth_getBlockByNumber",["latest",False])
+    load_rpc("evm_setNextBlockTimestamp",[int(parent["timestamp"],16)+12])
     h=load_rpc("eth_sendTransaction",[{"from":frm,"to":to,"data":"0x"+prefix(data),"gas":hex(gas),"value":"0x0"}])
     deadline=time.monotonic()+100
     while time.monotonic()<deadline:
@@ -165,7 +169,7 @@ def stage(base,universe,seed):
     picks,proof=best
     before=balances(); final=combined(base,picks)
     used=safe_exec(final);pay=delta(before,balances())
-    assert used<=CAP and used==proof[0] and pay==proof[1]
+    assert used<=CAP and used==proof[0] and pay==proof[1], (used,pay,proof)
     assert min(pay)>=0 and picks and usd(pay)>0
     return final, {"baseGas":basegas,"gas":used,"headroom":CAP-used,"rewards":pay,"grossUsd":usd(pay),"picks":picks,
                     "previousOnSameFork":None if baseline is None else {"gas":baseline[0],"rewards":baseline[1]},
