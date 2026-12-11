@@ -65,7 +65,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     uint256 public sdtWeiPerUsdc;
     uint256 public minimumLeaseBoost = 1e18;
     uint16 public listingShareBps;
-    uint256 public listingId;
 
     // 1–1000 = tenths of a percent; larger amounts are exact token wei.
     struct DelegationConfig { uint256 amount; uint8 durationWeeks; bool useAvailableCapacity; }
@@ -117,19 +116,9 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         return IBoostMarketplace(LOCKER.BOOST_MARKETPLACE());
     }
 
-    /// @notice Replace/revoke marketplace authorization; cancel the old listing before rebinding.
-    function setMarketplace(address next, bool approved) external nonReentrant {
-        if (msg.sender != LOCKER.owner()) revert UnauthorizedLane();
-        IBoostMarketplace market = MARKETPLACE();
-        if (!approved || next != address(market)) {
-            if (listingId != 0) {
-                if (market.getListing(listingId).seller != address(0))
-                    _execute(BoostAction.Listing, abi.encode(listingId, 0, 0, 0, 0, 0));
-                delete listingId;
-            }
-        }
-        _execute(BoostAction.ConfigureMarketplace, abi.encode(next, approved));
-        if (approved && sdtWeiPerUsdc != 0) _refresh();
+    /// @notice The Locker owns the single listing ID.
+    function listingId() public view returns (uint256) {
+        return LOCKER.listingId();
     }
 
     function _execute(BoostAction action, bytes memory data) private returns (uint256 result) {
@@ -207,7 +196,8 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     function _saleState() private view returns (SaleState memory state) {
         state.market = MARKETPLACE();
         (state.cap,,state.available) = LOCKER.boostCapacity(BoostLane.Merchant);
-        if (listingId != 0) state.listing = state.market.getListing(listingId);
+        uint256 id = listingId();
+        if (id != 0) state.listing = state.market.getListing(id);
         uint256 own = uint256(state.listing.amount) - state.listing.filled;
         uint256 committed = state.market.committedBalance(address(LOCKER));
         // The managed listing is available to either sales channel; other listings remain reserved.
@@ -279,22 +269,23 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             if (maxWeeks == 0 || desired < Math.max(minimumLeaseBoost, state.market.minOrderAmount()))
                 desired = 0;
         }
-        uint256 id = listingId;
+        uint256 id = listingId();
         if (state.listing.seller != address(0)
             && (desired == 0 || state.listing.maxDuration != maxWeeks)) {
             _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));
             emit MarketplaceListingCancelled(id);
             state.listing.seller = address(0);
             state.listing.filled = 0;
+            id = 0;
         }
         if (desired == 0) {
-            if (id != 0) delete listingId;
+            if (id != 0) _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));
             return;
         }
         uint256 price = _price(state, consumed + desired);
         if (state.listing.seller == address(0)) {
-            listingId = _execute(BoostAction.Listing, abi.encode(0, desired, price, 1, maxWeeks, 0));
-            emit MarketplaceListingCreated(listingId, USDC, desired, price);
+            id = _execute(BoostAction.Listing, abi.encode(0, desired, price, 1, maxWeeks, 0));
+            emit MarketplaceListingCreated(id, USDC, desired, price);
         } else {
             uint256 total = desired + state.listing.filled;
             if (total != state.listing.amount || price != state.listing.pricePerWeek) {

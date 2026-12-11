@@ -1,7 +1,7 @@
-name: cyvlSDT simplification v11 compile only
+name: cyvlSDT simplification v12 compile only
 on:
   push:
-    branches: [cyvlsdt-simplification-v11]
+    branches: [cyvlsdt-simplification-v12]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-simplification-v11
+  group: cyvlsdt-simplification-v12
   cancel-in-progress: false
 jobs:
   compile:
@@ -61,10 +61,10 @@ jobs:
           52c733259f2d4728ef571db083a179763799cd59cff36e9b37b6d18660f56cd7  contracts/CurveYieldRevenueStrategyV8.sol
           bbf337ca77c564fe5cce85cbb5f62bb3a44f9df794579998d9fe6bf2395251d3  contracts/CurveYieldPoLHarvestModule.sol
           3550c618115dae528278c384bc7ffd7d5a6d3337ee62c0620935feb71fc3fcea  contracts/CurveYieldVaultV9cyvlSDT.sol
-          03e56df1c4ce5f6c619b3495772f364602ed10fa209d25815a812248af9fad21  contracts/CurveYieldVlSDTLocker.sol
+          da751ef733dd4463e21ff1d755b76843b4321b31f42b4187f88506fb43a1f2aa  contracts/CurveYieldVlSDTLocker.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
-          dab66e999a65246a87587d22ede7f46c07d6bffbf84d9dd5b6e7c58c4e956745  contracts/CurveYieldVlSDTBoostMerchant.sol
-          43c9635ee94b09250d2d6628dc91335d5c72b9f01400951e94a2e5b68381ef15  contracts/interfaces/ICurveYield.sol
+          93d2dc03bc00897a0d82dbfa83fc1a6e2ee8ac7b7632911065e64614e28d4a5d  contracts/CurveYieldVlSDTBoostMerchant.sol
+          bd448e89846ae476888d3e6d33b754e49a5de34f19f0179e86eb5a57557e640e  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
@@ -115,6 +115,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-simplification-v11-compiler
+          name: cyvlsdt-simplification-v12-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

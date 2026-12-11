@@ -66,6 +66,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     IFeeDistributor public immutable VLSDT_FEE_DISTRIBUTOR_USDC;
     IFeeDistributor public immutable VLSDT_FEE_DISTRIBUTOR_SDT;
     IBoostMarketplace public BOOST_MARKETPLACE;
+    uint256 public listingId;
     ICurveYieldVlSDTToken public immutable CYVLSDT;
 
     address public treasuryReceiver;
@@ -151,8 +152,10 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     modifier onlyMerchant() { if (msg.sender != boostMerchant) revert OnlyBoostMerchant(); _; }
 
     /// @notice Initial configuration and subsequent address updates share one path.
-    function configureAddresses(address staking, address merchant, address treasury) external onlyOwner {
-        if (treasury == address(0)) revert ZeroAddress();
+    function configureAddresses(address staking, address merchant, address treasury,
+        address marketplace, bool approved) external onlyOwner nonReentrant {
+        if (treasury == address(0) || marketplace == address(0)) revert ZeroAddress();
+        if (migrationState == MigrationState.Enabled && approved) revert MigrationEnabled();
         if (!systemConfigured) {
             if (staking == address(0) || merchant == address(0)) revert ZeroAddress();
             systemConfigured = true;
@@ -174,6 +177,17 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         boostMerchant = merchant;
         emit TreasuryReceiverSet(treasuryReceiver, treasury);
         treasuryReceiver = treasury;
+        address previousMarket = address(BOOST_MARKETPLACE);
+        if (!approved || previousMarket != marketplace) _cancelListing();
+        if (previousMarket != marketplace) {
+            if (VLBOOST.isOperator(address(this), previousMarket)) VLBOOST.setOperator(previousMarket, false);
+            BOOST_MARKETPLACE = IBoostMarketplace(marketplace);
+            emit BoostMarketplaceRebound(previousMarket, marketplace);
+        }
+        if (VLBOOST.isOperator(address(this), marketplace) != approved) {
+            VLBOOST.setOperator(marketplace, approved);
+            emit MarketplaceOperatorSet(approved);
+        }
     }
 
     /// @notice Irreversible migration decision. A 1:1 exit must be fully backed.
@@ -359,16 +373,27 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         if (lane == BoostLane.Merchant) emit BoostDelegated(msg.sender, recipient, amount, expiry);
     }
 
+    function _cancelListing() private {
+        uint256 id = listingId;
+        if (id == 0) return;
+        delete listingId;
+        if (BOOST_MARKETPLACE.getListing(id).seller != address(0)) BOOST_MARKETPLACE.cancelListing(id);
+    }
+
     function _listing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
         uint256 maxDuration, uint256 expiry) private returns (uint256) {
         if (id == 0) {
             _checkCapacity(BoostLane.Merchant, amount);
             if (minDuration == 0 || maxDuration < minDuration || maxDuration > MAX_BOOST_DURATION_WEEKS)
                 revert InvalidBoostDuration();
-            return BOOST_MARKETPLACE.createListing(amount, price, minDuration, maxDuration,
+            if (listingId != 0 && BOOST_MARKETPLACE.getListing(listingId).seller != address(0))
+                revert InvalidBoostLane();
+            listingId = BOOST_MARKETPLACE.createListing(amount, price, minDuration, maxDuration,
                 address(USDC_REWARD_TOKEN), expiry);
+            return listingId;
         }
-        if (amount == 0) BOOST_MARKETPLACE.cancelListing(id);
+        if (id != listingId) revert InvalidBoostLane();
+        if (amount == 0) _cancelListing();
         else {
             if (migrationState == MigrationState.Enabled) revert MigrationEnabled();
             BOOST_MARKETPLACE.updateListing(id, amount, price);
@@ -390,22 +415,11 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
                 (BoostLane lane, uint256 amount, uint256 endtime, address recipient) =
                     abi.decode(c.data, (BoostLane,uint256,uint256,address));
                 results[j] = _delegate(lane, amount, endtime, recipient);
-            } else if (c.action == BoostAction.Listing) {
+            } else {
                 (uint256 id,uint256 amount,uint256 price,uint256 minDuration,uint256 maxDuration,uint256 expiry) =
                     abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));
                 results[j] = _listing(id, amount, price, minDuration, maxDuration, expiry);
-            } else {
-                (address next, bool approved) = abi.decode(c.data, (address,bool));
-                if (migrationState == MigrationState.Enabled && approved) revert MigrationEnabled();
-                if (next == address(0)) revert ZeroAddress();
-                address old = address(BOOST_MARKETPLACE);
-                if (old != next) {
-                    if (VLBOOST.isOperator(address(this), old)) VLBOOST.setOperator(old, false);
-                    BOOST_MARKETPLACE = IBoostMarketplace(next);
-                    emit BoostMarketplaceRebound(old, next);
-                }
-                VLBOOST.setOperator(next, approved);
-                emit MarketplaceOperatorSet(approved);
+
             }
         }
     }
