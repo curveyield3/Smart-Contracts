@@ -269,9 +269,13 @@ contract EthereumFuseRepairForkTest is EthereumFuseRepairFixture {
 }
 
 
-contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
+contract EthereumFuseRepairForkTestWithdrawals is EthereumFuseRepairFixture {
     address private constant ACCESS = address(bytes20(hex"63de0303fddf536c775c1006b8c8395333658b3f"));
     address private constant DONOR = address(bytes20(hex"7f86bf177dd4f3494b841a37e810a34dd56c829b"));
+    address private constant FXSP_ACTION = address(bytes20(hex"1ab18e86582ba37f52365023526093efd381dd8a"));
+    address private constant SWAP_FUSE = address(bytes20(hex"a301d6f34f2c8399e8564681cf675999cc1f1584"));
+    address private constant ROUTER = address(bytes20(hex"a4a533025fef8d3446e7cb8a434824e1ee865b00"));
+    address private constant USDC = address(bytes20(hex"a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"));
     address private constant WITHDRAW_MANAGER = address(bytes20(hex"bd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8"));
     address private constant PUBLIC_CALLER = address(0xB002);
     address private constant INVESTOR = address(0xB001);
@@ -280,6 +284,7 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
     uint256 private id;
     FXMintLTVManager private ltv;
     cyWBTCPublicActionFuse private dispatcher;
+    ConvexFXGaugeSupplyFuse private convex;
 
     function setUp() public {
         _requirePinnedFork();
@@ -296,13 +301,19 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
         deps.fxsp = FXSP;
         deps.convexGauge = GAUGE;
         deps.withdrawManager = WITHDRAW_MANAGER;
-        // These liquidity-path fixtures do not redeem fxSP or use a swap.
+        convex = new ConvexFXGaugeSupplyFuse(17, BOOSTER, REGISTRY);
+        deps.fxspSupplyFuse = FXSP_ACTION;
+        deps.convexStakeFuse = address(convex);
+        deps.omniSwapFuse = SWAP_FUSE;
+        deps.omniRouter = ROUTER;
+        deps.usdc = USDC;
         ltv = new FXMintLTVManager(deps, FXMintLTVManager(UPDATER).targetLtvWad());
         FXMintInstantWithdrawFuse instant = new FXMintInstantWithdrawFuse(VAULT, address(ltv));
         dispatcher = new cyWBTCPublicActionFuse(address(ltv), address(0));
         _register(address(action));
         _register(address(ltv));
         _register(address(instant));
+        _register(address(convex));
 
         bytes32[] memory substrates = new bytes32[](2);
         substrates[0] = bytes32(uint256(uint160(POOL)));
@@ -326,8 +337,9 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
         require(IERC20(WBTC).approve(VAULT, DEPOSIT), "vault approval");
         vm.prank(INVESTOR);
         require(IRepairInvestorVault(VAULT).deposit(DEPOSIT, INVESTOR) > 0, "no investor shares");
-        // Allocate without the refill-to-target path, leaving usable instant headroom.
-        _execute(address(ltv), abi.encodeCall(FXMintLTVManager.rebalanceDown, ()));
+        _installBalances();
+        // Use the real refill, fxSP subscribe, and Convex stake path.
+        _execute(address(ltv), abi.encodeCall(FXMintLTVManager.rebalanceUp, (0)));
         id = _positionId(FXMintBalanceFuse(OLD_FX));
         require(id != 0 && IRepairPosition(POOL).ownerOf(id) == VAULT, "vault NFT not held");
     }
@@ -373,5 +385,54 @@ contract EthereumFuseRepairForkTestInstant is EthereumFuseRepairFixture {
         require(pending == address(0) && afterCollateral < collateral && afterDebt == debt, "settlement did not complete");
         require(IERC20(WBTC).balanceOf(INVESTOR) > beforeAssets && IERC20(VAULT).balanceOf(INVESTOR) < beforeShares,
             "investor did not receive underlying for shares");
+    }
+
+    function test_InvestorFullScheduledExitAfterFxSPCooldownClosesCollateralAndDebt() public {
+        uint256 shares = IERC20(VAULT).balanceOf(INVESTOR);
+        uint256 beforeAssets = IERC20(WBTC).balanceOf(INVESTOR);
+        require(shares > 0 && convex.stakedBalanceOf(VAULT) > 0, "leveraged fixture lacks fxSP exposure");
+        vm.prank(INVESTOR);
+        IRepairWithdrawManager(WITHDRAW_MANAGER).requestShares(shares);
+        (uint256 requested,,,) = IRepairWithdrawManager(WITHDRAW_MANAGER).requestInfo(INVESTOR);
+        vm.prank(INVESTOR);
+        require(IERC20(VAULT).approve(address(ltv), requested), "manager allowance");
+        vm.prank(PUBLIC_CALLER);
+        dispatcher.fulfillScheduledWithdrawal(INVESTOR);
+        (address pending,,, uint256 repay, uint256 release, uint256 fxsp, uint256 unlock, uint8 stage) = ltv.pendingRequest();
+        require(pending == INVESTOR && repay > 0 && release == type(uint256).max && fxsp > 0 &&
+            unlock >= block.timestamp + 1 hours && stage == 0, "full fixture did not request native cooldown");
+        vm.prank(PUBLIC_CALLER);
+        (bool ok,) = address(dispatcher).call(abi.encodeCall(cyWBTCPublicActionFuse.fulfillScheduledWithdrawal, (INVESTOR)));
+        require(!ok, "settled before fxSP cooldown");
+
+        vm.warp(unlock + 2);
+        vm.prank(PUBLIC_CALLER);
+        dispatcher.fulfillScheduledWithdrawal(INVESTOR);
+        (pending,,,,,,,) = ltv.pendingRequest();
+        (uint256 collateral, uint256 debt) = IRepairPosition(POOL).getPosition(id);
+        require(pending == address(0) && collateral == 0 && debt == 0, "settlement did not close the position");
+        require(IERC20(VAULT).balanceOf(INVESTOR) == 0 && IERC20(WBTC).balanceOf(INVESTOR) > beforeAssets,
+            "full scheduled redemption did not pay investor");
+    }
+
+    function _installBalances() private {
+        address[] memory tokens = new address[](1);
+        address[] memory feeds = new address[](1);
+        tokens[0] = FXSP;
+        feeds[0] = address(new FxSPNavPriceFeedEthereum());
+        vm.prank(SAFE);
+        IRepairOracle(ORACLE).setAssetsPriceSources(tokens, feeds);
+        IRepairVault vault = IRepairVault(VAULT);
+        address[4] memory replacements = [
+            ACTIVE_ERC20,
+            address(new FxSPCurveBalanceFuse(16)),
+            address(new ConvexFXGaugeBalanceFuse(17, REGISTRY)),
+            address(new FXMintBalanceFuse(VAULT, POOL, WBTC, FXUSD))
+        ];
+        uint256[4] memory ids = [uint256(7), 16, 17, 49];
+        for (uint256 i; i < replacements.length; ++i) {
+            vm.prank(SAFE);
+            vault.addBalanceFuse(ids[i], replacements[i]);
+        }
     }
 }
