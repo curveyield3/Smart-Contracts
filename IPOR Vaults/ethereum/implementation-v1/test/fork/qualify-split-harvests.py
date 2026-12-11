@@ -23,7 +23,7 @@ PRIOR = ["0x7cdb12711ee0b1551d27c71e0dd00515571bb051 0x44e139b83c450e22f9a2cae29
 
 def load_rpc(method, args=None):
     data = json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":args or []}).encode()
-    with urlopen(Request(ENDPOINT,data,{"Content-Type":"application/json"}),timeout=120) as resp:
+    with urlopen(Request(ENDPOINT,data,{"Content-Type":"application/json"}),timeout=(125 if method=="eth_call" else 60)) as resp:
         res = json.load(resp)
     if "error" in res: raise RuntimeError(str(res["error"]))
     return res["result"]
@@ -202,7 +202,7 @@ def stage(base,universe,seed):
 
 def main():
     assert ENDPOINT=="http://127.0.0.1:18548"
-    proc=subprocess.Popen(["anvil","--host","127.0.0.1","--port","18548","--fork-url","https://eth.drpc.org","--fork-block-number",str(CHAIN_PIN),"--chain-id","1","--silent"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    proc=subprocess.Popen(["anvil","--host","127.0.0.1","--port","18548","--fork-url",os.environ["ETH_FORK_RPC"],"--fork-block-number",str(CHAIN_PIN),"--chain-id","1","--silent"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         for _ in range(120):
             try: assert load_rpc("eth_chainId")=="0x1"; break
@@ -223,17 +223,15 @@ def main():
         # manager, harvest fuse, and dispatcher in dependency order before cutover.
         assert all(a[0]=="01" for a in inner[:9]) and all(a[0]=="00" for a in inner[9:])
         assert len({(k,t) for k,t,*_ in INVENTORY})==len(INVENTORY)
-        # Search weights are the 53 individually fork-measured gas and rewards in
-        # run 48851792781 (block 26608847); finalists use this run's exact full
-        # sequential calls and newly measured total rewards, not the weights.
-        weights=json.loads("{\"0x7cdb12711ee0b1551d27c71e0dd00515571bb051\":[1050088,\"39169942364245\",\"0\"],\"0xb84637ab9be835580821a67823f414ffd0bbf625\":[588525,\"0\",\"233604758509789920\"],\"0x2f1460b438d6a41066374de7bc6a4806ee77234f\":[1462542,\"46614628223759\",\"0\"],\"0x44e139b83c450e22f9a2cae2910df5f17a51b511\":[1812450,\"57656006968972\",\"0\"],\"0xa503cb8cca25f15439e15b4be08893bddaf5e69b\":[1853878,\"57282113013767\",\"0\"],\"0x3fb835e01aa4e6c6db5fe1e6cfae28a159c0c1e3\":[1235628,\"38063940538679\",\"0\"],\"0x869d21f6641bcd9833e452611c18d5625e82363f\":[2185544,\"62421213654066\",\"0\"],\"0x7ef8ce6778525278f01688a826ee1ae028f81865\":[1382401,\"37004543626805\",\"0\"],\"0x7d6b0d7e8f5e78c0890f9e512ed70f57fd225cac\":[618817,\"0\",\"186035880481170208\"],\"0xf0282ad59951c6921352327cd8ea788fb88aa324\":[2150573,\"56487751371682\",\"0\"],\"0xe1fd4e1f6315c9ccfb2ecd596e8f832735da92d1\":[1262218,\"33080220162573\",\"0\"],\"0x41a898203ba29739f936feb679a5de134124c21a\":[1644000,\"41333622356187\",\"0\"],\"0x4f9484c76466c810d255fd8616dc0835e3b35cc4\":[1402829,\"35212270614926\",\"0\"],\"0xadcd9293f14297d23abc925008b84192b3643ebe\":[995547,\"24014030492556\",\"0\"],\"0x3fd407ce01f696d9edfe64c4f251f61852b6ced8\":[536676,\"0\",\"136862332202453424\"],\"0x415f30505368fa1db82feea02eb778be04e75907\":[646306,\"0\",\"162883533275310336\"],\"0x2f2e7f97a3002d69908bf86e7284a5380d9c83f7\":[1842534,\"38526420012283\",\"0\"],\"0x9be14cd78f3eb9aa8d8e324d5ab95519901ebf05\":[1897726,\"38318398521095\",\"0\"],\"0x20004685096fe3ca477123fc2cc80315c92cd291\":[533785,\"0\",\"121276113994571072\"],\"0xcfc25170633581bf896cb6cdee170e3e3aa59503\":[576601,\"0\",\"129240206798782768\"],\"0xb069d59fddfe8e2e6e624951e306d4fdc056fa82\":[629641,\"0\",\"139793528186086064\"],\"0x4e227d29b33b77113f84bcc189a6f886755a1f24\":[626063,\"0\",\"138936231385911472\"],\"0x3eee269d2e9c95584a9be30825ec38de2d9eef51\":[2331273,\"44997145407420\",\"0\"],\"0x4cca994645c406c709ce712960004d11c40a9282\":[536664,\"0\",\"116898924317496864\"],\"0xbc35b29e6100ea08f49a39cb0e4592d8425aa74e\":[1214656,\"23213135644628\",\"0\"],\"0x478ce70159a534634b4a0cead98210a219409232\":[1419515,\"27099454799911\",\"0\"],\"0xe63b50b44d18a63fcfc47f191837b49b046b6b18\":[550897,\"0\",\"116828943724200768\"],\"0x62db315a178b91ea3a7b82eb6aac5d21580ca709\":[533797,\"0\",\"107511961923172096\"],\"0x479dfb03cddea20dc4e8788b81fd7c7a08fd3555\":[578356,\"0\",\"116011948529830688\"],\"0xc2075702490f0426e84e00d8b328119027813ac5\":[643835,\"0\",\"126034146869337360\"],\"0x81d837437fd18736ffd3b5c9a5a2aa835c7637e7\":[645895,\"0\",\"124975749954712448\"],\"0x597ef18ce53fb03a43b740ab361e36d5eb69339d\":[556304,\"0\",\"106746758072508736\"],\"0x6fe4b79ff8f6be2d28f05a09e59652626e64a388\":[1404592,\"23636423988603\",\"0\"],\"0x978ba3517d1f0ffd8758b2e0d2187e7f63342421\":[615527,\"0\",\"116449631196016704\"],\"0xd5be6a05b45aed524730b6d1cc05f59b021f6c87\":[630573,\"0\",\"118238203628967696\"],\"0xa198789952068ed1f1e55a66ff8ef8641915f992\":[613189,\"0\",\"112365787436160032\"],\"0x8d867bef70c6733ff25cc0d1caa8aa6c38b24817\":[584862,\"0\",\"104518724853981776\"],\"0xef346c46d648e654727b8280676e64bdf8e5654d\":[571556,\"0\",\"98006767753668208\"],\"0x8abf0a7e4b59ace59cb214fcb158285cd7cf7c3f\":[586761,\"0\",\"96457954107245264\"],\"0xbe6228125448e40f5dcbb2dbdf7ff3f5721000b4\":[578344,\"0\",\"94731754420166128\"],\"0x9d81d64a0e17d02ea8fd962fa13f4b89146d9a43\":[563754,\"0\",\"81185929425425616\"],\"0x8f5e52be9b7bde850ba13e40284f63f14677058f\":[616588,\"0\",\"78016133538497952\"],\"0xad6d1a4b1b2f33712a8b18bedc95c0a1f9832269\":[578356,\"0\",\"61600008684612024\"],\"0xd8b712d29381748db89c36bca0138d7c75866ddf\":[577087,\"0\",\"59021997356650584\"],\"0x15f5afe9d57e1c0321fc875a9c9bb5170fdf4b0d\":[1539641,\"11169182780223\",\"0\"],\"0xf61f22a1c79946932ebc3465cb5b3042dd5f1859\":[1120814,\"7571379453074\",\"0\"],\"0xb52d57d928f6ef6a4d212caf6b9d4d4816358b37\":[582150,\"0\",\"27981222493403868\"],\"0xecbcf829742987c0600e0ee1117a32d09451882e\":[692524,\"0\",\"31249442420345000\"],\"0xf3f6d6d412a77b680ec3a5e35ebb11bbec319739\":[528697,\"0\",\"21899292371194224\"],\"0x46b17b13490ff4dcd435d5d06f9bf8649e2911aa\":[594883,\"0\",\"23879681393681912\"],\"0xf69fb60b79e463384b40dbfdfb633ab5a863c9a2\":[604234,\"0\",\"17977297526950392\"],\"0xef861171cd2789fe2a4f3941be75a20cd4c4ec40\":[550570,\"0\",\"5751152185257603\"],\"0x016c0930757671358eda5704ac0c156cec70ec30\":[595373,\"0\",\"511964347711776\"]}")
+        # Pre-warm remote strategy storage one harvest at a time before full
+        # Safe calls, and recover exact caller payouts at the same pinned block.
         selector=subprocess.check_output(["cast","sig","strategy()"],text=True).strip()
         rows=[]; invalid=[]
         for k,target,vault,name in INVENTORY:
-            if k=="B" and call(vault,selector)[-40:]!=prefix(target):
-                invalid.append({"target":target,"why":"strategy changed"});continue
-            gas,*old=weights[target];pay=list(map(int,old));val=usd(pay)
-            rows.append({"kind":k,"target":target,"name":name,"gas":gas,"usd":val,"payout":pay,"usdPerGas":val/gas})
+            row,why=quote(k,target,vault,selector)
+            if row is None:
+                invalid.append({"target":target,"why":why});continue
+            rows.append(dict(row,kind=k,target=target,name=name))
         assert rows and len(rows)+len(invalid)==len(INVENTORY)
         rows.sort(key=lambda q:(-q["usdPerGas"],-q["usd"],q["target"]))
         print("HARVEST_RANK",json.dumps({"block":CHAIN_PIN,"evaluated":len(INVENTORY),"candidatePositive":len(rows),"top":rows[:5]}),flush=True)
