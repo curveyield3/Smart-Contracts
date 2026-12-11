@@ -229,7 +229,7 @@ jq -c '{stage:"cutover",gasUsed,transactionHash}' <<<"$receipt"
 # The separate fork executions generated and checked the three component payloads.
 # Now rewind all of them, flatten only the inner calls into a single full MultiSend,
 # and use the real Safe path before the investor lifecycle below.
-combined_raw=$(python3 - <<'PY'
+python3 - <<'PY'
 from pathlib import Path
 names=("cywbtc-deploy-1-calldata.txt","cywbtc-deploy-2-calldata.txt","market7-accounting-safe-calldata.txt")
 out=[]
@@ -242,13 +242,39 @@ for name in names:
     chunk=arg[128:128+2*size]
     assert len(chunk)==2*size
     out.append(chunk)
-print("0x"+"".join(out))
+raw="".join(out)
+data="0x8d80ff0a"+f"{32:064x}{len(raw)//2:064x}"+raw.ljust((len(raw)+63)//64*64,"0")
+Path("out/cywbtc-single-safe-calldata.txt").write_text(data+"\n")
 PY
-)
-combined=$(cast calldata 'multiSend(bytes)' "$combined_raw")
 rpc evm_revert "$rollout_snapshot" | jq -e '. == true' >/dev/null
 : > out/staged-fork-receipts.ndjson
-receipt=$(safe_run "$full_multi" "$combined")
+# The combined calldata exceeds Linux's single argv limit. Build Safe ABI
+# calldata from the file and submit to the impersonated localhost Anvil only.
+whole_tx=$(python3 - "$local_rpc" "$owner" "$safe" "$full_multi" "$sig" <<'PY'
+from pathlib import Path
+from urllib.request import Request, urlopen
+import json, sys
+url,owner,safe,multi,sig=sys.argv[1:]
+assert url=="http://127.0.0.1:18547"
+def word(n): return f"{n:064x}"
+def addr(n): return n.removeprefix("0x").rjust(64,"0")
+def dyn(n):
+    n=n.removeprefix("0x")
+    return word(len(n)//2)+n.ljust((len(n)+63)//64*64,"0")
+payload=dyn(Path("out/cywbtc-single-safe-calldata.txt").read_text().strip())
+signature=dyn(sig)
+args=addr(multi)+word(0)+word(320)+word(1)+word(0)+word(0)+word(0)+word(0)+word(0)+word(320+len(payload)//2)
+params=[{"from":owner,"to":safe,"gas":hex(16000000),"data":"0x6a761202"+args+payload+signature}]
+req=Request(url,data=json.dumps({"jsonrpc":"2.0","id":1,"method":"eth_sendTransaction","params":params}).encode(),headers={"Content-Type":"application/json"})
+with urlopen(req,timeout=40) as response:
+    result=json.load(response)
+assert "result" in result,result
+print(result["result"])
+PY
+)
+receipt=$(cast receipt "$whole_tx" --rpc-url "$local_rpc" --json)
+jq -e --arg safe "$safe" --arg topic "$success_topic" '.status == "0x1" and any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$topic))' <<<"$receipt" >/dev/null
+jq -c '{transactionHash,blockNumber,gasUsed,status}' <<<"$receipt" >> out/staged-fork-receipts.ndjson
 gashex=$(jq -r .gasUsed <<<"$receipt")
 test "$((gashex))" -le 16000000
 for file in out/cywbtc-deploy-1-addresses.tsv out/cywbtc-deploy-2-addresses.tsv; do
@@ -389,8 +415,7 @@ echo "Unfunded FXMint exit finished after $n individually mined advances; shares
     test "$(cast code --rpc-url "$local_rpc" "$predicted")" != 0x
   done < "$file"
 done
-printf '%s\n' "$combined" > out/cywbtc-single-safe-calldata.txt
-printf 'Verified exact single Safe rollout: gas=%s calldataHash=%s\n' "$((gashex))" "$(cast keccak "$combined")"
+printf 'Verified exact single Safe rollout: gas=%s calldataHash=%s\n' "$((gashex))" "$(cast keccak < out/cywbtc-single-safe-calldata.txt)"
 
 for market in 16 17 49; do
   test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' "$market")" = 0
