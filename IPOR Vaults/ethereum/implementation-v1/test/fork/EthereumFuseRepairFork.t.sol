@@ -19,7 +19,7 @@ interface IRepairVault {
     function execute(FuseAction[] calldata actions) external;
     function addFuses(address[] calldata fuses) external;
     function grantMarketSubstrates(uint256 marketId, bytes32[] calldata substrates) external;
-    function totalAssets() external view returns (uint256);
+    function getMarketSubstrates(uint256 marketId) external view returns (bytes32[] memory);
 }
 interface IRepairOracle {
     function getAssetPrice(address token) external view returns (uint256, uint256);
@@ -76,14 +76,20 @@ contract EthereumFuseRepairForkTest {
     function test_FxMintOwnedPositionMatchesExistingNetAccounting() public {
         FXMintActionFuse action = new FXMintActionFuse(POOL, MANAGER, WBTC, VAULT);
         FXMintBalanceFuse candidate = new FXMintBalanceFuse(VAULT, POOL, WBTC, FXUSD);
-        require(_balance(address(candidate)) == _balance(OLD_FX), "empty position mismatch");
+        uint256 beforeValue = _balance(OLD_FX);
         bytes32[] memory substrate = new bytes32[](1);
         substrate[0] = bytes32(uint256(uint160(POOL)));
         vm.prank(SAFE);
         IRepairVault(VAULT).grantMarketSubstrates(49, substrate);
-        _register(address(action));
-        _execute(address(action), abi.encodeCall(FXMintActionFuse.openNewPosition, ()));
-        uint256 id = abi.decode(IRepairVault(VAULT).read(address(candidate), abi.encodeCall(FXMintBalanceFuse.positionId, ())).data, (uint256));
+        bytes32[] memory granted = IRepairVault(VAULT).getMarketSubstrates(49);
+        require(granted.length == 1 && granted[0] == substrate[0], "native substrate grant readback");
+        require(_balance(address(candidate)) == beforeValue, "pre-existing position mismatch");
+        uint256 id = _positionId(candidate);
+        if (beforeValue == 0) {
+            _register(address(action));
+            _execute(address(action), abi.encodeCall(FXMintActionFuse.openNewPosition, ()));
+            id = _positionId(candidate);
+        }
         require(IRepairPosition(POOL).ownerOf(id) == VAULT, "lost position");
         (uint256 collateral, uint256 debt) = IRepairPosition(POOL).getPosition(id);
         require(collateral > 0 && debt > 0, "nonzero collateral and debt required");
@@ -98,6 +104,10 @@ contract EthereumFuseRepairForkTest {
         uint256 shares = IERC20(FXSP).balanceOf(VAULT);
         _execute(address(fuse), abi.encodeCall(ConvexFXGaugeSupplyFuse.exit, (ConvexFXGaugeSupplyFuseExitData(GAUGE, 1))));
         require(IERC20(FXSP).balanceOf(VAULT) == shares, "empty exit changed balance");
+    }
+
+    function _positionId(FXMintBalanceFuse fuse) private view returns (uint256) {
+        return abi.decode(IRepairVault(VAULT).read(address(fuse), abi.encodeCall(FXMintBalanceFuse.positionId, ())).data, (uint256));
     }
 
     function _register(address fuse) private {
