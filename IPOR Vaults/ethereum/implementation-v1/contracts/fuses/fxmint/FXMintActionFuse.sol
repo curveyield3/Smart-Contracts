@@ -6,7 +6,6 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IFuseCommon} from "../IFuseCommon.sol";
 import {FXMintPositionStorage} from "./FXMintBalanceFuse.sol";
 import {PlasmaVaultConfigLib} from "../../libraries/PlasmaVaultConfigLib.sol";
-import {PlasmaVaultLib} from "../../libraries/PlasmaVaultLib.sol";
 
 interface IFXMintCollateralManager {
     function operate(address pool, uint256 positionId, int256 collateralDelta, int256 debtDelta, bool useStable)
@@ -20,6 +19,10 @@ interface IFXMintCollateralPool {
     function getPosition(uint256 positionId) external view returns (uint256 collateral, uint256 debt);
 }
 interface IFXMintRiskManager {
+    function VERSION() external view returns (address);
+    function VAULT() external view returns (address);
+    function POOL() external view returns (address);
+    function FXMINT_ACTION_FUSE() external view returns (address);
     function validateCollateralExit(uint256 positionId) external view;
 }
 
@@ -35,6 +38,11 @@ contract FXMintActionFuse is IFuseCommon {
     address public immutable WBTC;
     address public immutable FXUSD;
     address public immutable VAULT;
+
+    // High 96 bits identify manager configuration; low 160 bits hold its address.
+    // The native, zero-extended pool address remains a distinct substrate.
+    uint96 public constant RISK_MANAGER_SUBSTRATE_TAG =
+        uint96(bytes12(keccak256("curveyield.cywbtc.fxmint.risk-manager.v1")));
 
     uint256 private constant INITIAL_WBTC = 1; // one satoshi
     uint256 private constant INITIAL_FXUSD = 1e11; // 0.0000001 fxUSD
@@ -108,7 +116,7 @@ contract FXMintActionFuse is IFuseCommon {
         if (msg.sender != VAULT) revert OnlyRegisteredRiskManager();
         if (amountFxUSD > uint256(type(int256).max)) revert InvalidAmount();
         _supply(positionId, amountWBTC, int256(amountFxUSD));
-        if (amountFxUSD != 0) IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
+        if (amountFxUSD != 0) IFXMintRiskManager(riskManager()).validateCollateralExit(positionId);
     }
 
     /// @notice Borrow only through the vault-self LTV manager path.
@@ -163,7 +171,7 @@ contract FXMintActionFuse is IFuseCommon {
         uint256 beforeBalance = IERC20(WBTC).balanceOf(address(this));
         IFXMintCollateralManager(MANAGER).operate(POOL, positionId, -int256(amountWBTC), 0, false);
         // The v24 manager enforces its own withdrawal-specific LTV on internal exits.
-        if (msg.sender != VAULT) IFXMintRiskManager(_riskManager()).validateCollateralExit(positionId);
+        if (msg.sender != VAULT) IFXMintRiskManager(riskManager()).validateCollateralExit(positionId);
         received = IERC20(WBTC).balanceOf(address(this)) - beforeBalance;
         if (received < minReceived) revert InsufficientReceived(received, minReceived);
         emit FXMintCollateralRemoved(VERSION, positionId, received);
@@ -202,7 +210,7 @@ contract FXMintActionFuse is IFuseCommon {
         // from vault-self is additionally permitted only while fewer than 0.0002 shares remain.
         if (!(msg.sender == VAULT && collateralDelta == type(int256).min &&
             debtDelta == type(int256).min && IERC20(VAULT).totalSupply() < 2_000_000) &&
-            msg.sender != _riskManager()) revert OnlyRegisteredRiskManager();
+            msg.sender != riskManager()) revert OnlyRegisteredRiskManager();
         _onlyOwned(positionId);
         uint256 beforeWBTC = IERC20(WBTC).balanceOf(address(this));
         uint256 beforeFXUSD = IERC20(FXUSD).balanceOf(address(this));
@@ -213,12 +221,22 @@ contract FXMintActionFuse is IFuseCommon {
         if (spent > maxSpentFXUSD) revert ExcessiveRepayment(spent, maxSpentFXUSD);
     }
 
-    /// @dev Reuse the native IPOR instant-withdraw configuration. The cyWBTC
-    ///      configuration registers the LTV manager as its first liquidity fuse.
-    function _riskManager() private view returns (address) {
-        address[] memory fuses = PlasmaVaultLib.getInstantWithdrawalFuses();
-        if (fuses.length == 0) revert RiskManagerNotConfigured();
-        return fuses[0];
+    /// @notice The vault administrator grants one typed risk-manager substrate for this pool.
+    /// @dev Never derive scheduled settlement authority from the liquidity queue or caller input.
+    function riskManager() public view returns (address manager) {
+        if (address(this) != VAULT) revert IncorrectExecutionContext();
+        bytes32[] memory substrates = PlasmaVaultConfigLib.getMarketSubstrates(MARKET_ID);
+        for (uint256 i; i < substrates.length; ++i) {
+            uint256 entry = uint256(substrates[i]);
+            if (uint96(entry >> 160) != RISK_MANAGER_SUBSTRATE_TAG) continue;
+            address candidate = address(uint160(entry));
+            if (manager != address(0) || candidate.code.length == 0) revert RiskManagerNotConfigured();
+            manager = candidate;
+        }
+        if (manager == address(0)) revert RiskManagerNotConfigured();
+        IFXMintRiskManager config = IFXMintRiskManager(manager);
+        if (config.VERSION() != manager || config.VAULT() != VAULT || config.POOL() != POOL ||
+            config.FXMINT_ACTION_FUSE() != VERSION) revert RiskManagerNotConfigured();
     }
 
     function _requirePool() private view {

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
+import {FXMintInstantWithdrawFuse} from "../../contracts/fuses/fxmint/FXMintInstantWithdrawFuse.sol";
+import {FXMintLTVManager} from "../../contracts/fuses/fxmint/FXMintLTVManager.sol";
+import {InstantWithdrawalFusesParamsStruct} from "../../contracts/libraries/PlasmaVaultLib.sol";
 import {FXMintActionFuse} from "../../contracts/fuses/fxmint/FXMintActionFuse.sol";
 import {FXMintBalanceFuse} from "../../contracts/fuses/fxmint/FXMintBalanceFuse.sol";
 import {FxSPCurveBalanceFuse} from "../../contracts/fuses/fxsp/FxSPCurveBalanceFuse.sol";
@@ -19,6 +22,8 @@ interface IRepairVault {
     function read(address fuse, bytes memory data) external view returns (ReadResult memory);
     function execute(FuseAction[] calldata actions) external;
     function addFuses(address[] calldata fuses) external;
+    function configureInstantWithdrawalFuses(InstantWithdrawalFusesParamsStruct[] calldata fuses) external;
+    function getInstantWithdrawalFuses() external view returns (address[] memory);
     function addBalanceFuse(uint256 marketId, address fuse) external;
     function isBalanceFuseSupported(uint256 marketId, address fuse) external view returns (bool);
     function updateMarketsBalances(uint256[] calldata ids) external returns (uint256);
@@ -160,6 +165,66 @@ contract EthereumFuseRepairForkTest {
         vault.updateMarketsBalances(ids);
         for (uint256 i; i < ids.length; ++i) require(vault.totalAssetsInMarket(ids[i]) == marketsBefore[i], "market asset cache changed");
         require(vault.totalAssets() == assetsBefore && IERC20(VAULT).totalSupply() == sharesBefore, "assets or share supply changed");
+    }
+
+    function test_FxMintRiskAuthorityIndependentOfNativeQueue() public {
+        FXMintActionFuse action = new FXMintActionFuse(POOL, MANAGER, WBTC, VAULT);
+        FXMintLTVManager.Addresses memory deps;
+        deps.vault = VAULT;
+        deps.owner = SAFE;
+        deps.positionRegistry = OLD_FX;
+        deps.fxMintPool = POOL;
+        deps.poolManager = MANAGER;
+        deps.wbtc = WBTC;
+        deps.fxusd = FXUSD;
+        deps.fxMintActionFuse = address(action);
+        deps.fxsp = FXSP;
+        deps.convexGauge = GAUGE;
+        // This test covers the queue and risk-manager binding only; no strategy leg runs.
+        FXMintLTVManager ltv = new FXMintLTVManager(deps, FXMintLTVManager(UPDATER).targetLtvWad());
+        FXMintInstantWithdrawFuse instant = new FXMintInstantWithdrawFuse(VAULT, address(ltv));
+        IRepairVault vault = IRepairVault(VAULT);
+        bytes memory readRisk = abi.encodeCall(FXMintActionFuse.riskManager, ());
+        (bool ok,) = address(vault).staticcall(abi.encodeCall(IRepairVault.read, (address(action), readRisk)));
+        require(!ok, "old queue entry still defines authority");
+
+        bytes32[] memory substrates = new bytes32[](2);
+        substrates[0] = bytes32(uint256(uint160(POOL)));
+        substrates[1] = _riskSubstrate(action, address(ltv));
+        vm.prank(SAFE);
+        vault.grantMarketSubstrates(49, substrates);
+        require(abi.decode(vault.read(address(action), readRisk).data, (address)) == address(ltv), "wrong native binding");
+
+        _register(address(instant));
+        InstantWithdrawalFusesParamsStruct[] memory queue = new InstantWithdrawalFusesParamsStruct[](1);
+        queue[0] = InstantWithdrawalFusesParamsStruct(address(instant), new bytes32[](1));
+        vm.prank(SAFE);
+        vault.configureInstantWithdrawalFuses(queue);
+        address[] memory installed = vault.getInstantWithdrawalFuses();
+        require(installed.length == 1 && installed[0] == address(instant), "native queue not updated");
+        require(abi.decode(vault.read(address(action), readRisk).data, (address)) == address(ltv), "changed settlement authority");
+
+        _checkQueueNoOp(instant, queue[0].params);
+
+        substrates[1] = _riskSubstrate(action, UPDATER);
+        vm.prank(SAFE);
+        vault.grantMarketSubstrates(49, substrates);
+        (ok,) = address(vault).staticcall(abi.encodeCall(IRepairVault.read, (address(action), readRisk)));
+        require(!ok, "manager with wrong action accepted");
+    }
+
+    function _checkQueueNoOp(FXMintInstantWithdrawFuse instant, bytes32[] memory params) private {
+        bytes memory payload = abi.encodeCall(FXMintInstantWithdrawFuse.instantWithdraw, (params));
+        (bool ok,) = address(instant).call(payload);
+        require(!ok, "direct call accepted");
+        // A zero-size request executes in the real vault with no lending operation.
+        uint256 idleBefore = IERC20(WBTC).balanceOf(VAULT);
+        _execute(address(instant), payload);
+        require(IERC20(WBTC).balanceOf(VAULT) == idleBefore, "zero request changed assets");
+    }
+
+    function _riskSubstrate(FXMintActionFuse action, address manager) private view returns (bytes32) {
+        return bytes32((uint256(action.RISK_MANAGER_SUBSTRATE_TAG()) << 160) | uint256(uint160(manager)));
     }
 
     function _positionId(FXMintBalanceFuse fuse) private view returns (uint256) {
