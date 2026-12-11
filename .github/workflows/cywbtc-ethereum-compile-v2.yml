@@ -60,8 +60,108 @@ jobs:
           cyWBTCHarvestFuse 0x6e1f95f26a6dd3c60268ac9415c25a9fafa4df75
           cyWBTCPublicActionFuse 0xa80eb4f658690f0e003fdf574e5000181f6e4894
           TARGETS
+      - name: Qualify fxWBTC metadata replacement on pinned live vault
+        if: ${{ contains(github.event.head_commit.message, '[fxwbtc-label]') }}
+        working-directory: 'IPOR Vaults/ethereum/implementation-v1'
+        env:
+          ETH_FORK_RPC: ${{ secrets.ETHEREUM_FORK_RPC_URL }}
+        run: |
+          set -Eeuo pipefail
+          height=26609221
+          rpcurl=http://127.0.0.1:18549
+          expected=0x60aff26588941570a36b4f2f537decda487af7c2b6cd1f62f04c182b127241f9
+          for ep in "$ETH_FORK_RPC" https://ethereum-rpc.publicnode.com https://eth.drpc.org; do
+            if [ -n "$ep" ] && got=$(cast rpc --rpc-url "$ep" eth_getBlockByNumber 0x1960645 false 2>/dev/null | jq -r '.hash') && [ "$got" = "$expected" ]; then break; fi
+          done
+          test "$got" = "$expected"
+          anvil --host 127.0.0.1 --port 18549 --fork-url "$ep" --fork-block-number "$height" --chain-id 1 --silent > "$RUNNER_TEMP/fxwbtc-label-anvil.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if cast chain-id --rpc-url "$rpcurl" >/dev/null 2>&1; then break; fi
+            sleep .5
+          done
+          rpc(){ cast rpc --rpc-url "$rpcurl" "$@"; }
+          call(){ cast call --rpc-url "$rpcurl" "$@"; }
+          one(){ call "$@" | awk 'NR == 1 {print $1}'; }
+          test "$(rpc eth_getBlockByNumber 0x1960645 false | jq -r .hash)" = "$expected"
+          safe=0x47623c62f281807d615eeb4a2ceee9d97f9d3c49
+          owner=0x0b0f96d1d0c9eef6265285f33056ed46eab05825
+          v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
+          old=0xa1d95ab58f8253cd1e64d074b910b584efe0e07e
+          oracle=0xf6b4484a3e1d727059a930ed9972e125bf8d6901
+          multi=0xa238cbeb142c10ef7ad8442c6d1f9e89e07e7761
+          createcall=0x9b35af71d77eaf8d7e40252370304687390a1a52
+          zero=0x0000000000000000000000000000000000000000
+          pool=0xab709e26fa6b0a30c119d8c55b887ded24952473
+          wbtc=0x2260fac5e5542a773aa44fbcfedf7c193bc2c599
+          fxusd=0x085780639cc2cacd35e474e71f4d000e2405d8f6
+          usd=$(one "$oracle" 'getSourceOfAssetPrice(address)(address)' "$old" | tr A-Z a-z)
+          test "$usd" = 0x02b2f2809ce74563cb4b2eca1adafb188e4ed8d7
+          test "$(one "$safe" 'nonce()(uint256)')" = 80
+          nav=$(one "$v" 'totalAssets()(uint256)')
+          supply=$(one "$v" 'totalSupply()(uint256)')
+          m7=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)
+          net=$(one "$old" 'balanceOf(address)(uint256)' "$v")
+          test "$net" != 0
+          slots=$(call "$v" "$(cast calldata 'getMarketSubstrates(uint256)' 7)")
+          code=$(forge inspect FXMintNetEquityAccountingAdapter bytecode)
+          args=$(cast abi-encode 'f(address,address,address,address)' "$v" "$pool" "$wbtc" "$fxusd")
+          code+="${args#0x}"
+          salt=$(cast keccak 'CYWBTC-fxWBTC-label-v1:FXMintNetEquityAccountingAdapter')
+          hash=$(cast keccak "0xff${safe#0x}${salt#0x}$(cast keccak "$code" | cut -c3-)")
+          fresh="0x${hash: -40}"
+          test "$(cast code --rpc-url "$rpcurl" "$fresh")" = 0x
+          newslots=$(python3 - "$slots" "$old" "$fresh" <<'PY'
+          import sys
+          r, old, new = [x[2:].lower() for x in sys.argv[1:]]
+          assert int(r[:64],16)==32
+          n=int(r[64:128],16)
+          words=[r[128+i*64:192+i*64] for i in range(n)]
+          assert len(r)==128+n*64 and words.count(old.rjust(64,"0"))==1
+          print("["+",".join("0x"+(new.rjust(64,"0") if w==old.rjust(64,"0") else w) for w in words)+"]")
+          PY
+          )
+          init=$(cast calldata 'performCreate2(uint256,bytes,bytes32)' 0 "$code" "$salt")
+          feed=$(cast calldata 'setAssetsPriceSources(address[],address[])' "[$fresh]" "[$usd]")
+          market49=$(cast calldata 'addBalanceFuse(uint256,address)' 49 "$fresh")
+          market7=$(cast calldata 'grantMarketSubstrates(uint256,bytes32[])' 7 "$newslots")
+          refresh=$(cast calldata 'updateMarketsBalances(uint256[])' '[7,49]')
+          raw=$(python3 - "$createcall" "$init" "$oracle" "$feed" "$v" "$market49" "$v" "$market7" "$v" "$refresh" <<'PY'
+          import sys
+          a=sys.argv[1:]
+          print("0x"+"".join(("01" if i==0 else "00")+a[i][2:]+"0"*64+f"{len(a[i+1][2:])//2:064x}"+a[i+1][2:] for i in range(0,len(a),2)))
+          PY
+          )
+          payload=$(cast calldata 'multiSend(bytes)' "$raw")
+          mkdir -p out/fxwbtc-label
+          printf '%s\n' "$payload" > out/fxwbtc-label/safe-calldata.txt
+          printf '%s\n' "$fresh" > out/fxwbtc-label/adapter-address.txt
+          test "$(rpc anvil_impersonateAccount "$owner")" = null || true
+          rpc anvil_setBalance "$owner" 0x56bc75e2d63100000 >/dev/null
+          sig="0x$(printf '%064s' "${owner#0x}" | tr ' ' 0)$(printf '%064d' 0)01"
+          receipt=$(cast send --rpc-url "$rpcurl" --unlocked --from "$owner" --gas-limit 3000000 --json "$safe" \
+            'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)' "$multi" 0 "$payload" 1 0 0 0 "$zero" "$zero" "$sig")
+          jq -e --arg success "$(cast keccak 'ExecutionSuccess(bytes32,uint256)')" --arg safe "$safe" \
+            '.status=="0x1" and any(.logs[]; ((.address|ascii_downcase)==$safe and .topics[0]==$success))' <<<"$receipt" >/dev/null
+          printf '%s\n' "$receipt" > out/fxwbtc-label/fork-receipt.json
+          test "$(one "$fresh" 'name()(string)' | tr -d '"')" = fxWBTC
+          test "$(one "$fresh" 'symbol()(string)' | tr -d '"')" = fxWBTC
+          test "$(one "$fresh" 'decimals()(uint8)')" = 18
+          test "$(one "$fresh" 'balanceOf(address)(uint256)' "$v")" = "$net"
+          test "$(one "$fresh" 'balanceOf(address)(uint256)' "$owner")" = 0
+          test "$(one "$fresh" 'balanceOf()(uint256)')" = 0
+          test "$(one "$v" 'totalAssets()(uint256)')" = "$nav"
+          test "$(one "$v" 'totalSupply()(uint256)')" = "$supply"
+          test "$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 7)" = "$m7"
+          test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 49 "$fresh")" = true
+          test "$(one "$v" 'isBalanceFuseSupported(uint256,address)(bool)' 49 "$old")" = false
+          test "$(one "$oracle" 'getSourceOfAssetPrice(address)(address)' "$fresh" | tr A-Z a-z)" = "$usd"
+          groups=$(call "$v" "$(cast calldata 'getMarketSubstrates(uint256)' 7)")
+          test "$groups" = "$(cast abi-encode 'f(bytes32[])' "$newslots")"
+          printf 'fxWBTC adapter %s; net USD WAD unchanged %s; NAV %s; supply %s; market 7 %s; Safe gas %s.\n' "$fresh" "$net" "$nav" "$supply" "$m7" "$(jq -r .gasUsed <<<"$receipt")"
       - name: Qualify fuse accounting on isolated pinned Ethereum fork
-        if: ${{ !contains(github.event.head_commit.message, '[etherscan-inputs]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[etherscan-inputs]') && !contains(github.event.head_commit.message, '[fxwbtc-label]') }}
         working-directory: 'IPOR Vaults/ethereum/implementation-v1'
         env:
           ETH_FORK_RPC: ${{ secrets.ETHEREUM_FORK_RPC_URL }}

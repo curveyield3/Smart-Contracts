@@ -9,8 +9,8 @@ import {ConvexFXGaugeSupplyFuse} from "./convex/ConvexFXGaugeSupplyFuse.sol";
 /// @dev Same NFT-accounting pattern as cyavKAT. The existing net-equity reader
 ///      still executes in the vault's storage context. Its former market 49 accrual is zero.
 contract FXMintNetEquityAccountingAdapter is FXMintBalanceFuse {
-    string public constant name = "FXMint Net Equity";
-    string public constant symbol = "FXMint NAV";
+    string public constant name = "fxWBTC";
+    string public constant symbol = "fxWBTC";
     uint8 public constant decimals = 18;
 
     constructor(address vault_, address pool_, address wbtc_, address fxusd_)
