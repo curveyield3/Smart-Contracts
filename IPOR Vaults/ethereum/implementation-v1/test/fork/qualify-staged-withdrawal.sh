@@ -21,6 +21,11 @@ test "$observed" = "$expected"
 v=0x45849ce33dd49db664d37af44d0e0aa3d3dd61de
 safe=0x47623c62f281807d615eeb4a2ceee9d97f9d3c49
 old=0x4cc90788595992917f2c0177a8f83ba90f911fc8
+old_action=0xc50ecef96d6ffe39c9424b364418a00e8f87080c
+old_convex=0x5b27faf11abbbb814160364690177c7be6b1a9e0
+old_harvest=0x817fbed2548b2ec7c01d8976dd32b7a88372eca6
+old_migrate=0x8131a05c7480d80092feb847c911b230dfb39d33
+fxn=0x365accfca291e7d3914637abf1f7635db165bb09
 wm=0xbd48c3b8e4368dc97c27b2206a6c79fa3c9e16b8
 access=0x63de0303fddf536c775c1006b8c8395333658b3f
 oracle=0xf6b4484a3e1d727059a930ed9972e125bf8d6901
@@ -78,13 +83,15 @@ ltv=$(create FXMintLTVManager \
   "($v,$safe,$bal,$pool,$pm,$wbtc,$fxusd,$act,$fxsp_act,$fxsp,$ca,$gauge,$swap,$router,$usdc,$wm)" \
   "$(one "$old" 'targetLtvWad()(uint256)')")
 instant=$(create FXMintInstantWithdrawFuse 'f(address,address)' "$v" "$ltv")
-dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$zero")
+harvest=$(create cyWBTCHarvestFuse 'f(address,address,address,address)' "$ltv" "$ca" "$swap" "$fxn")
+migrate=$(create cyWBTCMigrateFuse 'f(address,address,address,address,address,address)' "$ltv" "$harvest" "$ca" "$usdc" "$safe" "$swap")
+dispatch=$(create cyWBTCPublicActionFuse 'f(address,address)' "$ltv" "$harvest")
 tag=$(one "$act" 'RISK_MANAGER_SUBSTRATE_TAG()(uint96)')
 risk=$(python3 -c 'import sys; print(f"0x{(int(sys.argv[1])<<160)|int(sys.argv[2],16):064x}")' "$tag" "$ltv")
 echo "Installing native fork configuration"
 tx "$safe" "$oracle" 'setAssetsPriceSources(address[],address[])' "[$fxsp]" "[$feed]" >/dev/null
 tx "$safe" "$v" 'grantMarketSubstrates(uint256,bytes32[])' 49 "[$(cast abi-encode 'f(address)' "$pool"),$risk]" >/dev/null
-tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant]" >/dev/null
+tx "$safe" "$v" 'addFuses(address[])' "[$act,$ca,$ltv,$instant,$harvest,$migrate]" >/dev/null
 for entry in "7:$erc20" "16:$sb" "17:$cb" "49:$bal"; do
   tx "$safe" "$v" 'addBalanceFuse(uint256,address)' "${entry%:*}" "${entry#*:}" >/dev/null
 done
@@ -92,11 +99,30 @@ tx "$safe" "$v" 'configureInstantWithdrawalFuses((address,bytes32[])[])' "[($ins
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 800 "$user" 0 >/dev/null
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 200 "$ltv" 0 >/dev/null
 tx "$safe" "$access" 'grantRole(uint64,address,uint32)' 1000 "$ltv" 0 >/dev/null
+# These guards protect live state in a future configuration. In this pinned
+# replay the old manager has no pending user, no released shares, no fxSP request.
+test "$(one "$old" 'pendingRequest()(address,uint256,uint256,uint256,uint256,uint256,uint256,uint8)')" = "$zero"
+test "$(one "$wm" 'getSharesToRelease()(uint256)')" = 0
+test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
+tx "$safe" "$v" 'removeFuses(address[])' "[$old,$old_action,$old_convex,$old_harvest,$old_migrate]" >/dev/null
+tx "$safe" "$access" 'revokeRole(uint64,address)' 200 "$old" >/dev/null
+tx "$safe" "$access" 'revokeRole(uint64,address)' 1000 "$old" >/dev/null
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$old")" = false
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$old")" = false
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 200 "$dispatch")" = false
+test "$(one "$access" 'hasRole(uint64,address)(bool,uint32)' 1000 "$dispatch")" = false
 tx "$donor" "$wbtc" 'transfer(address,uint256)' "$user" 10000000 >/dev/null
 tx "$user" "$wbtc" 'approve(address,uint256)' "$v" 10000000 >/dev/null
 tx "$user" "$v" 'deposit(uint256,address)' 10000000 "$user" >/dev/null
 tx "$safe" "$v" 'execute((address,bytes)[])' "[($ltv,$(cast calldata 'rebalanceUp(uint256)' 0))]" >/dev/null
 test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" != 0
+# Smoke-test the authorized maintenance path on actual staked holdings while
+# keeping the standalone staged-exit scenario unchanged.
+snapshot=$(rpc evm_snapshot | jq -r '.')
+tx "$safe" "$v" 'execute((address,bytes)[])' "[($harvest,$(cast calldata 'harvest()'))]" >/dev/null
+rpc evm_revert "$snapshot" | jq -e '. == true' >/dev/null
+sed -i '$d' out/staged-fork-receipts.ndjson
+echo 'Rebound harvest succeeded; old roles and fuses retired on the fork.'
 tx "$safe" "$v" 'transfer(address,uint256)' "$user" "$(one "$v" 'balanceOf(address)(uint256)' "$safe")" >/dev/null
 tx "$user" "$wm" 'requestShares(uint256)' "$(one "$v" 'balanceOf(address)(uint256)' "$user")" >/dev/null
 tx "$user" "$v" 'approve(address,uint256)' "$ltv" "$(one "$wm" 'requestInfo(address)(uint256,uint256,bool,uint256)' "$user")" >/dev/null
