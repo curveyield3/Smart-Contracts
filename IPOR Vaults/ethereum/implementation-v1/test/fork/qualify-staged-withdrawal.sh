@@ -124,7 +124,8 @@ tx "$safe" "$v" 'execute((address,bytes)[])' "[($migrate,$(cast calldata 'migrat
 test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$safe")" -gt "$fee_wbtc_before"
 test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = 0
 readarray -t cleared < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' 1005 | awk '{print $1}')
-test "${cleared[0]}" = 0 && test "${cleared[1]}" = 0
+test "${cleared[0]}" = 0
+test "${cleared[1]}" = 0
 rpc evm_revert "$m_snapshot" | jq -e '. == true' >/dev/null
 sed -i "$((m_receipts+1)),\$d" out/staged-fork-receipts.ndjson
 echo 'Rebound dust-share migration settled the existing position and paid the configured receiver.'
