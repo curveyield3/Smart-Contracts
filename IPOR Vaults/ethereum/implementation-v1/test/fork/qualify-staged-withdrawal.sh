@@ -119,10 +119,15 @@ test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" != 0
 # Smoke-test the authorized maintenance path on actual staked holdings while
 # keeping the standalone staged-exit scenario unchanged.
 snapshot=$(rpc evm_snapshot | jq -r '.')
+before_fxn=$(one "$fxn" 'balanceOf(address)(uint256)' "$v")
+before_wbtc=$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")
 tx "$safe" "$v" 'execute((address,bytes)[])' "[($harvest,$(cast calldata 'harvest()'))]" >/dev/null
+after_fxn=$(one "$fxn" 'balanceOf(address)(uint256)' "$v")
+test "$after_fxn" -gt "$before_fxn"
+test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$v")" = "$before_wbtc"
 rpc evm_revert "$snapshot" | jq -e '. == true' >/dev/null
 sed -i '$d' out/staged-fork-receipts.ndjson
-echo 'Rebound harvest succeeded; old roles and fuses retired on the fork.'
+echo 'Sub-satoshi harvest retained claimed FXN; old roles and fuses retired on the fork.'
 tx "$safe" "$v" 'transfer(address,uint256)' "$user" "$(one "$v" 'balanceOf(address)(uint256)' "$safe")" >/dev/null
 tx "$user" "$wm" 'requestShares(uint256)' "$(one "$v" 'balanceOf(address)(uint256)' "$user")" >/dev/null
 tx "$user" "$v" 'approve(address,uint256)' "$ltv" "$(one "$wm" 'requestInfo(address)(uint256,uint256,bool,uint256)' "$user")" >/dev/null

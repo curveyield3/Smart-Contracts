@@ -25,6 +25,11 @@ contract cyWBTCHarvestFuse is IFuseCommon {
 
     error IncorrectExecutionContext();
 
+    // The verified OmniRouter raises this only when the route-protected
+    // minimum output rounds to zero in the target token's native units.
+    bytes4 private constant ROUTER_DUST_MINIMUM = bytes4(keccak256("ErrDustMinimum()"));
+    event HarvestDeferredBelowSwapMinimum(uint256 fxnRetained);
+
     constructor(address manager_, address convexFuse_, address swapFuse_, address fxn_) {
         VERSION = address(this);
         LTV_MANAGER = FXMintLTVManager(manager_);
@@ -46,6 +51,13 @@ contract cyWBTCHarvestFuse is IFuseCommon {
         FuseAction[] memory actions = new FuseAction[](compound ? 2 : 1);
         actions[0] = FuseAction(SWAP_FUSE, LTV_MANAGER.swapData(FXN, WBTC, amount));
         if (compound) actions[1] = FuseAction(address(LTV_MANAGER), abi.encodeCall(FXMintLTVManager.rebalanceUp, (0)));
-        IFXMintManagerVault(VAULT).executeInternal(actions);
+        try IFXMintManagerVault(VAULT).executeInternal(actions) {} catch (bytes memory reason) {
+            // Keep the claimed FXN in the vault (market 7) for the next harvest.
+            // Never swallow slippage, oracle, or any unrelated execution failure.
+            if (reason.length != 4 || bytes4(reason) != ROUTER_DUST_MINIMUM) {
+                assembly ("memory-safe") { revert(add(reason, 32), mload(reason)) }
+            }
+            emit HarvestDeferredBelowSwapMinimum(amount);
+        }
     }
 }
