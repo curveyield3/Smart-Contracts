@@ -203,6 +203,8 @@ advance() {
   receipt=$(tx "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user")
   jq -c '.logs[]' <<<"$receipt" >> out/staged-fork-withdraw-logs.ndjson
 }
+before_16=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 16)
+before_17=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 17)
 advance
 readarray -t before < <(pending)
 test "${before[0],,}" = "$user"
@@ -213,13 +215,16 @@ id=${before[2]}
 readarray -t queued < <(call "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v" | awk '{print $1}')
 test "${queued[0]}" = "${before[5]}"
 test "${queued[1]}" = "${before[6]}"
+held_during_cooldown=$(one "$fxsp" 'balanceOf(address)(uint256)' "$v")
+cooldown_16=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 16)
+cooldown_17=$(one "$v" 'totalAssetsInMarket(uint256)(uint256)' 17)
+python3 -c 'import sys; held,locked,b16,b17,a16,a17=map(int,sys.argv[1:]); assert held >= locked > 0 and b17 > 0 and a16 > b16 and a17 == 0 and abs((b16+b17)-(a16+a17)) <= 1, (held,locked,b16,b17,a16,a17)' "$held_during_cooldown" "${queued[0]}" "$before_16" "$before_17" "$cooldown_16" "$cooldown_17"
+printf 'Cooldown accounting: held/locked fxSP raw=%s/%s, market 16/17 cached WBTC sats %s/%s -> %s/%s (rounding <= 1 sat).\n' "$held_during_cooldown" "${queued[0]}" "$before_16" "$before_17" "$cooldown_16" "$cooldown_17"
 request_time_hex=$(rpc eth_getBlockByNumber latest false | jq -r .timestamp)
 test "$((queued[1] - request_time_hex))" -ge 3600
-set +e
-early=$(call --from "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user" 2>&1)
-early_rc=$?
-set -e
-test "$early_rc" != 0
+if early=$(call --from "$keeper" "$dispatch" 'fulfillScheduledWithdrawal(address)' "$user" 2>&1); then
+  echo 'Early fulfillment unexpectedly succeeded'; exit 1
+fi
 echo "Early scheduled fulfillment rejected; request shares=${queued[0]} unlockAt=${queued[1]}."
 rpc evm_setNextBlockTimestamp "$((before[6]+2))" >/dev/null
 for n in {1..8}; do
@@ -231,7 +236,11 @@ done
 test "${state[0],,}" = "$zero"
 test "$n" -ge 2
 test "$(one "$v" 'balanceOf(address)(uint256)' "$user")" = 0
-test "$(one "$wbtc" 'balanceOf(address)(uint256)' "$user")" != 0
+final_investor_wbtc=$(one "$wbtc" 'balanceOf(address)(uint256)' "$user")
+test "$final_investor_wbtc" != 0
+test "$(one "$fxsp" 'redeemRequests(address)(uint128,uint128)' "$v")" = 0
+test "$(one "$ca" 'stakedBalanceOf(address)(uint256)' "$v")" = 0
+printf 'Final test investor payout: %s satoshis. Pending fxSP request and Convex stake both zero.\n' "$final_investor_wbtc"
 readarray -t result < <(call "$pool" 'getPosition(uint256)(uint256,uint256)' "$id" | awk '{print $1}')
 test "${result[0]}" = 0
 test "${result[1]}" = 0
