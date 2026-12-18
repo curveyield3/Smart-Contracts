@@ -26,6 +26,7 @@ contract CurveYieldUsdcRewardConverter is Ownable2Step, ReentrancyGuard {
 
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     uint256 private constant MAX_STEPS = 8;
+    uint256 private constant MAX_USDC_REFUND_DUST = 1; // one millionth of a USDC
     IConverterOmni public immutable omniSwapper;
 
     enum Kind { Omni, Deposit, Adapter }
@@ -118,7 +119,13 @@ contract CurveYieldUsdcRewardConverter is Ownable2Step, ReentrancyGuard {
                 IConverterAdapter(step.target).convert(address(input), amountOut, step.output);
                 input.forceApprove(step.target, 0);
             }
-            if (input.balanceOf(address(this)) != beforeIn - amountOut) revert InvalidConversion();
+            uint256 expectedIn = beforeIn - amountOut;
+            uint256 actualIn = input.balanceOf(address(this));
+            if (actualIn != expectedIn) {
+                if (address(input) != USDC || actualIn < expectedIn
+                    || actualIn - expectedIn > MAX_USDC_REFUND_DUST) revert InvalidConversion();
+                input.safeTransfer(msg.sender, actualIn - expectedIn);
+            }
             amountOut = output.balanceOf(receiver) - beforeOut;
             if (amountOut == 0) revert InvalidConversion();
             input = output;

@@ -1,7 +1,7 @@
-name: cyvlSDT live conversion and swap boundaries
+name: cyvlSDT live routes with bounded USDC dust
 on:
   push:
-    branches: [cyvlsdt-converter-swap-qualification]
+    branches: [cyvlsdt-dust-live-conversion]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-converter-swap-qualification
+  group: cyvlsdt-dust-live-conversion
   cancel-in-progress: false
 jobs:
   compile:
@@ -82,8 +82,8 @@ jobs:
           EOF
           test "$(git hash-object contracts/CurveYieldVaultV9cyvlSDT.sol)" = ee7c40bf8dceec265d74b86daf5fd323ea5edfc5
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = b7540bdf9535041b4c10aab8b5df956de525e37f
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = dd3b3fbf488a3c083e16b01045d2fb1f27a31edc
-          test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 66be5dd6d47b16899ed72040501afe1986b5c512
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = a8c633f11495c428ea051d03932e4a2ee4ddaeab
+          test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -796,6 +796,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-converter-swap-qualification
+          name: cyvlsdt-dust-live-conversion
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
