@@ -35,7 +35,7 @@ import {Ownable2StepUpgradeable} from "@openzeppelin-5/contracts-upgradeable/acc
 import {UUPSUpgradeable} from "@openzeppelin-5/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin-5/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {IVlSDT, IVlBoost, IFeeDistributor, IStakeDaoRouter, IBoostMarketplace} from "./interfaces/IStakeDao.sol";
+import {IVlSDT, IVlBoost, IFeeDistributor, IBoostMarketplace} from "./interfaces/IStakeDao.sol";
 import {ICurveYieldVlSDTToken, BoostLane} from "./interfaces/ICurveYield.sol";
 
 interface IAladdinVlSDTDelegation {
@@ -55,18 +55,16 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     uint256 private constant MAX_BOOST_DURATION_WEEKS = 13;
     uint256 private constant MAX_MARKETPLACE_LISTING_WEEKS = 11;
     address private constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
-    uint8 private constant CLAIM_DISTRIBUTORS_MODULE = 0x0c;
-    uint8 private constant SWEEP_TOKENS_MODULE = 0x07;
-    bytes4 private constant CLAIM_DISTRIBUTORS_SELECTOR = 0xb38aab9d;
-    bytes4 private constant SWEEP_TOKENS_SELECTOR = 0x780469bb;
 
     IERC20 private SDT;
-    IERC20 private USDC_REWARD_TOKEN;
+    IERC20 private constant USDC_REWARD_TOKEN = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
     IVlSDT private VLSDT;
     IVlBoost private VLBOOST;
-    IStakeDaoRouter private STAKE_DAO_ROUTER;
-    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_USDC;
-    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_SDT;
+    // Canonical Ethereum vlSDT fee distributors; claim() always pays the calling Locker.
+    IFeeDistributor private constant VLSDT_FEE_DISTRIBUTOR_USDC =
+        IFeeDistributor(0xCa94395469a88E9cAC0D5E5e308910E298270d30);
+    IFeeDistributor private constant VLSDT_FEE_DISTRIBUTOR_SDT =
+        IFeeDistributor(0x6d57d34259F6dc31C9a241c199822861940d38f9);
     IBoostMarketplace private BOOST_MARKETPLACE;
     uint256 private listingId;
     ICurveYieldVlSDTToken private CYVLSDT;
@@ -116,8 +114,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     function initialize(
         address initialOwner_, address sdt_, address vlSdt_,
-        address vlBoost_, address stakeDaoRouter_, address vlSdtFeeDistributorUsdc_,
-        address vlSdtFeeDistributorSdt_, address boostMarketplace_, address cyvlSdt_
+        address vlBoost_, address boostMarketplace_, address cyvlSdt_
     ) external initializer {
         __Ownable_init(initialOwner_);
         __Ownable2Step_init();
@@ -125,19 +122,14 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         __UUPSUpgradeable_init();
         if (initialOwner_ == address(0)
             || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
-            || stakeDaoRouter_ == address(0) || vlSdtFeeDistributorUsdc_ == address(0)
-            || vlSdtFeeDistributorSdt_ == address(0) || boostMarketplace_ == address(0)
+            || boostMarketplace_ == address(0)
             || cyvlSdt_ == address(0)) revert ZeroAddress();
-        address usdcRewardToken = IFeeDistributor(vlSdtFeeDistributorUsdc_).REWARD_TOKEN();
-        if (usdcRewardToken == address(0) || IFeeDistributor(vlSdtFeeDistributorSdt_).REWARD_TOKEN() != sdt_)
+        if (VLSDT_FEE_DISTRIBUTOR_SDT.REWARD_TOKEN() != sdt_
+            || VLSDT_FEE_DISTRIBUTOR_USDC.REWARD_TOKEN() != address(USDC_REWARD_TOKEN))
             revert InvalidFeeDistributor();
         SDT = IERC20(sdt_);
-        USDC_REWARD_TOKEN = IERC20(usdcRewardToken);
         VLSDT = IVlSDT(vlSdt_);
         VLBOOST = IVlBoost(vlBoost_);
-        STAKE_DAO_ROUTER = IStakeDaoRouter(stakeDaoRouter_);
-        VLSDT_FEE_DISTRIBUTOR_USDC = IFeeDistributor(vlSdtFeeDistributorUsdc_);
-        VLSDT_FEE_DISTRIBUTOR_SDT = IFeeDistributor(vlSdtFeeDistributorSdt_);
         BOOST_MARKETPLACE = IBoostMarketplace(boostMarketplace_);
         CYVLSDT = ICurveYieldVlSDTToken(cyvlSdt_);
         // This approval is set once from the initialized proxy, not from the implementation.
@@ -207,16 +199,8 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     function claimAndForwardRevenue(bool claimFirst) external configured nonReentrant
         returns (uint256 usdcSent, uint256 sdtSent) {
         if (!claimFirst) return _forwardHeldRevenue();
-        address[] memory distributors = new address[](2);
-        distributors[0] = address(VLSDT_FEE_DISTRIBUTOR_USDC);
-        distributors[1] = address(VLSDT_FEE_DISTRIBUTOR_SDT);
-        address[] memory tokens = new address[](2);
-        tokens[0] = address(USDC_REWARD_TOKEN);
-        tokens[1] = address(SDT);
-        bytes[] memory calls = new bytes[](2);
-        calls[0] = bytes.concat(bytes1(CLAIM_DISTRIBUTORS_MODULE), abi.encodeWithSelector(CLAIM_DISTRIBUTORS_SELECTOR, distributors));
-        calls[1] = bytes.concat(bytes1(SWEEP_TOKENS_MODULE), abi.encodeWithSelector(SWEEP_TOKENS_SELECTOR, tokens));
-        STAKE_DAO_ROUTER.execute(calls);
+        VLSDT_FEE_DISTRIBUTOR_USDC.claim();
+        VLSDT_FEE_DISTRIBUTOR_SDT.claim();
         try IAladdinVlSDTDelegation(ALADDIN_DELEGATION).claim(address(this), address(this)) returns (uint256) {} catch {}
         (usdcSent, sdtSent) = _forwardHeldRevenue();
         emit RevenueClaimed(usdcSent, sdtSent);
@@ -247,7 +231,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         address sdt;
         address usdc;
         address vlSdt;
-        address router;
         address sdtDistributor;
         address usdcDistributor;
         address token;
@@ -262,7 +245,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         c.sdt = address(SDT);
         c.usdc = address(USDC_REWARD_TOKEN);
         c.vlSdt = address(VLSDT);
-        c.router = address(STAKE_DAO_ROUTER);
         c.sdtDistributor = address(VLSDT_FEE_DISTRIBUTOR_SDT);
         c.usdcDistributor = address(VLSDT_FEE_DISTRIBUTOR_USDC);
         c.token = address(CYVLSDT);

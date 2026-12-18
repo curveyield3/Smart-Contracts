@@ -48,6 +48,7 @@ interface IVlBoost {
 }
 
 interface IFeeDistributor {
+    function claim() external returns (uint256);
     function REWARD_TOKEN() external view returns (address);
     function claim(address user, address receiver) external returns (uint256);
 }

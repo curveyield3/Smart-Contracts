@@ -65,13 +65,13 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          cef6bde56774b0fc6c24165d2099d4a161292a1de1b246ca4a0ae3e3fccf13ae  contracts/CurveYieldVlSDTLocker.sol
+          37c3af1fadfa9ff895a0f05c1b31c47d9e0b30d94c368f661283835242dacfae  contracts/CurveYieldVlSDTLocker.sol
           34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           107e78646c7e0acb16660bc7fece9190084bf837a1df4d4d9dd8cfe985983608  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
           f8e1e55c175dc2fbe949d0a6ecdcc741f2c03adbb65e2e97032292a0211b80b8  contracts/interfaces/ICurveYield.sol
-          70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
+          beb9d95d4c1b9fb1e76719800a9ab9395213e52d96ccdc6d35a833523686dabf  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -119,7 +119,7 @@ jobs:
               const selectors=a.evm.methodIdentifiers;
               for(const n of ['migrateLocker(bool)','migrationWithdrawal(uint256,uint8)','migrationRequests(address,uint8)','migrationState()'])
                 if(n in selectors) throw Error('Old migration method present: '+n);
-              for(const n of ['initialize(address,address,address,address,address,address,address,address,address)','upgradeToAndCall(address,bytes)','proxiableUUID()'])
+              for(const n of ['initialize(address,address,address,address,address,address)','upgradeToAndCall(address,bytes)','proxiableUUID()'])
                 if(!(n in selectors)) throw Error('Expected upgrade ABI missing: '+n);
             }
             if(expected[name] && (report.reads!==expected[name][0] || report.writes!==expected[name][1]))
