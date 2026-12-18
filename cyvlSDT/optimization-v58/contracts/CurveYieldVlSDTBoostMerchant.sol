@@ -154,12 +154,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         return (postPricePerWeek, sdtWeiPerUsdc, minimumLeaseBoost, listingShareBps, schedule.length);
     }
 
-    /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
-    function salePricePerWeek() external view returns (uint256 price) {
-        (address marketplace,,,) = LOCKER.marketState();
-        return _salePricePerWeek(IBoostMarketplace(marketplace));
-    }
-
     function _salePricePerWeek(IBoostMarketplace marketplace) private view returns (uint256 price) {
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
