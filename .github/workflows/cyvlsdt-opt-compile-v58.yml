@@ -1,7 +1,7 @@
-name: cyvlSDT direct revenue and unused config probe
+name: cyvlSDT Revenue Staking fee policy
 on:
   push:
-    branches: [cyvlsdt-direct-revenue-probe]
+    branches: [cyvlsdt-staking-fee-cap]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-direct-revenue-probe
+  group: cyvlsdt-staking-fee-cap
   cancel-in-progress: false
 jobs:
   compile:
@@ -53,6 +53,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVaultV9cyvlSDT.sol" contracts/CurveYieldVaultV9cyvlSDT.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldPoLHarvestModule.sol" contracts/CurveYieldPoLHarvestModule.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol" contracts/CurveYieldVlSDTLocker.sol
+          git -C "$GITHUB_WORKSPACE" show "$GITHUB_SHA:cyvlSDT/optimization-v58/contracts/CurveYieldvlSDTStaking.sol" | cmp - "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldvlSDTStaking.sol"
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldvlSDTStaking.sol" contracts/CurveYieldvlSDTStaking.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTToken.sol" contracts/CurveYieldVlSDTToken.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTBoostMerchant.sol" contracts/CurveYieldVlSDTBoostMerchant.sol
@@ -66,7 +67,6 @@ jobs:
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
           b3d96ab1cc72de7730c91ad697f394170d4f62de7b5b1c94e747f2b800adf369  contracts/CurveYieldVlSDTLocker.sol
-          34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           107e78646c7e0acb16660bc7fece9190084bf837a1df4d4d9dd8cfe985983608  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
-          npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28 @openzeppelin-5/contracts-upgradeable@npm:@openzeppelin/contracts-upgradeable@5.4.0
+          npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28 ethers@6.15.0 @openzeppelin-5/contracts-upgradeable@npm:@openzeppelin/contracts-upgradeable@5.4.0
       - name: Compile candidate contracts and retain exact compiler evidence
         shell: bash
         run: |
@@ -133,9 +133,67 @@ jobs:
           fs.writeFileSync('out/runtime-summary.json',JSON.stringify(summary,null,2));
           console.log(JSON.stringify(summary,null,2));
           JS
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - name: Check fee and funded flows on isolated Anvil
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gross-nav"
+          anvil --host 127.0.0.1 --chain-id 31337 --hardfork cancun --silent > "$RUNNER_TEMP/anvil.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null | grep -qx 31337; then break; fi
+            sleep 1
+          done
+          node <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
+          const p=new E.JsonRpcProvider('http://127.0.0.1:8545',31337,{staticNetwork:true,cacheTimeout:-1});
+          const raw=JSON.parse(fs.readFileSync('out/CurveYieldvlSDTStaking-artifact.json'));
+          const input={language:'Solidity',sources:{'FundingToken.sol':{content:'// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FundingToken is ERC20 { constructor() ERC20("Fixture", "FIX") { _mint(msg.sender, 1000 ether); } }'}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}};
+          const result=JSON.parse(solc.compile(JSON.stringify(input),{import:path=>({contents:fs.readFileSync('node_modules/'+path,'utf8')})}));
+          if ((result.errors||[]).some(x=>x.severity==='error')) throw Error(JSON.stringify(result.errors));
+          const mock=result.contracts['FundingToken.sol'].FundingToken;
+          const results=[];
+          const save=()=>fs.writeFileSync('out/staking-policy-checks.json',JSON.stringify({chainId:31337,commit:process.env.GITHUB_SHA,results},(_,v)=>typeof v==='bigint'?v.toString():v,2));
+          const e=E.parseEther;
+          async function main(){
+            const owner=await p.getSigner(0), receiver=await p.getSigner(1),user=await p.getSigner(2);
+            const o=await owner.getAddress(), admin=await receiver.getAddress(), u=await user.getAddress();
+            async function deploy(a,args=[]){const c=await new E.ContractFactory(a.abi,'0x'+a.evm.bytecode.object,owner).deploy(...args);await c.waitForDeployment();return c;}
+            const principal=await deploy(mock),reward=await deploy(mock),asset=await reward.getAddress();
+            const staking=await deploy(raw,[o,admin,await principal.getAddress()]),target=await staking.getAddress();
+            const state=async()=>({admin:await reward.balanceOf(admin),held:await reward.balanceOf(target),supply:await staking.totalActiveStake(),stake:await staking.activeBalance(u),principal:await principal.balanceOf(u),earned:await staking.earned(u,asset),policy:[...await staking.rewardPolicy()]});
+            async function check(label,action,verify){const before=await state();const r=await(await action()).wait();assert.equal(r.status,1);const after=await state();results.push({label,before,after,hash:r.hash,gas:r.gasUsed,block:r.blockNumber});save();verify?.(before,after);}
+            assert.deepEqual([...await staking.rewardPolicy()],[604800n,0n,admin]);
+            await assert.rejects(staking.setRewardPolicy.staticCall(604800,4001,admin),err=>err.revert?.name==='InvalidPolicy');
+            await assert.rejects(staking.connect(user).setRewardPolicy.staticCall(604800,1,admin));
+            results.push({label:'Default zero fee, owner authorization, 4001 bps rejected'});save();
+            await check('Set 4000 bps',()=>staking.setRewardPolicy(604800,4000,admin),(_,b)=>assert.equal(b.policy[1],4000n));
+            await check('Register reward',()=>staking.addRewardToken(asset));
+            await check('Fund with no stakers',()=>reward.transfer(target,e('100')));
+            await check('Route empty-pool funding to fee receiver',()=>staking.connect(user).updateRewards(),(a,b)=>{assert.equal(b.admin-a.admin,e('100'));assert.equal(b.held,0n);});
+            await check('Fund principal',()=>principal.transfer(u,e('10')));
+            await check('Approve staking',()=>principal.connect(user).approve(target,e('10')));
+            await check('Stake principal',()=>staking.connect(user).stake(e('10')),(_,b)=>assert.equal(b.stake,e('10')));
+            await check('Fund active staking',()=>reward.transfer(target,e('100')));
+            await check('Split active funding at 40 percent',()=>staking.updateRewards(),(a,b)=>{assert.equal(b.admin-a.admin,e('40'));assert.equal(b.held,e('60'));});
+            await p.send('evm_increaseTime',[86400]);await p.send('evm_mine',[]);
+            await check('Withdraw all principal without fee',()=>staking.connect(user).withdrawImmediate(e('10'),u),(_,b)=>{assert.equal(b.stake,0n);assert.equal(b.principal,e('10'));assert(b.earned>0n);});
+            await p.send('evm_increaseTime',[604801]);await p.send('evm_mine',[]);
+            await check('Route only empty-period vesting to fee receiver',()=>staking.updateRewards(),(a,b)=>{assert.equal(b.admin-a.admin,a.held-a.earned);assert.equal(b.held,a.earned);});
+            const credit=await staking.earned(u,asset);
+            await check('Claim active-period credit after full withdrawal',()=>staking.connect(user).claimRewardsSelf(),(_,b)=>{assert.equal(b.held,0n);assert.equal(b.earned,0n);});
+            assert.equal(await reward.balanceOf(u),credit);
+            console.log('Revenue Staking policy checks passed:', results.length);
+          }
+          main().catch(e=>{results.push({error:String(e)});save();console.error(e);process.exitCode=1;});
+          JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-direct-revenue-probe-compiler
+          name: cyvlsdt-staking-fee-cap-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn

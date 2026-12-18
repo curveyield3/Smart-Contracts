@@ -17,11 +17,11 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     uint256 private constant BPS = 10_000;
+    uint16 private constant MAX_ADMIN_FEE_BPS = 4_000;
     uint256 private constant PRECISION = 1e27;
     uint256 private constant MAX_REWARD_TOKENS = 8;
     IERC20 public immutable CYVLSDT;
     address private admin;
-    address private treasuryReceiver;
     uint32 private smoothingDuration = 7 days;
     uint16 private adminFeeBps;
 
@@ -49,33 +49,30 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     error InsufficientStake();
 
     event RewardTokenAdded(address indexed token);
-    event RewardPolicySet(uint32 duration, uint16 feeBps, address indexed admin, address indexed treasury);
+    event RewardPolicySet(uint32 duration, uint16 feeBps, address indexed admin);
     event Staked(address indexed user, uint256 amount);
     event ImmediateWithdrawal(address indexed user, address indexed receiver, uint256 amount, uint256 fee);
     event RewardStreamStarted(address indexed token, uint256 amount, uint256 startTime, uint256 endTime);
     event RewardClaimed(address indexed user, address indexed token, address indexed receiver, uint256 amount);
-    event ImmediateTreasuryReward(address indexed token, uint256 amount);
     event ImmediateAdminReward(address indexed token, address indexed receiver, uint256 amount);
 
-    constructor(address initialOwner_, address initialAdmin_, address initialTreasuryReceiver_, address cyvlSdt_)
+    constructor(address initialOwner_, address initialAdmin_, address cyvlSdt_)
         Ownable(initialOwner_) {
-        if (initialAdmin_ == address(0) || initialTreasuryReceiver_ == address(0) || cyvlSdt_ == address(0))
+        if (initialAdmin_ == address(0) || cyvlSdt_ == address(0))
             revert ZeroAddress();
         admin = initialAdmin_;
-        treasuryReceiver = initialTreasuryReceiver_;
         CYVLSDT = IERC20(cyvlSdt_);
     }
 
     /// @notice New funding uses the configured duration and fee; existing schedules are untouched.
-    function setRewardPolicy(uint32 duration, uint16 feeBps, address feeReceiver, address treasury)
+    function setRewardPolicy(uint32 duration, uint16 feeBps, address feeReceiver)
         external onlyOwner {
-        if (duration == 0 || feeBps > BPS) revert InvalidPolicy();
-        if (feeReceiver == address(0) || treasury == address(0)) revert ZeroAddress();
+        if (duration == 0 || feeBps > MAX_ADMIN_FEE_BPS) revert InvalidPolicy();
+        if (feeReceiver == address(0)) revert ZeroAddress();
         smoothingDuration = duration;
         adminFeeBps = feeBps;
         admin = feeReceiver;
-        treasuryReceiver = treasury;
-        emit RewardPolicySet(duration, feeBps, feeReceiver, treasury);
+        emit RewardPolicySet(duration, feeBps, feeReceiver);
     }
 
     /// @notice Register a reward asset. Anyone may fund registered assets by transferring tokens.
@@ -93,8 +90,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     }
 
     function rewardPolicy() external view returns (uint32 duration, uint16 feeBps,
-        address feeReceiver, address treasury) {
-        return (smoothingDuration, adminFeeBps, admin, treasuryReceiver);
+        address feeReceiver) {
+        return (smoothingDuration, adminFeeBps, admin);
     }
 
     /// @notice Check registration, reserved rewards, and the stream as of its last checkpoint.
@@ -141,17 +138,13 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         if (token == address(CYVLSDT)) held -= supply;
         uint256 amount = held - data.accounted;
         if (amount == 0) return;
-        // Preserve the existing no-staker treasury policy.
+        // With no active stake, the fee receiver receives the entire inflow.
         if (supply == 0) {
-            reward.safeTransfer(treasuryReceiver, amount);
-            emit ImmediateTreasuryReward(token, amount);
+            _payAdminReward(token, amount);
             return;
         }
         uint256 fee = Math.mulDiv(amount, adminFeeBps, BPS);
-        if (fee != 0) {
-            reward.safeTransfer(admin, fee);
-            emit ImmediateAdminReward(token, admin, fee);
-        }
+        if (fee != 0) _payAdminReward(token, fee);
         amount -= fee;
         if (amount == 0) return;
         data.accounted += amount;
@@ -159,6 +152,12 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         data.lastUpdate = uint48(block.timestamp);
         data.periodFinish = uint48(block.timestamp + smoothingDuration);
         emit RewardStreamStarted(token, amount, block.timestamp, data.periodFinish);
+    }
+
+    function _payAdminReward(address token, uint256 amount) private {
+        address receiver = admin;
+        IERC20(token).safeTransfer(receiver, amount);
+        emit ImmediateAdminReward(token, receiver, amount);
     }
 
     function claimRewardsSelf() external nonReentrant {
@@ -211,8 +210,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             data.lastUpdate = uint48(to);
             if (supply == 0) {
                 data.accounted -= vested;
-                IERC20(token).safeTransfer(treasuryReceiver, vested);
-                emit ImmediateTreasuryReward(token, vested);
+                _payAdminReward(token, vested);
             } else {
                 uint256 scaled = vested * PRECISION + data.scaledRemainder;
                 data.rewardPerActiveStored += scaled / supply;
