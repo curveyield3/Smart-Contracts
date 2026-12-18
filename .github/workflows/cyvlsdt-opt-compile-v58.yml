@@ -1,7 +1,7 @@
-name: cyvlSDT principal-exit isolation and Merchant pricing
+name: cyvlSDT funded converter replacement
 on:
   push:
-    branches: [cyvlsdt-merchant-relative-rate]
+    branches: [cyvlsdt-converter-rotation-cdfb738]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-merchant-relative-rate
+  group: cyvlsdt-converter-rotation-cdfb738
   cancel-in-progress: true
 jobs:
   compile:
@@ -440,6 +440,59 @@ jobs:
             await stStep('enable direct USDC vault through converter',{vault:da},()=>stk.setUsdcRewardConversion(da,ca,1000000n),(_,y)=>{a.equal(y.vault,da);a.equal(y.converterAllowance,E.MaxUint256);});
             await fundUSDC(6000000n);
             await stStep('direct deposits only unaccounted USDC',{newReward:6000000n},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.equal(y.acc[4],x.acc[4]);a.equal(y.vaultUsdc-x.vaultUsdc,6000000n);a.equal(y.directShares,6000000n);a.ok(y.vaultAllowance>=E.MaxUint256-6000000n);a.equal(y.converterUSDC,0n);});
+            const rotationSnapshot=await p.send('evm_snapshot',[]);
+            const replacement=await d('second converter with a different reward output',compiled('CurveYieldUsdcRewardConverter'),[owner,ea]);
+            const rb=replacement.target, oldReceiver=()=>stk.usdcRewardConversion();
+            const switchState=async()=>({staking:await read(),policy:(await oldReceiver()).toArray(),
+              newApproval:await usd.allowance(sa,rb),newConverterUsd:await usd.balanceOf(rb),newConverterAsset:await sdt.balanceOf(rb),
+              newVaultAllowance:await sdt.allowance(rb,aa),oldEarned:await stk.earned(who,da),newEarned:await stk.earned(who,aa)});
+            const switchStep=async(label,expected,make,check)=>{
+              failureSnapshot=switchState;ver.stage=label;
+              const action={label,expected,before:await switchState(),status:'pending'};ver.actions.push(action);save();
+              const tx=await make();action.hash=tx.hash;save();const rc=await tx.wait(1,16000);
+              action.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};action.after=await switchState();save();
+              a.equal(rc.status,1);check(action.before,action.after);action.status='pass';save();
+            };
+            const gasHeadroom={gasLimit:1_500_000n};
+            await switchStep('fund replacement route while the old stream exists',{amount:E.parseEther('2')},
+              ()=>sdt.transfer(ea,E.parseEther('2')), (x,y)=>a.equal(y.staking.swapAsset-x.staking.swapAsset,E.parseEther('2')));
+            await switchStep('configure the second converter for the new vault shares',{out:aa},
+              ()=>replacement.setRoute(aa,[[0,E.ZeroAddress,asset],[1,aa,aa]],gasHeadroom),(_,y)=>a.equal(y.newVaultAllowance,E.MaxUint256));
+            await switchStep('switch converter directly, keeping the old share stream intact',{old:ca,new:rb,out:aa},
+              ()=>stk.setUsdcRewardConversion(aa,rb,E.parseEther('1'),gasHeadroom),(x,y)=>{
+                a.equal(x.staking.converterAllowance,E.MaxUint256);a.equal(x.newApproval,0n);
+                a.equal(y.staking.converterAllowance,0n);a.equal(y.newApproval,E.MaxUint256);a.equal(y.policy[1],rb);
+                a.deepEqual(x.staking.dAcc,y.staking.dAcc);a.equal(y.staking.directShares,x.staking.directShares);
+                a.equal(y.staking.sum,x.staking.sum);a.equal(y.staking.uActive,x.staking.uActive);a.equal(y.staking.vActive,x.staking.vActive);
+              });
+            await fundUSDC(2_000_000n);
+            await switchStep('fund only the new share stream with newly arrived USDC',{input:2_000_000n,shares:E.parseEther('2')},
+              ()=>stk.updateRewards(gasHeadroom),(x,y)=>{
+                a.equal(y.staking.swapUsdc-x.staking.swapUsdc,2_000_000n);
+                a.equal(y.staking.altShares-x.staking.altShares,E.parseEther('2'));a.equal(y.staking.directShares,x.staking.directShares);
+                a.equal(y.staking.acc[1],x.staking.acc[1]);a.equal(y.staking.sum,x.staking.sum);a.equal(y.staking.converterAllowance,0n);
+                a.equal(y.newConverterUsd,0n);a.equal(y.newConverterAsset,0n);
+              });
+            await switchStep('disable the replacement and revoke its allowance without resetting liabilities',{},
+              ()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n,gasHeadroom),(x,y)=>{
+                a.equal(y.policy[1],E.ZeroAddress);a.equal(y.newApproval,0n);a.equal(y.staking.converterAllowance,0n);
+                a.deepEqual(x.staking.dAcc,y.staking.dAcc);a.deepEqual(x.staking.aAcc,y.staking.aAcc);
+              });
+            await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
+            for(const [actor,key] of [[user,'u'],[u2,'v']]){
+              await switchStep('claim both original and replacement streams for '+key,{},()=>stk.connect(actor).claimRewardsSelf(gasHeadroom),(x,y)=>{
+                a.equal(y.staking[key+'Direct']-x.staking[key+'Direct'],3_000_000n);
+                a.equal(y.staking[key+'Alt']-x.staking[key+'Alt'],E.parseEther('1'));
+              });
+              await switchStep('exit principal after converter rotation for '+key,{principal:U},
+                ()=>stk.connect(actor).withdrawImmediate(U,key==='u'?who:addr2,gasHeadroom),(x,y)=>{
+                  a.equal(y.staking[key+'Principal']-x.staking[key+'Principal'],U);a.equal(y.staking[key+'Active'],0n);
+                });
+            }
+            a.equal((await switchState()).staking.sum,0n);
+            ver.directConverterRotation={status:'pass',old:ca,replacement:rb,final:await switchState()};save();
+            console.log('CONVERTER_ROTATION_PASS');
+            a.equal(await p.send('evm_revert',[rotationSnapshot]),true);
             await stStep('fund swap fixture with non-USDC asset',{assets:E.parseEther('7')},()=>sdt.transfer(ea,E.parseEther('7')),(x,y)=>a.equal(y.swapAsset-x.swapAsset,E.parseEther('7')));
             await stStep('configure converter two-step route',{vault:aa,router:ea},()=>cv.setRoute(aa,[[0,E.ZeroAddress,asset],[1,aa,aa]]),(_,y)=>{a.equal(y.swapAllowance,E.MaxUint256);a.equal(y.altAllowance,E.MaxUint256);});
             await stStep('select swap then vault output',{vault:aa},()=>stk.setUsdcRewardConversion(aa,ca,E.parseEther('1')),(_,y)=>a.equal(y.vault,aa));
@@ -882,6 +935,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-merchant-relative-rate
+          name: cyvlsdt-converter-rotation-cdfb738
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
