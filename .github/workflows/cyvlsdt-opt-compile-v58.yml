@@ -145,6 +145,41 @@ jobs:
           fs.writeFileSync('out/runtime-summary.json',JSON.stringify(summary,null,2));
           console.log(JSON.stringify(summary,null,2));
           JS
+      - name: Measure Merchant fallback-only runtime delta
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gross-nav"
+          node <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),solc=require('solc'),crypto=require('node:crypto');
+          const name='CurveYieldVlSDTBoostMerchant',file='contracts/'+name+'.sol';
+          const input=JSON.parse(fs.readFileSync('out/standard-input.json','utf8'));
+          const exact=JSON.parse(fs.readFileSync('out/'+name+'-artifact.json','utf8'));
+          const source=input.sources[file].content;
+          const start=source.indexOf('        if (sumRate == 0) {');
+          const end=source.indexOf('        uint256 conversion = sdtWeiPerUsdc;',start);
+          assert.ok(start>0&&end>start);
+          const result={revision:process.env.GITHUB_SHA,compiler:solc.version(),profile:{runs:25,viaIR:true,evmVersion:'cancun'},status:'running',rows:{}};
+          const save=()=>fs.writeFileSync('out/merchant-backup-bytecode.json',JSON.stringify(result,null,2));
+          const bytes=a=>({runtime:a.evm.deployedBytecode.object.length/2,creation:a.evm.bytecode.object.length/2});
+          result.rows.omniAPR=bytes(exact);save();
+          input.settings.outputSelection={[file]:{[name]:input.settings.outputSelection['*']['*']}};
+          for(const [label,branch] of Object.entries({noBackup:'        if (sumRate == 0) revert StaleAladdinEpoch();',fixedBackup:'        if (sumRate == 0) return (200, 800);'})) {
+            const candidate=source.slice(0,start)+branch+'\n'+source.slice(end);
+            input.sources[file].content=candidate;
+            const output=JSON.parse(solc.compile(JSON.stringify(input)));
+            const errors=(output.errors||[]).filter(e=>e.severity==='error');
+            if(errors.length){result.status='failed';result.errors=errors;save();throw Error(JSON.stringify(errors));}
+            const a=output.contracts[file][name];
+            assert.deepEqual(a.evm.methodIdentifiers,exact.evm.methodIdentifiers);
+            assert.deepEqual(a.storageLayout.storage,exact.storageLayout.storage);
+            result.rows[label]={...bytes(a),sourceSha256:crypto.createHash('sha256').update(candidate).digest('hex')};save();
+          }
+          result.omniVsNoBackup=result.rows.omniAPR.runtime-result.rows.noBackup.runtime;
+          result.omniVsFixed=result.rows.omniAPR.runtime-result.rows.fixedBackup.runtime;
+          result.status='pass';save();console.log('MERCHANT_BACKUP_SIZE '+JSON.stringify(result));
+          JS
       - name: Compare exact vault ABI, retained storage and bytecode
         timeout-minutes: 2
         shell: bash
