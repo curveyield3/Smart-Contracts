@@ -723,6 +723,23 @@ jobs:
             await p.send('evm_setNextBlockTimestamp',[Number(streamStart+3600n)]);
             await kx('claim earned rewards and settle no-staker remainder',{user:6000,admin:6000},()=>bs.connect(user).claimRewardsSelf(),(x,y)=>{a.equal(y.rewardUser-x.rewardUser,6000n);a.equal(y.rewardAdmin-x.rewardAdmin,6000n);a.equal(y.rewardTreasury,x.rewardTreasury);a.equal(y.rewardHeld,0n);a.equal(y.rewardInfo[1],0n);});
             ver.principalIsolation={status:'pass',elapsed:1800,principal:1000,earned:6000,final:await uState()};save();
+            const finalState=async()=>({vaultSupply:await vault.totalSupply(),userShares:await vault.balanceOf(who),userPrincipal:await token.balanceOf(who),stakingPrincipal:await token.balanceOf(sa),strategyPrincipal:await token.balanceOf(strat.target),strategyActive:await stk.activeBalance(strat.target),totalActive:await stk.totalActiveStake(),paused:await strat.paused(),optionalUnreachable:await rt.unavailable(),stakingReward:await rt.rawBalance(sa),ownerReward:await rt.rawBalance(owner)});
+            const fx=async(label,expected,send,check)=>{
+              failureSnapshot=finalState;ver.stage=label;const entry={label,expected,before:await finalState(),status:'pending'};ver.actions.push(entry);save();
+              const tx=await send();entry.hash=tx.hash;save();const rec=await tx.wait(1,22000);entry.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};entry.after=await finalState();save();a.equal(rec.status,1);check(entry.before,entry.after);entry.status='pass';save();
+            };
+            await fx('register isolated optional reward on actual suite staking',{},()=>stk.addRewardToken(rt.target),(x,y)=>a.deepEqual(x,y));
+            await fx('deposit vault principal before optional-service outage',{n:5000},()=>vault.connect(user)['deposit(uint256,address)'](5000n,who),(x,y)=>{a.equal(y.userShares-x.userShares,5000n);a.equal(y.strategyActive-x.strategyActive,5000n);a.equal(x.userPrincipal-y.userPrincipal,5000n);});
+            await fx('place a second stream on actual suite staking',{funding:12000},()=>rt.transfer(sa,12000n),(x,y)=>{a.equal(y.stakingReward-x.stakingReward,12000n);a.equal(x.ownerReward-y.ownerReward,12000n);});
+            await fx('recognize new suite reward before provider outage',{},()=>stk.updateRewards(),(x,y)=>{a.equal(y.totalActive,x.totalActive);a.equal(y.stakingReward,x.stakingReward);});
+            await fx('pause strategy without removing withdrawal rights',{},()=>strat.setPaused(true),(x,y)=>{a.equal(y.paused,true);a.equal(y.strategyActive,x.strategyActive);});
+            await fx('take the optional reward provider offline',{},()=>rt.setUnavailable(true),(x,y)=>{a.equal(y.optionalUnreachable,true);a.equal(y.strategyActive,x.strategyActive);});
+            await fx('fully exit vault through paused strategy and unavailable reward provider',{principal:5000},()=>vault.connect(user).withdrawAll({gasLimit:2_000_000n}),(x,y)=>{
+              a.equal(y.vaultSupply,0n);a.equal(y.userShares,0n);a.equal(y.strategyActive,0n);a.equal(y.totalActive,0n);
+              a.equal(y.userPrincipal-x.userPrincipal,5000n);a.equal(x.stakingPrincipal-y.stakingPrincipal,5000n);
+              a.equal(y.stakingReward,x.stakingReward);a.equal(y.optionalUnreachable,true);a.equal(y.paused,true);
+            });
+            ver.vaultExitIsolation={status:'pass',receiptTokenPrincipal:5000,after:await finalState()};save();
 
             saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
