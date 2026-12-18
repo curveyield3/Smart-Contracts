@@ -1,7 +1,7 @@
 name: cyvlSDT principal-exit isolation and Merchant pricing
 on:
   push:
-    branches: [cyvlsdt-principal-exit-merchant-override]
+    branches: [cyvlsdt-merchant-relative-rate]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-principal-exit-merchant-override
+  group: cyvlsdt-merchant-relative-rate
   cancel-in-progress: false
 jobs:
   compile:
@@ -78,7 +78,7 @@ jobs:
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = dfb92136286f169b6a33713e050e929e7ccb3646
           test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 2e7ed0262f87e93e638a84c5faeaaea13653b10c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
-          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 5d115e37b211c88103911eaa9dff6047ab307380
+          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 5207a9d2eae8e335a44b2ac4772f73e356e17fa9
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -669,6 +669,29 @@ jobs:
             const exp=await mstate();a.equal(exp.delegated,0n);a.equal(exp.daoLane[2],quota);a.equal(exp.merchantLane[2],m0.merchantLane[2]);
             const healthyRate=await cm.salePricePerWeek(), benchmarkBoost=E.parseEther('1');
             const standardQuoteGas=await cm.quoteLease.estimateGas(benchmarkBoost,1);
+            const relativeCap=(await cl.boostCapacity(1))[0];
+            await mr('reject inverted Aladdin multiples',()=>cm.setRateOverride.staticCall(3000,1100,false));
+            await mr('reject empty Aladdin price range',()=>cm.setRateOverride.staticCall(0,0,false));
+            await mr('reject five-digit Aladdin multiple',()=>cm.setRateOverride.staticCall(1000,10000,false));
+            const rateCases=[[1000,2000,11n,14n,21n],[1100,3000,12n,17n,31n]];
+            for (const [low,high,opening,mid,closing] of rateCases) {
+              await ms('configure Aladdin multiplication range',{low,high,enabled:false},()=>cm.setRateOverride(low,high,false),(_,y)=>a.deepEqual(y.overridePolicy,[BigInt(low),BigInt(high),false]));
+              const observed=[await cm.salePricePerWeek(),(await cm.quoteLease(relativeCap/2n,1)).pricePerWeek,(await cm.quoteLease(relativeCap,1)).pricePerWeek];
+              const expected=[opening,mid,closing];
+              ver.actions.push({label:'Aladdin relative prices at zero, half and full utilization',low,high,expected,observed,status:'pending'});save();
+              a.deepEqual(observed,expected);ver.actions[ver.actions.length-1].status='pass';save();
+            }
+            const relativeQuote=await cm.quoteLease(benchmarkBoost,1);
+            const relativeDeadline=BigInt((await p.getBlock('latest')).timestamp)+3600n;
+            await ms('settle a paid Aladdin-relative lease',{boost:benchmarkBoost,rate:relativeQuote.pricePerWeek,maxPayment:relativeQuote.totalPayment},()=>cm.connect(user).leaseBoost(benchmarkBoost,1,recipient,relativeQuote.totalPayment,relativeDeadline),(x,y,rec)=>{
+              const event=rec.logs.filter(z=>z.address===cm.target).map(z=>{try{return cm.interface.parseLog(z);}catch{return null;}}).find(z=>z?.name==='DirectLease');
+              a.ok(event);a.equal(event.args.pricePerWeek,relativeQuote.pricePerWeek);a.ok(event.args.payment>0n);
+              a.equal(x.buyerUSDC-y.buyerUSDC,event.args.payment);a.equal(y.recipientUSDC-x.recipientUSDC,event.args.payment);a.equal(y.delegated-x.delegated,benchmarkBoost);
+            });
+            const relativeReceipt=(await cl.boostCapacity(1))[2];a.equal(relativeReceipt,relativeCap-benchmarkBoost);
+            await p.send('evm_setNextBlockTimestamp',[Number(relativeQuote.endtime)]);
+            await p.send('evm_mine',[]);
+            a.equal((await cl.boostCapacity(1))[2],relativeCap);
             const unavailableCode='0x'+mock('FixtureUnavailableAladdin').evm.deployedBytecode.object;
             await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
             await mr('standard pricing rejects unavailable Aladdin epoch',()=>cm.salePricePerWeek());
@@ -688,10 +711,10 @@ jobs:
             });
             await ms('publish a marketplace listing under active custom rates',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.ok(y.marketCommitted>0n);});
             await ms('changing override clears the old public quote',{min:1_100_000,max:4_100_000},()=>cm.setRateOverride(1_100_000,4_100_000,true),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
-            await ms('disable override without requiring Aladdin to respond',{enabled:false},()=>cm.setRateOverride(0,0,false),(_,y)=>a.equal(y.overridePolicy[2],false));
+            await ms('disable override without requiring Aladdin to respond',{low:1000,high:2000,enabled:false},()=>cm.setRateOverride(1000,2000,false),(_,y)=>a.deepEqual(y.overridePolicy,[1000n,2000n,false]));
             await mr('disabled override restores the original Aladdin dependency',()=>cm.salePricePerWeek());
             await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureAladdinRead').evm.deployedBytecode.object]);
-            a.equal(await cm.salePricePerWeek(),healthyRate);
+            a.equal(await cm.salePricePerWeek(),11n);
             ver.merchantRateOverride={status:'pass',healthyRate,half:middle.pricePerWeek,full:full.pricePerWeek,standardQuoteGas,customQuoteGas,aladdinUnavailable: true,after:await mstate()};save();
             ver.commercialCompleted={snapshot: snap,expiredAt: expiry,afterExpiry:exp};
             a.equal(await p.send('evm_revert',[snap]),true);
@@ -749,6 +772,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-principal-exit-merchant-override
+          name: cyvlsdt-merchant-relative-rate
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
