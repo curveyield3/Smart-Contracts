@@ -97,8 +97,11 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         return (smoothingDuration, adminFeeBps, admin, treasuryReceiver);
     }
 
-    function rewardInfo(address token) external view returns (bool registered, RewardData memory stream) {
-        return (isRewardToken[token], rewardData[token]);
+    /// @notice Check registration, reserved rewards, and the stream as of its last checkpoint.
+    function rewardInfo(address token) external view returns (bool registered, uint256 accounted,
+        uint256 remainingAtCheckpoint, uint48 lastCheckpoint, uint48 streamEnds) {
+        RewardData storage stream = rewardData[token];
+        return (isRewardToken[token], stream.accounted, stream.remaining, stream.lastUpdate, stream.periodFinish);
     }
 
     function stake(uint256 amount) external nonReentrant {

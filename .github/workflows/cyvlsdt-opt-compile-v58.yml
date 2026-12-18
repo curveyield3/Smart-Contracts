@@ -65,8 +65,8 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          c33cec1528a112ce693b06b7db52d8beb19f890dbce0224b2a79ada0ccf6102a  contracts/CurveYieldVlSDTLocker.sol
-          db51b9b0f2ba6cc4af83ef73a0f1cc97ca64561fd81bae64bb8c95705039c043  contracts/CurveYieldvlSDTStaking.sol
+          749547bebb32f259a55d08abd80e1c0766c88270edd2d485211c2395db0e284d  contracts/CurveYieldVlSDTLocker.sol
+          34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           852d911a4d09f2c1b1963294966d45a6add928e6afa2042e7205878000cca260  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
@@ -108,7 +108,7 @@ jobs:
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
           const reports=[];
-          const expected = {CurveYieldVlSDTLocker:[7,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
+          const expected = {CurveYieldVlSDTLocker:[8,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
           for(const [target,name] of targets){
             const a=output.contracts[target][name];
             const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
