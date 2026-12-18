@@ -518,11 +518,13 @@ jobs:
             await suiteReject('minimum out prevents partial emergency settlement',()=>vault.connect(user).emergencyWithdraw.staticCall(9975n,10000n));
             await suiteStep('exit all Vault shares and Strategy staking principal',{assets:9975n},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userWant-x.userWant,9975n);a.equal(y.userShares,0n);a.equal(y.vaultShares,0n);a.equal(y.stratStake,0n);a.equal(y.stake,0n);});
 
-            await suiteStep('schedule new Vault fee receiver',{newReceiver:recipient},()=>vault.proposeAdminFeeReceiver(recipient),(_,y)=>{a.equal(y.pendingFeeReceiver,recipient);a.equal(y.feeReceiver,treasury);});
-            await suiteReject('reject fee receiver execution before delay',()=>vault.executeAdminFeeReceiverChange.staticCall());
+            const currentFeeReceiver=await p.getSigner(2);
+            await suiteReject('vault owner is not current fee receiver',()=>vault.proposeAdminFeeReceiver.staticCall(recipient));
+            await suiteStep('schedule new Vault fee receiver',{newReceiver:recipient},()=>vault.connect(currentFeeReceiver).proposeAdminFeeReceiver(recipient),(_,y)=>{a.equal(y.pendingFeeReceiver,recipient);a.equal(y.feeReceiver,treasury);});
+            await suiteReject('reject fee receiver execution before delay',()=>vault.connect(currentFeeReceiver).executeAdminFeeReceiverChange.staticCall());
             const closeAt=await vault.adminFeeReceiverChangeReadyAt(), now=BigInt((await p.getBlock('latest')).timestamp);
             await p.send('evm_increaseTime',[Number(closeAt-now+1n)]);await p.send('evm_mine',[]);
-            await suiteStep('apply mature Vault fee receiver change',{receiver:recipient},()=>vault.executeAdminFeeReceiverChange(),(_,y)=>a.equal(y.feeReceiver,recipient));
+            await suiteStep('apply mature Vault fee receiver change',{receiver:recipient},()=>vault.connect(currentFeeReceiver).executeAdminFeeReceiverChange(),(_,y)=>a.equal(y.feeReceiver,recipient));
             const desired=4000n, pay=await vault.previewMint(desired);
             await suiteStep('approve exact Vault mint cost',{pay},()=>token.connect(user).approve(vault.target,pay),(_,y)=>a.equal(y.vaultAllowance,pay));
             await suiteStep('mint exact Vault shares',{desired,pay},()=>vault.connect(user).mint(desired,who),(x,y)=>{a.equal(y.userShares-x.userShares,desired);a.equal(x.userWant-y.userWant,pay);a.equal(y.stratStake-x.stratStake,desired);});
