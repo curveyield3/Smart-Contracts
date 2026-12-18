@@ -38,10 +38,6 @@ import {IBoostMarketplace} from "./interfaces/IStakeDao.sol";
 import {ICurveYieldvlSDTLocker, BoostLane} from "./interfaces/ICurveYield.sol";
 
 /// @dev The Merchant owns the route policy and rate checks; Locker alone owns vlSDT voting power.
-interface IMerchantOmniOracle {
-    function price_oracle(address tokenIn, address tokenOut) external view returns (uint256);
-}
-
 interface IAladdinRewardHistory {
     function weeklyRewards(uint256 week) external view returns (uint256);
     function historyBoosts(address user, uint256 week) external view returns (uint256);
@@ -59,8 +55,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     uint256 private constant MAX_REQUEST_WEEKS = 12;
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     uint256 private constant USDC_UNIT = 1e6;
-    address private constant SDT = 0x73968b9a57c6E53d41345FD57a6E6ae27d6CDB2F;
-    IMerchantOmniOracle private constant OMNI = IMerchantOmniOracle(0xA4a533025feF8d3446e7cB8A434824e1EE865b00);
     IAladdinRewardHistory private constant ALADDIN =
         IAladdinRewardHistory(0x322c76e1205dE5ee4146e40644563B482B1CDA43);
 
@@ -209,16 +203,8 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 high = uint96(packed >> 96);
         if (packed >> 192 != 0) return (low, high - low);
         (uint256 sumRate, uint256 samples) = _aladdinRateSum(3, false);
-        if (sumRate == 0) {
-            // The configured historical route quotes SDT per USDC; take its reciprocal.
-            uint256 sdtPerUsdc = OMNI.price_oracle(USDC, SDT);
-            if (sdtPerUsdc == 0) revert InvalidConversion();
-            uint256 usdcPerSdt = 1e36 / sdtPerUsdc;
-            price = Math.mulDiv(usdcPerSdt, WEEK, 5 * 365 days * 1e12, Math.Rounding.Ceil);
-            uint256 ceiling = Math.mulDiv(usdcPerSdt, WEEK, 2 * 365 days * 1e12);
-            if (price == 0 || ceiling < price) revert InvalidPriceRange();
-            return (price, ceiling - price);
-        }
+        // Unavailable Aladdin history: 2,000–10,000 raw USDC units per whole vlBoost/week.
+        if (sumRate == 0) return (2_000, 8_000);
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
         uint256 fee = marketplace.feeBps();
