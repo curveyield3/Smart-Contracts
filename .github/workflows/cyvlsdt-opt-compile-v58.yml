@@ -65,7 +65,7 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          1be34556cfea9bf191fe40209c1fee5703e4a6b1184f3f2815cfa5d27f6f7670  contracts/CurveYieldVlSDTLocker.sol
+          b3d96ab1cc72de7730c91ad697f394170d4f62de7b5b1c94e747f2b800adf369  contracts/CurveYieldVlSDTLocker.sol
           34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           107e78646c7e0acb16660bc7fece9190084bf837a1df4d4d9dd8cfe985983608  contracts/CurveYieldVlSDTBoostMerchant.sol

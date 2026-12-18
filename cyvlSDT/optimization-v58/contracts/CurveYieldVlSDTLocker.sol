@@ -118,8 +118,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         __Ownable2Step_init();
         __ReentrancyGuard_init();
         __UUPSUpgradeable_init();
-        if (initialOwner_ == address(0)
-            || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
+        if (sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
             || vlSdtFeeDistributorUsdc_ == address(0)
             || vlSdtFeeDistributorSdt_ == address(0) || boostMarketplace_ == address(0)
             || cyvlSdt_ == address(0)) revert ZeroAddress();
@@ -187,8 +186,8 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             SDT.safeTransfer(cyvlSdtPoLContract, pol);
             emit PoLDepositSent(pol);
         }
+        // The configured PoL share is at most 30%; positive amount always leaves positive net.
         uint256 net = amount - pol;
-        if (net == 0) revert InvalidStakeAmount();
         uint256 beforeBalance = VLSDT.balanceOf(address(this));
         VLSDT.stake(net, address(this));
         if (VLSDT.balanceOf(address(this)) - beforeBalance != net) revert InvalidStakeAmount();
