@@ -149,23 +149,41 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit RateOverrideSet(minimum, maximum, enabled);
     }
 
-    /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
-    function _aladdinRateSum(uint256 weeksBack) private view returns (uint256 sumRate) {
-        if (weeksBack == 0 || weeksBack > 12) revert InvalidDuration();
-        uint256 week = (block.timestamp / WEEK) * WEEK - WEEK;
-        (, uint128 checkpointTime) = ALADDIN.lastSDTReward();
-        if (checkpointTime < week + WEEK) revert StaleAladdinEpoch();
-        for (uint256 i; i < weeksBack; ++i) {
-            uint256 epoch = week - i * WEEK;
-            uint256 totalPower = ALADDIN.historyBoosts(address(0), epoch);
-            if (totalPower == 0) revert NoAladdinDelegations();
-            sumRate += Math.mulDiv(ALADDIN.weeklyRewards(epoch), PRECISION, totalPower);
+    /// @dev Price quotes may use available weeks; the diagnostic APR read still requires complete history.
+    function _aladdinRateSum(uint256 weeksBack, bool strict)
+        private view returns (uint256 sumRate, uint256 samples)
+    {
+        uint256 weekEnd = (block.timestamp / WEEK) * WEEK;
+        uint256 checkpointTime;
+        try ALADDIN.lastSDTReward() returns (uint128, uint128 time) {
+            checkpointTime = time;
+        } catch {
+            if (strict) revert StaleAladdinEpoch();
+            return (0, 0);
         }
+        for (uint256 i; i < weeksBack && weekEnd >= WEEK; ++i) {
+            uint256 epoch = weekEnd - WEEK;
+            if (checkpointTime >= weekEnd) {
+                uint256 totalPower;
+                try ALADDIN.historyBoosts(address(0), epoch) returns (uint256 power) {
+                    totalPower = power;
+                } catch {}
+                if (totalPower != 0) {
+                    try ALADDIN.weeklyRewards(epoch) returns (uint256 rewards) {
+                        sumRate += Math.mulDiv(rewards, PRECISION, totalPower);
+                        ++samples;
+                    } catch {}
+                }
+            } else if (strict) revert StaleAladdinEpoch();
+            weekEnd = epoch;
+        }
+        if (strict && samples != weeksBack) revert NoAladdinDelegations();
     }
 
     /// @notice Arithmetic average of weekly annualized SDT-on-vlBoost rates.
     function aladdinAverageAprBps(uint256 weeksBack) external view returns (uint256) {
-        uint256 sumRate = _aladdinRateSum(weeksBack);
+        if (weeksBack == 0 || weeksBack > 12) revert InvalidDuration();
+        (uint256 sumRate,) = _aladdinRateSum(weeksBack, true);
         return Math.mulDiv(sumRate, 365 days * BPS, PRECISION * WEEK * weeksBack);
     }
 
@@ -185,19 +203,21 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 low = uint96(packed);
         uint256 high = uint96(packed >> 96);
         if (packed >> 192 != 0) return (low, high - low);
+        (uint256 sumRate, uint256 samples) = _aladdinRateSum(3, false);
+        // Unavailable Aladdin history: 200–1,000 raw USDC units per whole vlBoost/week.
+        if (sumRate == 0) return (200, 800);
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
         uint256 fee = marketplace.feeBps();
         if (fee >= BPS) revert InvalidPriceRange();
-        uint256 sumRate = _aladdinRateSum(4);
         if (packed != 0) {
-            uint256 denominator = 4_000 * (BPS - fee);
+            uint256 denominator = samples * 1_000 * (BPS - fee);
             uint256 loSDT = Math.mulDiv(sumRate, low * BPS, denominator, Math.Rounding.Ceil);
             uint256 hiSDT = Math.mulDiv(sumRate, high * BPS, denominator, Math.Rounding.Ceil);
             price = Math.mulDiv(loSDT, USDC_UNIT, conversion, Math.Rounding.Ceil);
             return (price, Math.mulDiv(hiSDT, USDC_UNIT, conversion, Math.Rounding.Ceil) - price);
         }
-        uint256 legacyMinSDT = Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
+        uint256 legacyMinSDT = Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, samples * BPS, Math.Rounding.Ceil);
         uint256 floorSDT = Math.mulDiv(legacyMinSDT, BPS, BPS - fee, Math.Rounding.Ceil);
         price = Math.max(postPricePerWeek, Math.mulDiv(floorSDT, USDC_UNIT, conversion, Math.Rounding.Ceil));
         spread = price;
