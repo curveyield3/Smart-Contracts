@@ -49,6 +49,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     using SafeERC20 for IERC20;
 
     uint256 private constant BPS = 10_000;
+    uint16 private constant SDT_REWARD_SCALE = 1_000;
     uint16 private constant MAX_POL_DEPOSIT_SHARE_BPS = 4_000;
     uint256 private constant DAO_BOOST_BPS = 1_500;
     uint256 private constant WEEK = 7 days;
@@ -84,6 +85,9 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     struct BoostExpiry { uint256 endtime; uint256 amount; }
     mapping(uint256 => BoostExpiry) private daoExpiries;
 
+    /// @notice SDT revenue compounding in per-mille units: 1,000 is 100%.
+    uint16 public stakeSdtRewardsBps;
+
     error ZeroAddress();
     error ZeroAmount();
     error NotConfigured();
@@ -92,6 +96,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     error InsufficientBoostCapacity();
     error InvalidBoostLane();
     error InvalidPoLShare();
+    error InvalidSdtRewardStakeShare();
     error InvalidRevenueToken();
     error InvalidStakeAmount();
     error InvalidFeeDistributor();
@@ -101,6 +106,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     event TreasuryReceiverSet(address indexed prior, address indexed next);
     event PoLDepositShareSet(uint16 shareBps, address indexed recipient);
     event PoLDepositSent(uint256 amount);
+    event StakeSdtRewardsBpsSet(uint16 share);
     event Deposited(address indexed caller, address indexed receiver, uint256 minted);
     event RevenueForwarded(address indexed token, uint256 amount);
     event RevenueClaimed(uint256 usdc, uint256 sdt);
@@ -184,6 +190,13 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         emit PoLDepositShareSet(shareBps, recipient);
     }
 
+    /// @notice Set the share of incoming SDT revenue staked before forwarding (0–1,000).
+    function setStakeSdtRewardsBps(uint16 share) external onlyOwner {
+        if (share > SDT_REWARD_SCALE) revert InvalidSdtRewardStakeShare();
+        stakeSdtRewardsBps = share;
+        emit StakeSdtRewardsBpsSet(share);
+    }
+
     /// @notice Deposit SDT: send PoL allocation as SDT, stake the remainder, mint 1 cyvlSDT per SDT.
     /// @dev SDT allocated to PoL is not redeemable vlSDT backing.
     function deposit(uint256 amount, address receiver) external configured nonReentrant returns (uint256 minted) {
@@ -200,9 +213,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         }
         uint256 net = amount - pol;
         if (net == 0) revert InvalidStakeAmount();
-        uint256 beforeBalance = VLSDT.balanceOf(address(this));
-        VLSDT.stake(net, address(this));
-        if (VLSDT.balanceOf(address(this)) - beforeBalance != net) revert InvalidStakeAmount();
+        _stakeSdt(net);
         minted = amount;
         CYVLSDT.mint(receiver, minted);
         emit Deposited(msg.sender, receiver, minted);
@@ -235,7 +246,23 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         usdc = USDC_REWARD_TOKEN.balanceOf(address(this));
         sdt = SDT.balanceOf(address(this));
         if (usdc != 0) _notifyStaking(address(USDC_REWARD_TOKEN), usdc);
-        if (sdt != 0) _notifyStaking(address(SDT), sdt);
+        if (sdt != 0) {
+            uint256 share = stakeSdtRewardsBps;
+            uint256 compound = (sdt / SDT_REWARD_SCALE) * share + ((sdt % SDT_REWARD_SCALE) * share) / SDT_REWARD_SCALE;
+            if (compound != 0) {
+                _stakeSdt(compound);
+                CYVLSDT.mint(revenueStaking, compound);
+                emit RevenueForwarded(address(CYVLSDT), compound);
+                sdt -= compound;
+            }
+            if (sdt != 0) _notifyStaking(address(SDT), sdt);
+        }
+    }
+
+    function _stakeSdt(uint256 amount) private {
+        uint256 beforeBalance = VLSDT.balanceOf(address(this));
+        VLSDT.stake(amount, address(this));
+        if (VLSDT.balanceOf(address(this)) - beforeBalance != amount) revert InvalidStakeAmount();
     }
 
     function _notifyStaking(address token, uint256 amount) private {
