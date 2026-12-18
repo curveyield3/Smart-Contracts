@@ -35,7 +35,7 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IBoostMarketplace, IVlBoost} from "./interfaces/IStakeDao.sol";
-import {ICurveYieldvlSDTLocker, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
+import {ICurveYieldvlSDTLocker, BoostLane} from "./interfaces/ICurveYield.sol";
 
 /// @dev The Merchant owns the route policy and rate checks; Locker alone owns vlSDT voting power.
 interface IAladdinRewardHistory {
@@ -112,12 +112,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         LOCKER = ICurveYieldvlSDTLocker(locker_);
         (address marketplace,,,) = LOCKER.marketState();
         if (marketplace != marketplace_) revert InvalidOffer();
-    }
-
-    function _execute(BoostAction action, bytes memory data) private returns (uint256 result) {
-        BoostCall[] memory calls = new BoostCall[](1);
-        calls[0] = BoostCall(action, data);
-        result = LOCKER.merchantExecute(calls)[0];
     }
 
     /// @notice Configure the minimum rate, conversion, minimum lease and listed share of available boost.
@@ -247,7 +241,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             if (amount == 0) continue;
             uint256 expiry = (block.timestamp / WEEK + schedule[i].durationWeeks) * WEEK;
             delegationExpiry[i] = expiry;
-            _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, amount, expiry, address(ALADDIN)));
+            LOCKER.executeBoost(amount, expiry, address(ALADDIN));
             emit AladdinDelegationSelected(expiry, amount);
         }
     }
@@ -278,24 +272,24 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 id = state.listingId;
         if (state.listing.seller != address(0)
             && (desired == 0 || state.listing.maxDuration != maxWeeks)) {
-            _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));
+            LOCKER.executeListing(id, 0, 0, 0, 0, 0);
             emit MarketplaceListingCancelled(id);
             state.listing.seller = address(0);
             state.listing.filled = 0;
             id = 0;
         }
         if (desired == 0) {
-            if (id != 0) _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));
+            if (id != 0) LOCKER.executeListing(id, 0, 0, 0, 0, 0);
             return;
         }
         uint256 price = _price(state, consumed + desired);
         if (state.listing.seller == address(0)) {
-            id = _execute(BoostAction.Listing, abi.encode(0, desired, price, 1, maxWeeks, 0));
+            id = LOCKER.executeListing(0, desired, price, 1, maxWeeks, 0);
             emit MarketplaceListingCreated(id, USDC, desired, price);
         } else {
             uint256 total = desired + state.listing.filled;
             if (total != state.listing.amount || price != state.listing.pricePerWeek) {
-                _execute(BoostAction.Listing, abi.encode(id, total, price, 0, 0, 0));
+                LOCKER.executeListing(id, total, price, 0, 0, 0);
                 emit MarketplaceListingUpdated(id, total, price);
             }
         }
@@ -351,7 +345,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         _renew(amounts);
         IERC20(USDC).safeTransferFrom(msg.sender, address(LOCKER), payment);
         LOCKER.forwardRevenue();
-        _execute(BoostAction.Delegate, abi.encode(BoostLane.Merchant, boostAmount, endtime, recipient));
+        LOCKER.executeBoost(boostAmount, endtime, recipient);
         emit DirectLease(msg.sender, recipient, USDC, boostAmount, price, payment, endtime);
     }
 

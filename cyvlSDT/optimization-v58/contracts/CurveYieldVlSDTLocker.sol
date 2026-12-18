@@ -36,7 +36,7 @@ import {UUPSUpgradeable} from "@openzeppelin-5/contracts-upgradeable/proxy/utils
 import {ReentrancyGuardUpgradeable} from "@openzeppelin-5/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVlSDT, IVlBoost, IFeeDistributor, IStakeDaoRouter, IBoostMarketplace} from "./interfaces/IStakeDao.sol";
-import {ICurveYieldVlSDTToken, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
+import {ICurveYieldVlSDTToken, BoostLane} from "./interfaces/ICurveYield.sol";
 
 interface IAladdinVlSDTDelegation {
     function boost(uint256 amount, uint256 endtime, address rewardShareRecipient) external;
@@ -385,26 +385,18 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         return id;
     }
 
-    /// @notice Merchant sales and isolated DAO delegation share the existing batch entry.
-    /// @dev Only the DAO controller can use the DAO lane; it cannot manage listings.
-    function merchantExecute(BoostCall[] calldata calls)
-        external configured nonReentrant returns (uint256[] memory results) {
-        bool dao = msg.sender == daoDelegation;
-        if (!dao && msg.sender != boostMerchant) revert OnlyBoostMerchant();
-        results = new uint256[](calls.length);
-        for (uint256 j; j < calls.length; ++j) {
-            BoostCall calldata c = calls[j];
-            if (c.action == BoostAction.Delegate) {
-                (BoostLane lane, uint256 amount, uint256 endtime, address recipient) =
-                    abi.decode(c.data, (BoostLane,uint256,uint256,address));
-                if (lane != (dao ? BoostLane.Dao : BoostLane.Merchant)) revert InvalidBoostLane();
-                results[j] = _delegate(lane, amount, endtime, recipient);
-            } else {
-                if (dao) revert InvalidBoostLane();
-                (uint256 id,uint256 amount,uint256 price,uint256 minDuration,uint256 maxDuration,uint256 expiry) =
-                    abi.decode(c.data, (uint256,uint256,uint256,uint256,uint256,uint256));
-                results[j] = _listing(id, amount, price, minDuration, maxDuration, expiry);
-            }
-        }
+    /// @notice Delegate from the caller's authorized capacity lane.
+    function executeBoost(uint256 amount, uint256 endtime, address recipient)
+        external configured nonReentrant returns (uint256 expiry) {
+        if (msg.sender == daoDelegation) return _delegate(BoostLane.Dao, amount, endtime, recipient);
+        if (msg.sender != boostMerchant) revert OnlyBoostMerchant();
+        return _delegate(BoostLane.Merchant, amount, endtime, recipient);
+    }
+
+    /// @notice Mutate only the managed listing, as the authorized merchant.
+    function executeListing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
+        uint256 maxDuration, uint256 expiry) external configured nonReentrant returns (uint256) {
+        if (msg.sender != boostMerchant) revert OnlyBoostMerchant();
+        return _listing(id, amount, price, minDuration, maxDuration, expiry);
     }
 }

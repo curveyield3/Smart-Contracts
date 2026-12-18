@@ -49,8 +49,6 @@ interface ICurveYieldvlSDTStaking {
 
 // Commercial calls use a closed set of typed operations, never arbitrary targets.
 enum BoostLane { None, Merchant, Dao }
-enum BoostAction { Delegate, Listing }
-struct BoostCall { BoostAction action; bytes data; }
 
 interface ICurveYieldvlSDTLocker {
     function deposit(uint256 amount, address receiver) external returns (uint256 minted);
@@ -60,5 +58,7 @@ interface ICurveYieldvlSDTLocker {
     function forwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function boostCapacity(BoostLane lane) external view returns (uint256 cap, uint256 used, uint256 available);
-    function merchantExecute(BoostCall[] calldata calls) external returns (uint256[] memory results);
+    function executeBoost(uint256 amount, uint256 endtime, address recipient) external returns (uint256 expiry);
+    function executeListing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
+        uint256 maxDuration, uint256 expiry) external returns (uint256);
 }
