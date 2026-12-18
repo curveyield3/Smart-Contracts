@@ -49,7 +49,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     using SafeERC20 for IERC20;
 
     uint256 private constant BPS = 10_000;
-    uint16 private constant MAX_POL_DEPOSIT_SHARE_BPS = 3_000;
+    uint16 private constant MAX_POL_DEPOSIT_SHARE_BPS = 4_000;
     uint256 private constant DAO_BOOST_BPS = 1_500;
     uint256 private constant WEEK = 7 days;
     uint256 private constant MAX_BOOST_DURATION_WEEKS = 13;
@@ -191,7 +191,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         if (receiver == address(0)) revert ZeroAddress();
         SDT.safeTransferFrom(msg.sender, address(this), amount);
         // Floor(amount * shareBps / BPS) without overflowing a uint256 product.
-        // shareBps <= 3,000: the quotient and remainder products both fit.
+        // shareBps <= 4,000: the quotient and remainder products both fit.
         uint256 shareBps = poLDepositShareBps;
         uint256 pol = (amount / BPS) * shareBps + ((amount % BPS) * shareBps) / BPS;
         if (pol != 0) {
