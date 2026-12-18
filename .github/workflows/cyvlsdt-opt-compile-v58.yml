@@ -178,8 +178,8 @@ jobs:
           {
             echo "frxUSD vault asset:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'asset()(address)' --rpc-url http://127.0.0.1:8545
-            echo "frxUSD amount preview for 100 USDC:"
-            timeout 10 cast call 0x4F95C5bA0C7c69FB2f9340E190cCeE890B3bd87c 'previewDeposit(uint256)(uint256)' 100000000 --rpc-url http://127.0.0.1:8545
+            echo "Omni route hops before fork-only configuration:"
+            timeout 10 cast call 0xa4a533025fef8d3446e7cb8a434824e1ee865b00 'routeLength(address,address)(uint256)' 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 0xcacd6fd266af91b8aed52accc382b4e165586e29 --rpc-url http://127.0.0.1:8545
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
@@ -187,7 +187,7 @@ jobs:
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=14000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
-          const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Reward conversion uses real USDC and explicit vault/router fixtures; the live CurveYield Omni deployment and vault must be qualified separately.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
+          const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Reward conversion checks explicit local fixtures plus the deployed Ethereum Omni/CURVE pools and supplied Stake DAO vault; route configuration is fork-only.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
           const save=()=>fs.writeFileSync('out/pol-fork.json',JSON.stringify(ver,(_,v)=>typeof v==='bigint'?v.toString():v,2));save();
           const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) external returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} }';
           async function main(){
@@ -258,14 +258,15 @@ jobs:
 
             const stk=await d('RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,treasury,treasury,await token.getAddress()]);
             const sa=await stk.getAddress(), u2=await p.getSigner(5), addr2=await u2.getAddress(), U=20000n;
-            const USDC='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', donor='0x28c6c06298d514db089934071355e5743bf21d60';
-            const usd=new E.Contract(USDC,['function balanceOf(address) view returns(uint256)','function transfer(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)'],p);
+            const USDC='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+            const usd=new E.Contract(USDC,['function balanceOf(address) view returns(uint256)','function transfer(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)','function isBlacklisted(address) view returns(bool)'],p);
+            let donor; ver.fundingCandidates=[];for (const addr of ['0x28c6c06298d514db089934071355e5743bf21d60','0x98c23e9d8f34fefb1b7bd6a91b7ff122f4e16f5c','0x47ac0fb4f2d84898e4d9e7b4dab3c24507a6d503','0x3f5ce5fbfe3e9af3971dd833d26ba9b5c936f0be']) {const [balance,blacklisted]=await Promise.all([usd.balanceOf(addr),usd.isBlacklisted(addr)]);ver.fundingCandidates.push({address:addr,balance,blacklisted});if(!blacklisted&&balance>=100_000_000n){donor=addr;break;}}save();a.ok(donor,'no non-blacklisted fork USDC funder with sufficient balance');a.equal(await usd.isBlacklisted(sa),false);
             const asset=await sdt.getAddress(), direct=await d('USDC vault fixture',mock('FixtureShareVault'),[USDC]), alt=await d('non-USDC vault fixture',mock('FixtureShareVault'),[asset]), easy=await d('Omni three-input swap fixture',mock('FixtureEasySwap'));
             const da=await direct.getAddress(), aa=await alt.getAddress(), ea=await easy.getAddress();
             const read=async()=>({walletUSDC:await usd.balanceOf(who),otherUSDC:await usd.balanceOf(addr2),donorUSDC:await usd.balanceOf(donor),raw:await usd.balanceOf(sa),vaultUsdc:await usd.balanceOf(da),swapUsdc:await usd.balanceOf(ea),lockerStake:await native.balanceOf(la),altAsset:await sdt.balanceOf(sa),altVaultAsset:await sdt.balanceOf(aa),swapAsset:await sdt.balanceOf(ea),receipt:await token.balanceOf(sa),sum:await stk.totalActiveStake(),uActive:await stk.activeBalance(who),vActive:await stk.activeBalance(addr2),uPrincipal:await token.balanceOf(who),vPrincipal:await token.balanceOf(addr2),uDirect:await direct.balanceOf(who),vDirect:await direct.balanceOf(addr2),uAlt:await alt.balanceOf(who),vAlt:await alt.balanceOf(addr2),acc:Array.from(await stk.rewardInfo(USDC)),dAcc:Array.from(await stk.rewardInfo(da)),aAcc:Array.from(await stk.rewardInfo(aa)),rAcc:Array.from(await stk.rewardInfo(await token.getAddress())),directShares:await direct.balanceOf(sa),altShares:await alt.balanceOf(sa),swapAllowance:await usd.allowance(sa,ea),vaultAllowance:await usd.allowance(sa,da),altAllowance:await sdt.allowance(sa,aa),vault:await stk.usdcRewardVault()});
             const stStep=async(l,expected,send,check)=>{ver.stage=l;save();const it={label:l,expected,before:await read(),status:'pending'};ver.actions.push(it);save();const t=await send();it.hash=t.hash;save();const r=await t.wait(1,16000);it.receipt={hash:r.hash,block:r.blockNumber,blockHash:r.blockHash,gas:r.gasUsed,status:r.status};it.after=await read();save();a.equal(r.status,1);check?.(it.before,it.after,r);it.status='pass';save();};
             const rejectSt=async(l,act)=>{ver.stage=l;save();const x=await read();await a.rejects(act,e=>e.code==='CALL_EXCEPTION');const y=await read();a.deepEqual(x,y);ver.actions.push({label:l,expected:'revert with unchanged state; preflight only',before:x,after:y,status:'pass'});save();};
-            const fundUSDC=async(n)=>{await p.send('anvil_impersonateAccount',[donor]);try{const ds=new E.JsonRpcSigner(p,donor);await stStep('fund real USDC '+n,{n},()=>usd.connect(ds).transfer(sa,n),(x,y)=>{a.equal(y.raw-x.raw,n);a.equal(x.donorUSDC-y.donorUSDC,n);});}finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}};
+            const fundUSDC=async(n)=>{await p.send('anvil_impersonateAccount',[donor]);try{await p.send('anvil_setBalance',[donor,'0x56bc75e2d63100000']);const ds=new E.JsonRpcSigner(p,donor);await stStep('fund real USDC '+n,{n},()=>usd.connect(ds).transfer(sa,n),(x,y)=>{a.equal(y.raw-x.raw,n);a.equal(x.donorUSDC-y.donorUSDC,n);});}finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}};
             await stStep('register raw USDC and cyvlSDT',{registered:2},()=>stk.addRewardToken(USDC));
             await stStep('recognize cyvlSDT reward token',{registered:true},()=>stk.addRewardToken(token.target));
             await stStep('set zero fee and hourly smoothing',{seconds:3600},()=>stk.setRewardPolicy(3600,0,treasury,treasury));
@@ -292,6 +293,52 @@ jobs:
             await rejectSt('bad share quote rolls back the vault deposit',()=>stk.updateRewards.staticCall());
             await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(_,y)=>a.equal(y.vault,E.ZeroAddress));
             await stStep('disabled toggle resumes USDC accounting',{newReward:1000000n},()=>stk.updateRewards(),(x,y)=>{a.equal(y.acc[1]-x.acc[1],1000000n);a.equal(y.directShares,x.directShares);a.equal(y.altShares,x.altShares);});
+            ver.stage='verify deployed Curve pools and temporary reward vault';save();
+            const FRX='0xcacd6fd266af91b8aed52accc382b4e165586e29',CRVUSD='0xf939e0a03fb07f59a73314e73794be0e57ac1b4e';
+            const O='0xa4a533025fef8d3446e7cb8a434824e1ee865b00', V='0xce13e39534082fcf8f13f6d84e6d95414d14271e';
+            const ERC=['function balanceOf(address) view returns(uint256)','function allowance(address,address) view returns(uint256)'];
+            const realVault=new E.Contract(V,[...ERC,'function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
+            const frx=new E.Contract(FRX,ERC,p);
+            const rabi=['function owner() view returns(address)','function routeLength(address,address) view returns(uint256)','function routeConfig(address,address) view returns(uint16,uint16,bool)','function guardedMinOut(address,address,uint256) view returns(uint256)','function price_oracle(address,address) view returns(uint256)','function setRouteConfig(address,address,(uint16,address,address,bytes32,bytes,(address,bytes4,bytes,bool,uint8))[],uint16,uint16)','event SwapExecuted(address indexed caller,address indexed tokenIn,address indexed tokenOut,uint256 amountIn,uint256 amountOut)'];
+            const omni=new E.Contract(O,rabi,p);
+            a.equal((await realVault.asset()).toLowerCase(),FRX);
+            const coder=E.AbiCoder.defaultAbiCoder();
+            const legs=[];
+            const addCurveLeg=async(address,type,tokenIn,tokenOut,oracleSig)=>{
+              const pool=new E.Contract(address,['function coins(uint256) view returns(address)','function get_dy(int128,int128,uint256) view returns(uint256)','function '+oracleSig+' view returns(uint256)'],p);
+              const cs=[(await pool.coins(0)).toLowerCase(),(await pool.coins(1)).toLowerCase()];
+              const i=cs.indexOf(tokenIn),j=cs.indexOf(tokenOut);a.ok(i>=0&&j>=0&&i!==j,'unexpected Curve pool coin order');
+              const indexArgs=oracleSig.endsWith('(uint256)')?[0n]:[];
+              const raw=await pool.getFunction(oracleSig)(...indexArgs);
+              a.ok(raw>9n*10n**17n&&raw<11n*10n**17n,'unexpected stable-pool oracle scale');
+              // Curve oracle is coin(0) per coin(1); invert for coin(0) -> coin(1).
+              const invert=i===0;
+              const spot=await pool.get_dy(i,j,tokenIn===USDC?1000000n:10n**18n);
+              const leg={address,type,coins:cs,i,j,oracleSig,invert,raw,spot,tokenIn,tokenOut};legs.push(leg);
+              return [type,tokenOut,address,E.ZeroHash,coder.encode(['uint8','uint8'],[i,j]),[address,E.id(oracleSig).slice(0,10),indexArgs.length?coder.encode(['uint256'],indexArgs):'0x',invert,18]];
+            };
+            const hops=[await addCurveLeg('0x4dece678ceceb27446b35c672dc7d61f30bad69e',6,USDC,CRVUSD,'price_oracle()'),await addCurveLeg('0x13e12bb0e6a2f1a3d6901a59a9d585e89a6243e1',7,CRVUSD,FRX,'price_oracle(uint256)')];
+            const routeState=async()=>({length:await omni.routeLength(USDC,FRX),config:Array.from(await omni.routeConfig(USDC,FRX)),owner:await omni.owner()});
+            const priorRoute=await routeState(), guard=5n, fee=priorRoute.config[0];
+            const routeCheck={label:'configure real Omni with Curve EMA prices and 5 bps slippage on fork',before:priorRoute,expected:{length:2,fee,guard,hops,legs},status:'pending'};ver.actions.push(routeCheck);save();
+            await p.send('anvil_impersonateAccount',[priorRoute.owner]);try{
+              await p.send('anvil_setBalance',[priorRoute.owner,'0x56bc75e2d63100000']);
+              const rs=new E.JsonRpcSigner(p,priorRoute.owner);
+              const tx=await omni.connect(rs).setRouteConfig(USDC,FRX,hops,fee,guard);
+              routeCheck.hash=tx.hash;save();const rc=await tx.wait(1,16000);routeCheck.receipt={hash:rc.hash,block:rc.blockNumber,gas:rc.gasUsed,status:rc.status};
+            }finally{await p.send('anvil_stopImpersonatingAccount',[priorRoute.owner]);}
+            routeCheck.after=await routeState();a.equal(routeCheck.after.length,2n);a.deepEqual(routeCheck.after.config,[fee,guard,true]);routeCheck.status='pass';save();
+            await stStep('select supplied frxUSD vault and deployed Omni',{vault:V,swapper:O},()=>stk.setUsdcRewardConversion(V,O,1n),(_,y)=>a.equal(y.vault.toLowerCase(),V));
+            const amt=1_000_000n;await fundUSDC(amt);
+            const liveState=async()=>({raw:await usd.balanceOf(sa),usdcLiability:(await stk.rewardInfo(USDC))[1],profitShares:await realVault.balanceOf(sa),shareLiability:(await stk.rewardInfo(V))[1],idleFrx:await frx.balanceOf(sa),routerApprove:await usd.allowance(sa,O),vaultApprove:await frx.allowance(sa,V),pool0Coins:legs[0].coins,pool1Coins:legs[1].coins});
+            const live={label:'automatic USDC -> Curve -> frxUSD -> actual vault shares',before:await liveState(),expected:{usdc:amt,guardedNet:await omni.guardedMinOut(USDC,FRX,amt),historicalRate:await omni.price_oracle(USDC,FRX),sharePreviewAtGuard:await realVault.previewDeposit(await omni.guardedMinOut(USDC,FRX,amt))},status:'pending'};ver.actions.push(live);ver.stage=live.label;save();
+            try{
+              const tx=await stk.connect(user).updateRewards();live.hash=tx.hash;save();
+              const rc=await tx.wait(1,16000);live.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
+              live.after=await liveState();a.equal(live.before.raw-live.after.raw,amt);a.equal(live.before.usdcLiability,live.after.usdcLiability);a.equal(live.before.idleFrx,live.after.idleFrx);
+              const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
+              a.equal(live.after.routerApprove,0n);a.equal(live.after.vaultApprove,0n);live.status='pass';save();
+            }catch(e){live.after=await liveState();live.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};a.deepEqual(live.before,live.after);live.status='reverted';save();throw e;}
             await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
             for(const [u,who2] of [[user,who],[u2,addr2]]) {
               await stStep('claim raw USDC and both share streams '+who2,{bothShareStreams:true},()=>stk.connect(u).claimRewardsSelf(),(x,y)=>{
