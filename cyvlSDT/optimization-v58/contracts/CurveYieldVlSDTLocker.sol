@@ -96,10 +96,8 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     error InvalidStakeAmount();
     error InvalidFeeDistributor();
 
-    event RevenueStakingRebound(address indexed previous, address indexed next);
-    event BoostMerchantRebound(address indexed previous, address indexed next);
-    event DaoDelegationRebound(address indexed previous, address indexed next);
-    event BoostMarketplaceRebound(address indexed previous, address indexed next);
+    event AddressesConfigured(address indexed staking, address indexed merchant, address indexed marketplace,
+        address treasury, address daoDelegate, bool marketplaceApproved);
     event TreasuryReceiverSet(address indexed prior, address indexed next);
     event PoLDepositShareSet(uint16 shareBps, address indexed recipient);
     event PoLDepositSent(uint256 amount);
@@ -111,7 +109,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     event MarketplaceListingCreated(uint256 indexed listingId, address indexed paymentToken, uint256 amount, uint256 price);
     event MarketplaceListingUpdated(uint256 indexed listingId, uint256 amount, uint256 price);
     event MarketplaceListingCancelled(uint256 indexed listingId);
-    event MarketplaceOperatorSet(bool approved);
     event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
 
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -164,28 +161,19 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             if (staking == address(0) || merchant == address(0)) revert ZeroAddress();
             systemConfigured = true;
         }
-        address previous = revenueStaking;
         revenueStaking = staking;
-        emit RevenueStakingRebound(previous, staking);
-        emit BoostMerchantRebound(boostMerchant, merchant);
         boostMerchant = merchant;
-        if (daoDelegation != daoDelegate) {
-            emit DaoDelegationRebound(daoDelegation, daoDelegate);
-            daoDelegation = daoDelegate;
-        }
-        emit TreasuryReceiverSet(treasuryReceiver, treasury);
+        if (daoDelegation != daoDelegate) daoDelegation = daoDelegate;
         treasuryReceiver = treasury;
         address previousMarket = address(BOOST_MARKETPLACE);
         if (!approved || previousMarket != marketplace) _cancelListing();
         if (previousMarket != marketplace) {
             if (VLBOOST.isOperator(address(this), previousMarket)) VLBOOST.setOperator(previousMarket, false);
             BOOST_MARKETPLACE = IBoostMarketplace(marketplace);
-            emit BoostMarketplaceRebound(previousMarket, marketplace);
         }
-        if (VLBOOST.isOperator(address(this), marketplace) != approved) {
+        if (VLBOOST.isOperator(address(this), marketplace) != approved)
             VLBOOST.setOperator(marketplace, approved);
-            emit MarketplaceOperatorSet(approved);
-        }
+        emit AddressesConfigured(staking, merchant, marketplace, treasury, daoDelegate, approved);
     }
 
     function setPoLDepositShare(uint16 shareBps, address recipient) external onlyOwner {
@@ -301,7 +289,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         return (address(BOOST_MARKETPLACE), listingId, boostMerchant, address(VLBOOST));
     }
 
-    function _boostCapacity(BoostLane lane) private view returns (uint256 cap, uint256 used, uint256 available) {
+    function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
         uint256 delegated = VLBOOST.delegatedOut(address(this));
         uint256 free = total > delegated ? total - delegated : 0;
@@ -320,7 +308,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
         if (amount == 0) revert ZeroAmount();
-        (,,uint256 available) = _boostCapacity(lane);
+        (,,uint256 available) = boostCapacity(lane);
         if (lane == BoostLane.Merchant) available = _marketAvailable(available, 0);
         if (amount > available) revert InsufficientBoostCapacity();
     }
@@ -373,16 +361,11 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         return available > other ? available - other : 0;
     }
 
-    /// @notice Check how much of the separate DAO allocation remains uncommitted.
-    function daoCapacity() external view returns (uint256 cap, uint256 used, uint256 available) {
-        return _boostCapacity(BoostLane.Dao);
-    }
-
     /// @notice Capacity for a quote, counting the managed listing as resizeable.
     function merchantSaleState() external view
         returns (address marketplace, uint256 cap, uint256 available, uint256 id) {
         marketplace = address(BOOST_MARKETPLACE);
-        (cap,,available) = _boostCapacity(BoostLane.Merchant);
+        (cap,,available) = boostCapacity(BoostLane.Merchant);
         id = listingId;
         uint256 own;
         if (id != 0) {
@@ -433,7 +416,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             uint256 total = desired + current.filled;
             if (total != current.amount || price != current.pricePerWeek) {
                 market.updateListing(id, total, price);
-                (,,uint256 available) = _boostCapacity(BoostLane.Merchant);
+                (,,uint256 available) = boostCapacity(BoostLane.Merchant);
                 if (market.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
                 emit MarketplaceListingUpdated(id, total, price);
             }

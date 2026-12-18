@@ -91,12 +91,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     error NoAladdinDelegations();
     error InvalidConversion();
 
-    event SaleRatesSet(uint256 postPricePerWeek, uint256 sdtWeiPerUsdc, uint16 listingShareBps);
+    event SalePolicySet(uint256 postPricePerWeek, uint256 sdtWeiPerUsdc,
+        uint256 minimumBoost, uint16 listingShareBps, uint256 scheduleLength);
     event DirectLease(address indexed buyer, address indexed recipient, address indexed paymentToken,
         uint256 boostAmount, uint256 pricePerWeek, uint256 payment, uint256 endtime);
-    event MinimumLeaseBoostSet(uint256 amount);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
-    event AladdinScheduleSet(uint256 slots);
 
     constructor(address initialOwner_, address locker_, address marketplace_)
         Ownable(initialOwner_)
@@ -126,9 +125,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             schedule.push(d);
         }
         // Expiries are deliberately independent of the editable schedule.
-        emit AladdinScheduleSet(delegations.length);
-        emit SaleRatesSet(postRate, sdtPerUsdc, shareBps);
-        emit MinimumLeaseBoostSet(minimumAmount);
+        emit SalePolicySet(postRate, sdtPerUsdc, minimumAmount, shareBps, delegations.length);
         (,, address merchant,) = LOCKER.marketState();
         if (merchant == address(this)) _refresh();
     }
