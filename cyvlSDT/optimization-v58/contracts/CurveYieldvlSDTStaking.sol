@@ -7,6 +7,11 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
+interface IRewardDepositVault {
+    function asset() external view returns (address);
+    function deposit(uint256 assets, address receiver) external returns (uint256);
+}
+
 /// @notice Simplified cyvlSDT revenue staking.
 /// @dev Retains the existing staking balance and reward integral accounting;
 ///      a single rolling reward schedule per token follows the external reward
@@ -42,12 +47,24 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     mapping(address => mapping(address => uint256)) private userRewardPerTokenPaid;
     mapping(address => mapping(address => uint256)) private accruedRewards;
 
+    address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+    address private constant FRXUSD = 0xCAcd6fd266aF91b8AeD52aCCc382b4e165586E29;
+    address private constant USDC_CUSTODIAN = 0x4F95C5bA0C7c69FB2f9340E190cCeE890B3bd87c;
+
+    address public usdcRewardVault;
+    address public usdcSweepKeeper;
+    address private legacyUsdcPayoutToken;
+    uint256 private legacyUsdcShares;
+
+    error InvalidRewardConversion();
     error ZeroAddress();
     error ZeroAmount();
     error RewardTokenLimit();
     error InvalidPolicy();
     error InsufficientStake();
 
+    event UsdcRewardVaultSet(address indexed vault, address indexed keeper);
+    event UsdcRewardsConverted(address indexed vault, uint256 usdcIn, uint256 sharesOut, uint256 legacyShares);
     event RewardTokenAdded(address indexed token);
     event RewardPolicySet(uint32 duration, uint16 feeBps, address indexed admin, address indexed treasury);
     event Staked(address indexed user, uint256 amount);
@@ -80,12 +97,88 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
 
     /// @notice Register a reward asset. Anyone may fund registered assets by transferring tokens.
     function addRewardToken(address token) external onlyOwner {
+        _registerRewardToken(token);
+    }
+
+    function _registerRewardToken(address token) private {
         if (token == address(0)) revert ZeroAddress();
         if (isRewardToken[token]) return;
         if (rewardTokens.length >= MAX_REWARD_TOKENS) revert RewardTokenLimit();
         isRewardToken[token] = true;
         rewardTokens.push(token);
         emit RewardTokenAdded(token);
+    }
+
+    /// @notice Set the USDC/frxUSD vault and optional sweep keeper; zero vault disables sweeps.
+    /// @dev Already-converted claims retain their original backing token.
+    function setUsdcRewardVault(address vault, address keeper) external onlyOwner {
+        if (vault != address(0)) {
+            address asset = IRewardDepositVault(vault).asset();
+            if (address(CYVLSDT) == USDC || vault == address(CYVLSDT) || vault == USDC || vault == FRXUSD
+                || (asset != USDC && asset != FRXUSD)) revert InvalidRewardConversion();
+            _registerRewardToken(USDC);
+            _registerRewardToken(vault);
+        }
+        usdcRewardVault = vault;
+        usdcSweepKeeper = keeper;
+        emit UsdcRewardVaultSet(vault, keeper);
+    }
+
+    /// @notice Convert fresh USDC and optionally all unpaid legacy USDC in one transaction.
+    /// @dev Explicit settlement keeps the external mint and deposit out of stake, withdraw and claim.
+    function convertUsdcRewards(bool includeExisting, uint256 minFrxUsd, uint256 minVaultShares)
+        external nonReentrant returns (uint256 shares) {
+        address vault = usdcRewardVault;
+        if (msg.sender != owner() && (msg.sender != usdcSweepKeeper || includeExisting)) revert InvalidRewardConversion();
+        if (vault == address(0) || minVaultShares == 0) revert InvalidRewardConversion();
+        uint256 oldLiability = legacyUsdcPayoutToken == address(0) ? rewardData[USDC].accounted : 0;
+        IERC20 usdc = IERC20(USDC);
+        uint256 held = usdc.balanceOf(address(this));
+        uint256 input = includeExisting ? held : held - oldLiability;
+        if (input == 0) revert ZeroAmount();
+
+        IERC20 payout = IERC20(vault);
+        uint256 beforeShares = payout.balanceOf(address(this));
+        address asset = IRewardDepositVault(vault).asset();
+        if (asset == USDC) {
+            usdc.forceApprove(vault, input);
+            IRewardDepositVault(vault).deposit(input, address(this));
+            usdc.forceApprove(vault, 0);
+        } else {
+            if (asset != FRXUSD || minFrxUsd == 0) revert InvalidRewardConversion();
+            IERC20 frxUsd = IERC20(FRXUSD);
+            uint256 beforeFrxUsd = frxUsd.balanceOf(address(this));
+            usdc.forceApprove(USDC_CUSTODIAN, input);
+            IRewardDepositVault(USDC_CUSTODIAN).deposit(input, address(this));
+            usdc.forceApprove(USDC_CUSTODIAN, 0);
+            uint256 minted = frxUsd.balanceOf(address(this)) - beforeFrxUsd;
+            if (minted < minFrxUsd) revert InvalidRewardConversion();
+            frxUsd.forceApprove(vault, minted);
+            IRewardDepositVault(vault).deposit(minted, address(this));
+            frxUsd.forceApprove(vault, 0);
+            if (frxUsd.balanceOf(address(this)) != beforeFrxUsd) revert InvalidRewardConversion();
+        }
+        shares = payout.balanceOf(address(this)) - beforeShares;
+        if (shares < minVaultShares || usdc.balanceOf(address(this)) != held - input)
+            revert InvalidRewardConversion();
+
+        // The old integral, accounted USDC units and schedule remain untouched.
+        uint256 reserve;
+        if (includeExisting && oldLiability != 0) {
+            reserve = Math.mulDiv(shares, oldLiability, input, Math.Rounding.Ceil);
+            legacyUsdcShares = reserve;
+            legacyUsdcPayoutToken = vault;
+        }
+        // Fresh vault shares join the ordinary stream and ordinary fee policy once.
+        _checkpointReward(vault);
+        emit UsdcRewardsConverted(vault, input, shares, reserve);
+    }
+
+    /// @notice Translate nominal reward units to the current payout token and amount.
+    function rewardPayout(address token, uint256 amount) public view returns (address actualToken, uint256 actualAmount) {
+        address payout = legacyUsdcPayoutToken;
+        if (token != USDC || payout == address(0)) return (token, amount);
+        return (payout, Math.mulDiv(amount, legacyUsdcShares, rewardData[USDC].accounted));
     }
 
     function getRewardTokens() external view returns (address[] memory) {
@@ -136,9 +229,12 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     /// @dev Already accrued, unclaimed and unvested rewards remain accounted until paid.
     ///      For cyvlSDT, principal is excluded before detecting new reward funds.
     function _recognizeReward(address token, RewardData storage data, uint256 supply) private {
+        address legacy = legacyUsdcPayoutToken;
+        if (token == USDC && (usdcRewardVault != address(0) || legacy != address(0))) return;
         IERC20 reward = IERC20(token);
         uint256 held = reward.balanceOf(address(this));
         if (token == address(CYVLSDT)) held -= supply;
+        if (token == legacy) held -= legacyUsdcShares;
         uint256 amount = held - data.accounted;
         if (amount == 0) return;
         // Preserve the existing no-staker treasury policy.
@@ -169,9 +265,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             uint256 amount = accruedRewards[msg.sender][token];
             if (amount == 0) continue;
             accruedRewards[msg.sender][token] = 0;
-            rewardData[token].accounted -= amount;
-            IERC20(token).safeTransfer(msg.sender, amount);
-            emit RewardClaimed(msg.sender, token, msg.sender, amount);
+            (address actualToken, uint256 actualAmount) = _payReward(token, msg.sender, amount);
+            emit RewardClaimed(msg.sender, actualToken, msg.sender, actualAmount);
         }
     }
 
@@ -210,9 +305,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             data.remaining -= vested;
             data.lastUpdate = uint48(to);
             if (supply == 0) {
-                data.accounted -= vested;
-                IERC20(token).safeTransfer(treasuryReceiver, vested);
-                emit ImmediateTreasuryReward(token, vested);
+                (address actualToken, uint256 actualAmount) = _payReward(token, treasuryReceiver, vested);
+                emit ImmediateTreasuryReward(actualToken, actualAmount);
             } else {
                 uint256 scaled = vested * PRECISION + data.scaledRemainder;
                 data.rewardPerActiveStored += scaled / supply;
@@ -220,6 +314,18 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             }
         }
         _recognizeReward(token, data, supply);
+    }
+
+    function _payReward(address token, address receiver, uint256 amount)
+        private returns (address actualToken, uint256 actualAmount) {
+        (actualToken, actualAmount) = rewardPayout(token, amount);
+        uint256 remaining = rewardData[token].accounted - amount;
+        rewardData[token].accounted = remaining;
+        if (actualToken != token) {
+            legacyUsdcShares -= actualAmount;
+            if (remaining == 0) legacyUsdcPayoutToken = address(0);
+        }
+        if (actualAmount != 0) IERC20(actualToken).safeTransfer(receiver, actualAmount);
     }
 
     /// @dev The remaining-amount formulation releases all scheduled token units by expiry,

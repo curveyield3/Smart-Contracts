@@ -66,7 +66,7 @@ jobs:
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
           36555f1bdffdcbe5dad247d072b6f7e88b29e0aefb3a900b39f5acdc4c2ef6a9  contracts/CurveYieldVlSDTLocker.sol
-          34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
+          9f1c2236a94c6bfacfd7976e7583d68884114c8c78ea7ac8760bc425438b4fe9  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           347eac37a617dfd3a8ca95de6f45353731323596d59dc985ce97dd0d84e3cdee  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
@@ -108,7 +108,7 @@ jobs:
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
           const reports=[];
-          const expected = {CurveYieldVlSDTLocker:[8,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
+          const expected = {CurveYieldVlSDTLocker:[8,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[12,11], CurveYieldVlSDTToken:[9,9]};
           for(const [target,name] of targets){
             const a=output.contracts[target][name];
             const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
@@ -138,7 +138,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.5.1
-      - name: Fork-deploy Locker and assert 40 percent PoL boundaries
+      - name: Fork-deploy Locker and Staking; check PoL and reward migration
         timeout-minutes: 4
         env:
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
@@ -184,7 +184,7 @@ jobs:
           timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const p=new E.JsonRpcProvider('http://127.0.0.1:8545',31337,{staticNetwork:true,cacheTimeout:-1});
-          const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Other production paths are not qualified.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
+          const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Reward conversion uses the real USDC/frxUSD and pre-approved frxUSD test vault; other production paths are not qualified.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
           const save=()=>fs.writeFileSync('out/pol-fork.json',JSON.stringify(ver,(_,v)=>typeof v==='bigint'?v.toString():v,2));save();
           const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} }';
           async function main(){
@@ -227,7 +227,69 @@ jobs:
                 });
               }
             }
-            ver.status='pass';ver.stage='complete';save();console.log('PoL component passed',ver.actions.length,'recorded checks');
+
+                      // Stake/claim fixtures exercise the exact production staking implementation.
+                      // The external USDC, Frax minter and frxUSD vault below are actual fork deployments.
+                      const stk=await d('RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,treasury,treasury,await token.getAddress()]);
+                      const sa=await stk.getAddress(), u2=await p.getSigner(5);
+                      const usdcAddress='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',frxAddress='0xcacd6fd266af91b8aed52accc382b4e165586e29';
+                      const cust='0x4f95c5ba0c7c69fb2f9340e190ccee890b3bd87c', vs='0xce13e39534082fcf8f13f6d84e6d95414d14271e';
+                      const erc=['function balanceOf(address) view returns(uint256)','function transfer(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)'];
+                      const usd=new E.Contract(usdcAddress,erc,p), frx=new E.Contract(frxAddress,erc,p), vaultShares=new E.Contract(vs,[...erc,'function asset() view returns(address)'],p);
+                      a.equal((await vaultShares.asset()).toLowerCase(),frxAddress);
+                      const donor='0x28c6c06298d514db089934071355e5743bf21d60';a.ok(await usd.balanceOf(donor)>=181000000n,'fork USDC funding source under fixture amount');
+                      const addr2=await u2.getAddress(), U=20000n;
+                      const st=async()=>({uUsdc:await usd.balanceOf(who),vUsdc:await usd.balanceOf(addr2),donorUsdc:await usd.balanceOf(donor),stakingUsdc:await usd.balanceOf(sa),stakingFrxUsd:await frx.balanceOf(sa),stakingShares:await vaultShares.balanceOf(sa),uShares:await vaultShares.balanceOf(who),vShares:await vaultShares.balanceOf(addr2),uPrincipal:await token.balanceOf(who),vPrincipal:await token.balanceOf(addr2),stakingPrincipal:await token.balanceOf(sa),uActive:await stk.activeBalance(who),vActive:await stk.activeBalance(addr2),total:await stk.totalActiveStake(),usdcReward:Array.from(await stk.rewardInfo(usdcAddress)),shareReward:Array.from(await stk.rewardInfo(vs)),usdcAllowance:await usd.allowance(sa,cust),vaultAllowance:await frx.allowance(sa,vs),vaultConfig:await stk.usdcRewardVault(),keeper:await stk.usdcSweepKeeper()});
+                      const stStep=async(l,expected,send,check)=>{ver.stage=l;const it={label:l,expected,before:await st(),status:'pending'};ver.actions.push(it);save();const t=await send();it.hash=t.hash;save();const r=await t.wait();it.receipt={hash:r.hash,block:r.blockNumber,blockHash:r.blockHash,gas:r.gasUsed,status:r.status,logs:r.logs.map(log=>({address:log.address,data:log.data,topics:log.topics}))};it.after=await st();save();a.equal(r.status,1);check?.(it.before,it.after,r);it.status='pass';save();};
+                      const stReject=async(l,act)=>{ver.stage=l;const x=await st();await a.rejects(act,e=>e.code==='CALL_EXCEPTION');const y=await st();a.deepEqual(x,y);ver.actions.push({label:l,expected:'rejected preflight without state change',before:x,after:y,status:'pass'});save();};
+                      await stStep('register USDC before any conversion',{tracked:true},()=>stk.addRewardToken(usdcAddress),(_,b)=>a.equal(b.usdcReward[0],true));
+                      await stStep('set one-hour zero-fee fixture policy',{seconds:3600,bps:0},()=>stk.setRewardPolicy(3600,0,treasury,treasury));
+                      for(const [u,who2] of [[user,who],[u2,addr2]]){
+                        await stStep('approve cyvlSDT '+who2,{units:U},()=>token.connect(u).approve(sa,U));
+                        await stStep('stake cyvlSDT '+who2,{units:U},()=>stk.connect(u).stake(U),(x,y)=>a.equal(y.total-x.total,U));
+                      }
+                      const fundUSDC=async(n)=>{
+                        await p.send('anvil_impersonateAccount',[donor]);
+                        try {
+                          const s=new E.JsonRpcSigner(p,donor);
+                          await stStep('fund with existing mainnet USDC',{units:n},()=>usd.connect(s).transfer(sa,n),(x,y)=>{a.equal(y.stakingUsdc-x.stakingUsdc,n);a.equal(x.donorUsdc-y.donorUsdc,n);});
+                        }finally{await p.send('anvil_stopImpersonatingAccount',[donor])}
+                      };
+                      await fundUSDC(120000000n);
+                      await stStep('begin ordinary USDC stream',{nominal:120000000n},()=>stk.updateRewards(),(_,y)=>{a.equal(y.usdcReward[1],120000000n);a.equal(y.usdcReward[2],120000000n);});
+                      await p.send('evm_increaseTime',[1200]);await p.send('evm_mine',[]);
+                      await stStep('claim some USDC before migration',{paidIn:'USDC'},()=>stk.connect(user).claimRewardsSelf(),(x,y)=>{a.ok(y.uUsdc>x.uUsdc);a.equal(y.uShares,x.uShares);});
+                      await stStep('configure real frxUSD vault and keeper',{vault:vs,keeper:addr2},()=>stk.setUsdcRewardVault(vs,addr2),(_,y)=>{a.equal(y.vaultConfig.toLowerCase(),vs);a.equal(y.keeper,addr2);a.equal(y.shareReward[0],true);});
+                      await fundUSDC(60000000n);
+                      await stReject('keeper cannot migrate outstanding USDC liabilities',()=>stk.connect(u2).convertUsdcRewards.staticCall(true,1,1));
+                      await stReject('reject failed minimum-share quote without partial external settlement',()=>stk.convertUsdcRewards.staticCall(true,1,E.MaxUint256));
+                      let reserved;
+                      await stStep('migrate all outstanding USDC and stream fresh shares',{minFrxUsd:E.parseEther('100'),minVaultShares:E.parseEther('90')},()=>stk.convertUsdcRewards(true,E.parseEther('100'),E.parseEther('90'),{gasLimit:2500000n}),(x,y,r)=>{
+                        a.equal(y.stakingUsdc,0n);a.equal(y.stakingFrxUsd,x.stakingFrxUsd);a.equal(y.vaultAllowance,0n);a.equal(y.usdcAllowance,0n);a.deepEqual(x.usdcReward,y.usdcReward);a.equal(y.uUsdc,x.uUsdc);a.equal(y.vUsdc,x.vUsdc);
+                        const mint=y.stakingShares-x.stakingShares;reserved=(mint*x.usdcReward[1]+x.stakingUsdc-1n)/x.stakingUsdc;
+                        a.ok(reserved>0n&&mint>reserved);a.equal(y.shareReward[1],mint-reserved);a.equal(y.shareReward[2],mint-reserved);
+                        const m=r.logs.map(i=>{try{return stk.interface.parseLog(i)}catch{return null}}).find(z=>z?.name==='UsdcRewardsConverted');a.ok(m);a.equal(m.args.legacyShares,reserved);
+                      });
+                      const owed=await stk.earned(addr2,usdcAddress), qi=await stk.rewardPayout(usdcAddress,owed);
+                      a.ok(owed>0n);a.equal(qi.actualToken.toLowerCase(),vs);a.equal(qi.actualAmount,owed*reserved/(await stk.rewardInfo(usdcAddress)).accounted);
+                      await fundUSDC(1000000n);
+                      await stStep('keeper sweeps fresh 1 USDC; never migrates legacy',{minimumFrxUsd:E.parseEther('0.99')},()=>stk.connect(u2).convertUsdcRewards(false,E.parseEther('0.99'),1n,{gasLimit:2500000n}),(x,y)=>{a.equal(y.stakingUsdc,0n);a.deepEqual(x.usdcReward,y.usdcReward);a.ok(y.stakingShares>x.stakingShares);});
+                      await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
+                      for(const [u,who2] of [[user,who],[u2,addr2]]){
+                        const prev=await stk.earned(who2,usdcAddress), expectedPayout=await stk.rewardPayout(usdcAddress,prev), fresh=await stk.earned(who2,vs);
+                        await stStep('claim legacy plus fresh as vault shares '+who2,{legacy:expectedPayout.actualAmount,fresh},()=>stk.connect(u).claimRewardsSelf(),(x,y)=>{
+                          a.equal(y.uUsdc,x.uUsdc);a.equal(y.vUsdc,x.vUsdc);
+                          const shares=who2===who?y.uShares-x.uShares:y.vShares-x.vShares;
+                          a.equal(shares,expectedPayout.actualAmount+fresh);a.equal(x.stakingShares-y.stakingShares,shares);
+                        });
+                        await stStep('full withdrawal after migration '+who2,{units:U},()=>stk.connect(u).withdrawImmediate(U,who2),(x,y)=>{
+                          a.equal(x.total-y.total,U);a.equal(x.stakingPrincipal-y.stakingPrincipal,U);
+                          a.equal(who2===who?y.uActive:y.vActive,0n);
+                        });
+                      }
+                      a.equal(await stk.totalActiveStake(),0n);
+
+            ver.status='pass';ver.stage='complete';save();console.log('PoL and reward conversion components passed',ver.actions.length,'recorded checks');
           }
           main().catch(e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null};save();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
