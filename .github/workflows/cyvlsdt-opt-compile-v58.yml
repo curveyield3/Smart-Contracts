@@ -400,7 +400,7 @@ jobs:
             const offAfter=await liveState();a.equal(offAfter.routerApprove,offBefore.routerApprove);a.equal(offAfter.vaultApprove,0n);a.equal(offAfter.profitShares,offBefore.profitShares);a.equal(offAfter.usdcLiability,offBefore.usdcLiability);
             ver.liveRevocation={before:offBefore,after:offAfter};save();
             // Same caller, approval policy, exact input, vault and chain state for both measurements.
-            const mintAddress='0x4f95c5ba0c7c69fb2f9340e190cee890b3bd87c';
+            const mintAddress='0x4f95c5ba0c7c69fb2f9340e190ccee890b3bd87c';
             const mint=new E.Contract(mintAddress,['function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
             a.equal((await mint.asset()).toLowerCase(),USDC);
             const bench=await d('matched conversion benchmark harness',mock('RewardConversionBench'),[USDC,FRX,O,mintAddress,V]);
