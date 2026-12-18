@@ -1,0 +1,90 @@
+name: Fraxtal Omni IRM V4 qualification
+on:
+  push:
+    branches: [fraxtal-omni-irm-v4-pps]
+    paths: ['Markets/OmniIRM/**', '.github/workflows/fraxtal-omni-irm-v4-pps.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-and-fork:
+    if: github.ref_name == 'fraxtal-omni-irm-v4-pps'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.10.1
+      - name: Compile exact standard JSON and run Fraxtal fork
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/irm-fork/test"
+          trap 'rc=$?; printf "exit=%s line=%s elapsed=%s\n" "$rc" "$LINENO" "$SECONDS" | tee -a "$GITHUB_WORKSPACE/evidence/result.log"; exit "$rc"' EXIT
+          printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
+          sha256sum Markets/OmniIRM/{CurveYieldOmniIRMFactoryV4_standard_v1.json,FactoryV4Fork.t.sol} | tee evidence/sources.sha256
+          timeout 55s npm install --prefix "$RUNNER_TEMP/omni-solc" --no-save --no-package-lock solc@0.8.30 2>&1 | tee evidence/setup.log
+          export SOLC_PATH="$RUNNER_TEMP/omni-solc/node_modules/solc"
+          timeout 100s node <<'JS' | tee evidence/compile.log
+          const fs=require('fs'), solc=require(process.env.SOLC_PATH);
+          const base='Markets/OmniIRM/';
+          const original=JSON.parse(fs.readFileSync(base+'CurveYieldOmniIRMFactoryV3_standard_v3.json'));
+          const updated=JSON.parse(fs.readFileSync(base+'CurveYieldOmniIRMFactoryV4_standard_v1.json'));
+          if(!solc.version().startsWith('0.8.30+commit.73712a01')) throw Error('Compiler mismatch');
+          function compile(input){
+            const out=JSON.parse(solc.compile(JSON.stringify(input)));
+            for(const e of out.errors||[]) console.log(e.formattedMessage);
+            if(out.errors?.some(e=>e.severity==='error')) throw Error('Compile failed');
+            return Object.assign({},...Object.values(out.contracts));
+          }
+          function noMetadata(hex) {return hex.slice(0,-(parseInt(hex.slice(-4),16)+2)*2);}
+          const a=compile(original), b=compile(updated);
+          const names=['CurveYieldCollateralYieldIRMV4','CurveYieldEulerUtilizationIRMV3','CurveYieldLinearUtilizationIRMV2','CurveYieldImmutableStaticIRMV2','CurveYieldGovernedStaticIRMV3','CurveYieldTriggerMasterIRMV3'];
+          for(const [i,name] of names.entries()){
+            const next=i===0?'CurveYieldCollateralYieldStreamingIRMV4':name;
+            for(const field of ['bytecode','deployedBytecode']){
+              if(noMetadata(a[name].evm[field].object)!==noMetadata(b[next].evm[field].object)) throw Error('Executable bytecode mismatch: '+next+' '+field);
+            }
+            if(JSON.stringify(a[name].abi)!==JSON.stringify(b[next].abi)) throw Error('ABI mismatch: '+next);
+            console.log('Legacy template '+i+' matched executable init/runtime and ABI: '+next);
+          }
+          const namesCheck=['CurveYieldOmniIRMFactoryV4','CurveYieldHistoricalCollateralYieldIRMV2'];
+          for(const n of namesCheck){
+            const v=b[n], init=v.evm.bytecode.object, runtime=v.evm.deployedBytecode.object;
+            let argBytes=n.includes('Factory')?32:352;
+            if(init.length/2+argBytes>49152 || runtime.length/2>24576) throw Error('Size limit: '+n);
+            console.log(n+' runtime='+runtime.length/2+' init='+init.length/2+' initWithArgs='+(init.length/2+argBytes));
+            fs.writeFileSync('evidence/'+n+'.abi.json',JSON.stringify(v.abi,null,2));
+          }
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/irm-fork/factory-init.hex','0x'+b.CurveYieldOmniIRMFactoryV4.evm.bytecode.object);
+          JS
+          cp "$RUNNER_TEMP/irm-fork/factory-init.hex" evidence/
+          cp Markets/OmniIRM/FactoryV4Fork.t.sol "$RUNNER_TEMP/irm-fork/test/"
+          cd "$RUNNER_TEMP/irm-fork"
+          printf '[profile.default]\nsrc="src"\ntest="test"\nsolc="0.8.30"\noptimizer=true\nvia_ir=true\nevm_version="cancun"\nfs_permissions=[{access="read",path="./"}]\n' > foundry.toml
+          rpc=""
+          for candidate in https://rpc.frax.com https://fraxtal.drpc.org https://fraxtal-rpc.publicnode.com; do
+            test "$(timeout 8s cast chain-id --rpc-url "$candidate" 2>>"$GITHUB_WORKSPACE/evidence/rpc-errors.log")" = 252 || continue
+            head="$(timeout 8s cast block-number --rpc-url "$candidate" 2>>"$GITHUB_WORKSPACE/evidence/rpc-errors.log")" || continue
+            block=$((head-20))
+            anyCode="$(timeout 8s cast code 0xa3780fcbc4421a4bee91fb37e0c58471a8e25ec1 --block "$block" --rpc-url "$candidate" 2>>"$GITHUB_WORKSPACE/evidence/rpc-errors.log")" || continue
+            test "${#anyCode}" -gt 2 || continue
+            timeout 8s cast block "$block" --json --rpc-url "$candidate" > "$GITHUB_WORKSPACE/evidence/block.json" || continue
+            rpc="$candidate"
+            break
+          done
+          test -n "$rpc"
+          printf 'chain=252 block=%s provider=%s\n' "$block" "$rpc" | tee "$GITHUB_WORKSPACE/evidence/fork.txt"
+          timeout 100s forge test --fork-url "$rpc" --fork-block-number "$block" -vvvv 2>&1 | tee "$GITHUB_WORKSPACE/evidence/fork-tests.log"
+        env:
+          FOUNDRY_DISABLE_NIGHTLY_WARNING: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fraxtal-omni-irm-v4-evidence
+          path: evidence/
+          retention-days: 30
