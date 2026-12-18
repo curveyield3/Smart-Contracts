@@ -1,7 +1,7 @@
-name: cyvlSDT APR removal qualification
+name: cyvlSDT pinned Ethereum lifecycle stress
 on:
   push:
-    branches: [cyvlsdt-remove-apr]
+    branches: [cyvlsdt-lifecycle-stress]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,10 +21,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-remove-apr
+  group: cyvlsdt-lifecycle-stress
   cancel-in-progress: false
 jobs:
   compile:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -185,8 +190,9 @@ jobs:
         with:
           version: v1.5.1
       - name: Fork-deploy Locker and Staking; check PoL and atomic reward converter
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
+          STRESS_SHARD: ${{ matrix.shard }}
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
           RPC_ETH_ALT: ${{ secrets.ETHEREUM_RPC_URL }}
           RPC_ETH_ARCHIVE: ${{ secrets.ETHEREUM_ARCHIVE_RPC_URL }}
@@ -284,7 +290,8 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
+          set +e
+          timeout --kill-after=5s 230s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
@@ -640,28 +647,56 @@ jobs:
               {key:'strategy resume',on:s=>s.paused,run:()=>suiteStep('seeded strategy resume',{},()=>strat.setPaused(false),(x,y)=>{a.equal(y.stratWant,0n);a.equal(y.stratStake-x.stratStake,x.stratWant);a.equal(y.paused,false);})},
             ];
             ver.seedRuns=[];
-            for(const seed of [0x5d01a,0xa11ce,0xc0ffee]){
+            const shard=Number(process.env.STRESS_SHARD);
+            a.ok(Number.isInteger(shard)&&shard>=0&&shard<6);
+            const seedSet=Array.from({length:3},(_,i)=>(0x5d01a + 0x9e3779b9*(shard*3+i+1))>>>0);
+            ver.stressPlan={shard,seeds:seedSet,actionsPerSeed:48,expectedSeededActions:144,block:Number(process.env.PIN),blockHash:process.env.PIN_HASH};
+            save();
+            const checkConservation=s=>{
+              a.equal(s.stake,s.userActive+s.stratStake,'active stake equals sum of the two principal positions');
+              a.ok(s.stakingWant>=s.stake,'receipt backing covers active principal');
+              a.equal(s.vaultShares,s.userShares,'vault supply equals tester shares in this scenario');
+              a.ok(s.nativeStake<=s.totalReceipt,'native stake does not exceed receipt supply with PoL enabled');
+            };
+            for(const seed of seedSet){
               let x=seed>>>0;const next=()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return x>>>0;};
               const snapshot=await p.send('evm_snapshot',[]);ver.seed=seed;
-              const entry={seed,planned:24,choices:[],status:'pending'};ver.seedRuns.push(entry);save();
+              const entry={seed,planned:48,choices:[],status:'pending'};ver.seedRuns.push(entry);checkConservation(await suiteState());save();
               for(let i=0;i<entry.planned;i++){
-                if(i%5===4){const dt=1800+(next()%7200);await p.send('evm_increaseTime',[dt]);await p.send('evm_mine',[]);}
+                if(i%5===4){
+                  const times=[1,1800,3600,86400,172800,604800],dt=times[next()%times.length];
+                  const prev=await p.getBlock('latest');
+                  await p.send('evm_increaseTime',[dt]);await p.send('evm_mine',[]);
+                  const post=await p.getBlock('latest');
+                  a.ok(post.timestamp>=prev.timestamp+dt);
+                  (entry.timeJumps??=[]).push({i,requestedSeconds:dt,before:prev.timestamp,after:post.timestamp,block:post.number,hash:post.hash});
+                  save();
+                }
                 const s=await suiteState();const possible=fixtures.filter(action=>action.on(s));const action=possible[next()%possible.length];
                 const n=500n+BigInt(next()%1500);entry.choices.push({i,kind:action.key,amount:n});save();await action.run(n,s);
+                const last=ver.actions.at(-1);a.equal(last.status,'pass');checkConservation(last.after);
               }
               const s=await suiteState();
               if(s.userActive)await suiteStep('seed cleanup: full direct staking exit',{amount:s.userActive},()=>stk.connect(user).withdrawImmediate(s.userActive,who),(x,y)=>a.equal(y.userActive,0n));
               if(s.userShares)await suiteStep('seed cleanup: full Vault exit',{shares:s.userShares},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userShares,0n);a.equal(y.stratStake,0n);});
-              entry.after=await suiteState();a.equal(entry.after.stake,0n);entry.status='pass';save();await p.send('evm_revert',[snapshot]);
+              entry.after=await suiteState();checkConservation(entry.after);a.equal(entry.after.stake,0n);a.equal(entry.after.vaultShares,0n);a.equal(entry.choices.length,48);entry.status='pass';save();a.equal(await p.send('evm_revert',[snapshot]),true);
             }
+            a.equal(ver.seedRuns.length,3);
+            a.equal(ver.seedRuns.reduce((n,s)=>n+s.choices.length,0),144);
             delete ver.seed;saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
+          fork_exit=${PIPESTATUS[0]}
+          set -e
+          if [ "$fork_exit" -ne 0 ]; then
+            FORK_EXIT="$fork_exit" node -e 'const fs=require("fs"),p="out/pol-fork.json";const r=fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):{stage:"before harness report"};r.status="failed";r.processExit=Number(process.env.FORK_EXIT);if(!r.error)r.error={message:r.processExit===124?"fork harness hit its hard time limit":"fork harness exited without completing"};fs.writeFileSync(p,JSON.stringify(r,null,2));'
+            exit "$fork_exit"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-pol-cap-compiler
+          name: cyvlsdt-stress-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
