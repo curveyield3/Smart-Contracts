@@ -23,6 +23,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     uint256 private constant BPS = 10_000;
     uint256 private constant PRECISION = 1e27;
     uint256 private constant MAX_REWARD_TOKENS = 8;
+    uint16 private constant MAX_ADMIN_FEE_BPS = 4_000;
     IERC20 public immutable CYVLSDT;
     address private admin;
     address private treasuryReceiver;
@@ -82,7 +83,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     /// @notice New funding uses the configured duration and fee; existing schedules are untouched.
     function setRewardPolicy(uint32 duration, uint16 feeBps, address feeReceiver, address treasury)
         external onlyOwner {
-        if (duration == 0 || feeBps > BPS) revert InvalidPolicy();
+        if (duration == 0 || feeBps > MAX_ADMIN_FEE_BPS) revert InvalidPolicy();
         if (feeReceiver == address(0) || treasury == address(0)) revert ZeroAddress();
         smoothingDuration = duration;
         adminFeeBps = feeBps;
@@ -171,7 +172,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
 
     function stake(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
-        _checkpointAll(msg.sender);
+        _checkpointAll(msg.sender, true);
         CYVLSDT.safeTransferFrom(msg.sender, address(this), amount);
         activeBalance[msg.sender] += amount;
         totalActiveStake += amount;
@@ -184,7 +185,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         if (receiver == address(0)) revert ZeroAddress();
         uint256 balance = activeBalance[msg.sender];
         if (amount > balance) revert InsufficientStake();
-        _checkpointAll(msg.sender);
+        // The old stake is positive here. Settle stored streams, never call optional reward tokens on a principal exit.
+        _checkpointAll(msg.sender, false);
         activeBalance[msg.sender] = balance - amount;
         totalActiveStake -= amount;
         CYVLSDT.safeTransfer(receiver, amount);
@@ -197,7 +199,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         address outputToken = usdcRewardToken;
         if (outputToken != address(0)) _convertNewUsdc(outputToken);
         uint256 count = rewardTokens.length;
-        for (uint256 j; j < count; ++j) _checkpointReward(rewardTokens[j]);
+        for (uint256 j; j < count; ++j) _checkpointReward(rewardTokens[j], true);
     }
 
     /// @dev Already accrued, unclaimed and unvested rewards remain accounted until paid.
@@ -215,6 +217,9 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             emit ImmediateTreasuryReward(token, amount);
             return;
         }
+        // Bound cumulative integral + remainder + full unvested scaling, even at a one-unit supply.
+        uint256 room = (type(uint256).max - data.rewardPerActiveStored - data.scaledRemainder) / PRECISION;
+        amount = Math.min(amount, room - data.remaining);
         uint256 fee = Math.mulDiv(amount, adminFeeBps, BPS);
         if (fee != 0) {
             reward.safeTransfer(admin, fee);
@@ -230,7 +235,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     }
 
     function claimRewardsSelf() external nonReentrant {
-        _checkpointAll(msg.sender);
+        _checkpointAll(msg.sender, true);
         uint256 count = rewardTokens.length;
         for (uint256 j; j < count; ++j) {
             address token = rewardTokens[j];
@@ -254,12 +259,12 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             + Math.mulDiv(activeBalance[user], integral - userRewardPerTokenPaid[user][token], PRECISION);
     }
 
-    function _checkpointAll(address account) private {
+    function _checkpointAll(address account, bool recognize) private {
         uint256 count = rewardTokens.length;
         uint256 balance = activeBalance[account];
         for (uint256 j; j < count; ++j) {
             address token = rewardTokens[j];
-            _checkpointReward(token);
+            _checkpointReward(token, recognize);
             uint256 integral = rewardData[token].rewardPerActiveStored;
             uint256 paid = userRewardPerTokenPaid[account][token];
             if (integral == paid) continue;
@@ -269,7 +274,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         }
     }
 
-    function _checkpointReward(address token) private {
+    function _checkpointReward(address token, bool recognize) private {
         RewardData storage data = rewardData[token];
         (uint256 vested, uint256 to) = _vested(data);
         uint256 supply = totalActiveStake;
@@ -285,7 +290,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
                 data.scaledRemainder = scaled % supply;
             }
         }
-        _recognizeReward(token, data, supply);
+        if (recognize) _recognizeReward(token, data, supply);
     }
 
     function _payReward(address token, address receiver, uint256 amount) private {

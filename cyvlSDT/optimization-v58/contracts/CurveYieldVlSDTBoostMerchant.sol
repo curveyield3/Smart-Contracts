@@ -70,11 +70,15 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     DelegationConfig[] private schedule;
     mapping(uint256 => uint256) private delegationExpiry;
 
+    struct RateOverride { uint96 minimum; uint96 maximum; bool enabled; }
+    RateOverride public rateOverride;
+
     struct SaleState {
         IBoostMarketplace market;
         uint256 cap;
         uint256 available;
         uint256 baseRate;
+        uint256 rateSpread;
         uint256 listingId;
     }
 
@@ -96,6 +100,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     event DirectLease(address indexed buyer, address indexed recipient, address indexed paymentToken,
         uint256 boostAmount, uint256 pricePerWeek, uint256 payment, uint256 endtime);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
+    event RateOverrideSet(uint96 minimum, uint96 maximum, bool enabled);
 
     constructor(address initialOwner_, address locker_, address marketplace_)
         Ownable(initialOwner_)
@@ -128,6 +133,16 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit SalePolicySet(postRate, sdtPerUsdc, minimumAmount, shareBps, delegations.length);
         (,, address merchant,) = LOCKER.marketState();
         if (merchant == address(this)) _refresh();
+    }
+
+    /// @notice Override weekly prices per whole vlBoost, in raw six-decimal USDC units.
+    function setRateOverride(uint96 minimum, uint96 maximum, bool enabled) external onlyOwner nonReentrant {
+        if (enabled && (maximum == 0 || minimum > maximum)) revert InvalidPriceRange();
+        rateOverride = RateOverride(minimum, maximum, enabled);
+        // Retire old public quotes without depending on a fresh Aladdin checkpoint.
+        (, uint256 listingId, address merchant,) = LOCKER.marketState();
+        if (listingId != 0 && merchant == address(this)) LOCKER.syncListing(0, 0);
+        emit RateOverrideSet(minimum, maximum, enabled);
     }
 
     /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
@@ -164,29 +179,32 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
     function salePricePerWeek() external view returns (uint256 price) {
         (address marketplace,,,) = LOCKER.marketState();
-        return _salePricePerWeek(IBoostMarketplace(marketplace));
+        (price,) = _rateRange(IBoostMarketplace(marketplace));
     }
 
-    function _salePricePerWeek(IBoostMarketplace marketplace) private view returns (uint256 price) {
+    function _rateRange(IBoostMarketplace marketplace) private view returns (uint256 price, uint256 spread) {
+        RateOverride memory custom = rateOverride;
+        if (custom.enabled) return (custom.minimum, custom.maximum - custom.minimum);
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
         uint256 fee = marketplace.feeBps();
         if (fee >= BPS) revert InvalidPriceRange();
         uint256 floorSDT = Math.mulDiv(_aladdinMinimumPriceInSDT(), BPS, BPS - fee, Math.Rounding.Ceil);
         price = Math.max(postPricePerWeek, Math.mulDiv(floorSDT, USDC_UNIT, conversion, Math.Rounding.Ceil));
+        spread = price;
     }
 
     function _saleState() private view returns (SaleState memory state) {
         address marketplace;
         (marketplace,state.cap,state.available,state.listingId) = LOCKER.merchantSaleState();
         state.market = IBoostMarketplace(marketplace);
-        if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
+        if (state.available != 0) (state.baseRate, state.rateSpread) = _rateRange(state.market);
     }
 
     function _price(SaleState memory state, uint256 amount) private pure returns (uint256) {
         uint256 utilization = Math.mulDiv(state.cap - (state.available - amount),
             PRECISION, state.cap, Math.Rounding.Ceil);
-        return state.baseRate + Math.mulDiv(state.baseRate, utilization * utilization,
+        return state.baseRate + Math.mulDiv(state.rateSpread, utilization * utilization,
             PRECISION * PRECISION, Math.Rounding.Ceil);
     }
 

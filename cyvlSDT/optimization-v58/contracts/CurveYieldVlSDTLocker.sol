@@ -212,7 +212,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             emit PoLDepositSent(pol);
         }
         uint256 net = amount - pol;
-        if (net == 0) revert InvalidStakeAmount();
         _stakeSdt(net);
         minted = amount;
         CYVLSDT.mint(receiver, minted);

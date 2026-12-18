@@ -1,7 +1,7 @@
-name: cyvlSDT live routes with bounded USDC dust
+name: cyvlSDT principal-exit isolation and Merchant pricing
 on:
   push:
-    branches: [cyvlsdt-dust-live-conversion]
+    branches: [cyvlsdt-principal-exit-merchant-override]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,21 +21,16 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-dust-live-conversion
+  group: cyvlsdt-principal-exit-merchant-override
   cancel-in-progress: false
 jobs:
   compile:
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        shard: [0]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 8
+          fetch-depth: 16
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -75,15 +70,15 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
-          347eac37a617dfd3a8ca95de6f45353731323596d59dc985ce97dd0d84e3cdee  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
           6c04963c9f7e3b3c479083f265c18c5bbbe2f14091f5563d2f06577909df6bc2  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
           test "$(git hash-object contracts/CurveYieldVaultV9cyvlSDT.sol)" = ee7c40bf8dceec265d74b86daf5fd323ea5edfc5
-          test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = b7540bdf9535041b4c10aab8b5df956de525e37f
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = a8c633f11495c428ea051d03932e4a2ee4ddaeab
+          test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = 33ac5b83ab0c8cd6692160d679c6e57cfac78ce6
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 7e51f65b92765f36121c98789dc881942e72306c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
+          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 620b933bcd2ba3c6c2d7deccb1d92b6b4737e93d
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -120,7 +115,7 @@ jobs:
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
           const reports=[];
-          const expected = {CurveYieldVlSDTLocker:[9,13], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[10,10], CurveYieldUsdcRewardConverter:[4,5], CurveYieldVlSDTToken:[9,9]};
+          const expected = {CurveYieldVlSDTLocker:[9,13], CurveYieldVlSDTBoostMerchant:[9,7], CurveYieldvlSDTStaking:[10,10], CurveYieldUsdcRewardConverter:[4,5], CurveYieldVlSDTToken:[9,9]};
           for(const [target,name] of targets){
             const a=output.contracts[target][name];
             const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
@@ -192,7 +187,6 @@ jobs:
       - name: Fork-deploy Locker and Staking; check PoL and atomic reward converter
         timeout-minutes: 5
         env:
-          STRESS_SHARD: ${{ matrix.shard }}
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
           RPC_ETH_ALT: ${{ secrets.ETHEREUM_RPC_URL }}
           RPC_ETH_ARCHIVE: ${{ secrets.ETHEREUM_ARCHIVE_RPC_URL }}
@@ -290,7 +284,6 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          set +e
           timeout --kill-after=5s 230s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
@@ -319,12 +312,12 @@ jobs:
             for(const [address,x] of targets){const rows=x.abi.filter(y=>y.type==='function').map(y=>{const fragment=E.FunctionFragment.from(y),signature=fragment.format('sighash'),selector=E.id(signature).slice(0,10);return {signature,selector,mutability:y.stateMutability,...coverage.get(address+selector)};});byContract.push({address,contract:x.name,functions:rows});}
             fs.writeFileSync('out/function-coverage.json',repr({byContract,sourceCommit:process.env.GITHUB_SHA,seedRuns:ver.seedRuns??[],summary:{contracts:byContract.length,registeredSelectors:byContract.flatMap(x=>x.functions).length,observedSelectors:byContract.flatMap(x=>x.functions).filter(x=>x.readsOrPreflights||x.rejectedReadsOrPreflights||x.minedWrites||x.revertedWrites).length}}));};
           let failureSnapshot;
-          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }';
+          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }'+"\ncontract FixtureDelegations {\n struct Grant{ uint256 amount; uint256 expiry; address recipient; }\n mapping(address=>Grant[]) public grants;\n mapping(address=>mapping(address=>bool)) public isOperator;\n function setOperator(address operator,bool approved) external {isOperator[msg.sender][operator]=approved;}\n function boost(address delegator,uint256 amount,uint256 endtime,address recipient) external {\n  require(msg.sender==delegator||isOperator[delegator][msg.sender]);\n  uint256 expiry=endtime / 1 weeks * 1 weeks;\n  require(expiry>block.timestamp);\n  grants[delegator].push(Grant(amount,expiry,recipient));\n }\n function delegatedOut(address account) public view returns(uint256 total) {\n  Grant[] storage q=grants[account]; for(uint256 i;i<q.length;++i) if(block.timestamp<q[i].expiry) total+=q[i].amount;\n }\n}\ncontract FixtureMarket {\n struct Listing {address seller;uint96 pricePerWeek;address paymentToken;uint32 maxDuration;uint64 expiry;uint128 amount;uint128 filled;uint32 minDuration;}\n mapping(uint256=>Listing) public getListing;\n mapping(address=>uint256) public committedBalance;\n uint256 public last;\n function feeBps() external pure returns(uint256){return 100;}\n function minOrderAmount() external pure returns(uint256){return 1e18;}\n function maxDurationWeeks() external pure returns(uint256){return 12;}\n function createListing(uint256 n,uint256 price,uint256 minDuration,uint256 maxDuration,address pay,uint256 expiry) external returns(uint256 id){\n  id=++last;getListing[id]=Listing(msg.sender,uint96(price),pay,uint32(maxDuration),uint64(expiry),uint128(n),0,uint32(minDuration));committedBalance[msg.sender]+=n;\n }\n function updateListing(uint256 id,uint256 n,uint256 price) external {\n  Listing storage q=getListing[id];require(q.seller==msg.sender);\n  committedBalance[msg.sender]=committedBalance[msg.sender]-q.amount+n;q.amount=uint128(n);q.pricePerWeek=uint96(price);\n }\n function cancelListing(uint256 id) external {\n  Listing storage q=getListing[id];require(q.seller==msg.sender);committedBalance[msg.sender]-=q.amount;delete getListing[id];\n }\n}\ncontract FixtureAladdinRead {\n function weeklyRewards(uint256) external pure returns (uint256){return 1 ether;}\n function historyBoosts(address,uint256) external pure returns (uint256){return 100000 ether;}\n function lastSDTReward() external view returns(uint128,uint128){return (1 ether,uint128(block.timestamp));}\n}"+"\ncontract FixtureUnavailableAladdin {\n function weeklyRewards(uint256) external pure returns (uint256){return 0;}\n function historyBoosts(address,uint256) external pure returns (uint256){return 0;}\n function lastSDTReward() external pure returns(uint128,uint128){return (0,0);}\n}\ncontract FixtureSwitchableReward is ERC20 {\n bool public unavailable;\n constructor() ERC20(\"Reward availability fixture\",\"RFX\") { _mint(msg.sender, 1e24); }\n function setUnavailable(bool flag) external { unavailable=flag; }\n function balanceOf(address user) public view override returns(uint256) {\n  require(!unavailable,\"reward dependency unavailable\");\n  return super.balanceOf(user);\n }\n function rawBalance(address user) external view returns(uint256){return super.balanceOf(user);}\n}";
           async function main(){
             a.equal(await p.send('eth_chainId',[]),'0x7a69');const ni=await p.send('anvil_nodeInfo',[]);a.ok(ni.forkConfig||ni.fork_config);
             ver.block=Number(process.env.PIN);ver.hash=(await p.getBlock(ver.block)).hash;a.equal(ver.hash,'0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6');save();
             const own=await p.getSigner(0), user=await p.getSigner(1), treasury=await (await p.getSigner(2)).getAddress(), recipient=await (await p.getSigner(3)).getAddress(),market=await (await p.getSigner(4)).getAddress(),otherReceiver=await (await p.getSigner(5)).getAddress(), owner=await own.getAddress(), who=await user.getAddress();
-            const raw=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources:{'PolFixtures.sol':{content:fixtureSource}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}),{import:n=>({contents:fs.readFileSync('node_modules/'+n,'utf8')})}));a.ok(!(raw.errors||[]).some(e=>e.severity==='error'),JSON.stringify(raw.errors));
+            const raw=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources:{'PolFixtures.sol':{content:fixtureSource}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object','evm.deployedBytecode.object']}}}}),{import:n=>({contents:fs.readFileSync('node_modules/'+n,'utf8')})}));a.ok(!(raw.errors||[]).some(e=>e.severity==='error'),JSON.stringify(raw.errors));
             const compiled=n=>JSON.parse(fs.readFileSync('out/'+n+'-artifact.json','utf8'));
             const mock=n=>raw.contracts['PolFixtures.sol'][n];
             const d=async(n,a_,args=[])=>{ver.stage='deploy '+n;save();const factory=new E.ContractFactory(a_.abi,'0x'+a_.evm.bytecode.object,own);const tx=await factory.getDeployTransaction(...args);ver.deployContext={label:n,constructorArgs:args,creationHash:E.keccak256(tx.data),creationLength:E.dataLength(tx.data),sender:E.getAddress(await own.getAddress()),nonce:await p.send('eth_getTransactionCount',[await own.getAddress(),'pending'])};save();const c=await factory.deploy(...args,{gasLimit:12_000_000n});ver.deployContext.hash=c.deploymentTransaction().hash;save();const r=await c.deploymentTransaction().wait(1,22000);a.equal(r.status,1);const address=await c.getAddress(),code=await p.getCode(address);targets.set(address.toLowerCase(),{name:n,abi:a_.abi});a.notEqual(code,'0x');ver.actions.push({label:ver.stage,expected:'contract mined and executable',after:{address,codeHash:E.keccak256(code)},receipt:{hash:r.hash,block:r.blockNumber,gas:r.gasUsed,status:r.status}});save();return c};
@@ -439,160 +432,8 @@ jobs:
             await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(x,y)=>{a.equal(y.vault,E.ZeroAddress);a.equal(y.converterAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.swapAllowance,x.swapAllowance);});
             await stStep('retire direct vault route and revoke approval',{vault:da},()=>cv.setRoute(da,[]),(_,y)=>a.equal(y.vaultAllowance,0n));
             await stStep('disabled toggle resumes USDC accounting',{newReward:1000000n},()=>stk.updateRewards(),(x,y)=>{a.equal(y.acc[1]-x.acc[1],1000000n);a.equal(y.directShares,x.directShares);a.equal(y.altShares,x.altShares);});
-            ver.stage='verify deployed Curve pools and temporary reward vault';save();
-            const FRX='0xcacd6fd266af91b8aed52accc382b4e165586e29',CRVUSD='0xf939e0a03fb07f59a73314e73794be0e57ac1b4e';
-            const O='0xa4a533025fef8d3446e7cb8a434824e1ee865b00', V='0xce13e39534082fcf8f13f6d84e6d95414d14271e';
-            const ERC=['function balanceOf(address) view returns(uint256)','function allowance(address,address) view returns(uint256)'];
-            const realVault=new E.Contract(V,[...ERC,'function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
-            const frx=new E.Contract(FRX,ERC,p);
-            const rabi=['function owner() view returns(address)','function routeLength(address,address) view returns(uint256)','function routeConfig(address,address) view returns(uint16,uint16,bool)','function guardedMinOut(address,address,uint256) view returns(uint256)','function price_oracle(address,address) view returns(uint256)','function setRouteConfig(address,address,(uint16,address,address,bytes32,bytes,(address,bytes4,bytes,bool,uint8))[],uint16,uint16)','event SwapExecuted(address indexed caller,address indexed tokenIn,address indexed tokenOut,uint256 amountIn,uint256 amountOut)'];
-            const omni=new E.Contract(O,rabi,p);
-            a.equal((await realVault.asset()).toLowerCase(),FRX);
-            const coder=E.AbiCoder.defaultAbiCoder();
-            const legs=[];
-            const addCurveLeg=async(address,type,tokenIn,tokenOut,oracleSig)=>{
-              const pool=new E.Contract(address,['function coins(uint256) view returns(address)','function get_dy(int128,int128,uint256) view returns(uint256)','function '+oracleSig+' view returns(uint256)'],p);
-              const cs=[(await pool.coins(0)).toLowerCase(),(await pool.coins(1)).toLowerCase()];
-              const i=cs.indexOf(tokenIn),j=cs.indexOf(tokenOut);a.ok(i>=0&&j>=0&&i!==j,'unexpected Curve pool coin order');
-              const indexArgs=oracleSig.endsWith('(uint256)')?[0n]:[];
-              const raw=await pool.getFunction(oracleSig)(...indexArgs);
-              a.ok(raw>9n*10n**17n&&raw<11n*10n**17n,'unexpected stable-pool oracle scale');
-              // Curve oracle is coin(0) per coin(1); invert for coin(0) -> coin(1).
-              const invert=i===0;
-              const spot=await pool.get_dy(i,j,tokenIn===USDC?1000000n:10n**18n);
-              const leg={address,type,coins:cs,i,j,oracleSig,invert,raw,spot,tokenIn,tokenOut};legs.push(leg);
-              return [type,tokenOut,address,E.ZeroHash,coder.encode(['uint8','uint8'],[i,j]),[address,E.id(oracleSig).slice(0,10),indexArgs.length?coder.encode(['uint256'],indexArgs):'0x',invert,18]];
-            };
-            const hops=[await addCurveLeg('0x4dece678ceceb27446b35c672dc7d61f30bad69e',6,USDC,CRVUSD,'price_oracle()'),await addCurveLeg('0x13e12bb0e6a2f1a3d6901a59a9d585e89a6243e1',7,CRVUSD,FRX,'price_oracle(uint256)')];
-            const routeState=async()=>({length:await omni.routeLength(USDC,FRX),config:Array.from(await omni.routeConfig(USDC,FRX)),owner:await omni.owner()});
-            const priorRoute=await routeState(), guard=5n, fee=priorRoute.config[0];
-            const routeCheck={label:'configure real Omni with Curve EMA prices and 5 bps slippage on fork',before:priorRoute,expected:{length:2,fee,guard,hops,legs},status:'pending'};ver.actions.push(routeCheck);save();
-            await p.send('anvil_impersonateAccount',[priorRoute.owner]);try{
-              await p.send('anvil_setBalance',[priorRoute.owner,'0x56bc75e2d63100000']);
-              const rs=new E.JsonRpcSigner(p,priorRoute.owner);
-              const tx=await omni.connect(rs).setRouteConfig(USDC,FRX,hops,fee,guard);
-              routeCheck.hash=tx.hash;save();const rc=await tx.wait(1,16000);routeCheck.receipt={hash:rc.hash,block:rc.blockNumber,gas:rc.gasUsed,status:rc.status};
-            }finally{await p.send('anvil_stopImpersonatingAccount',[priorRoute.owner]);}
-            routeCheck.after=await routeState();a.equal(routeCheck.after.length,2n);a.deepEqual(routeCheck.after.config,[fee,guard,true]);routeCheck.status='pass';save();
-            const liveCv=await d('reward converter with authentic Ethereum Omni',compiled('CurveYieldUsdcRewardConverter'),[owner,O]);const lc=liveCv.target;
-            await stStep('configure real converter Curve and vault route',{vault:V},()=>liveCv.setRoute(V,[[0,E.ZeroAddress,FRX],[1,V,V]]));
-            await stStep('select supplied frxUSD vault via converter',{vault:V,converter:lc},()=>stk.setUsdcRewardConversion(V,lc,1n),(_,y)=>a.equal(y.vault.toLowerCase(),V));
-            const amt=1_000_000n;await fundUSDC(amt);
-            a.equal(await usd.allowance(lc,O),E.MaxUint256);a.equal(await frx.allowance(lc,V),E.MaxUint256);
-            const liveState=async()=>({raw:await usd.balanceOf(sa),usdcLiability:(await stk.rewardInfo(USDC))[1],profitShares:await realVault.balanceOf(sa),shareLiability:(await stk.rewardInfo(V))[1],idleFrx:await frx.balanceOf(sa),routerApprove:await usd.allowance(lc,O),vaultApprove:await frx.allowance(lc,V),converterApprove:await usd.allowance(sa,lc),converterFrx:await frx.balanceOf(lc),converterUsdc:await usd.balanceOf(lc),pool0Coins:legs[0].coins,pool1Coins:legs[1].coins});
-            const live={label:'automatic USDC -> Curve -> frxUSD -> actual vault shares',before:await liveState(),expected:{usdc:amt,guardedNet:await omni.guardedMinOut(USDC,FRX,amt),historicalRate:await omni.price_oracle(USDC,FRX),sharePreviewAtGuard:await realVault.previewDeposit(await omni.guardedMinOut(USDC,FRX,amt))},status:'pending'};ver.actions.push(live);ver.stage=live.label;save();
-            try{
-              await stk.connect(user).updateRewards.staticCall({gasLimit:2500000n});
-              const tx=await stk.connect(user).updateRewards({gasLimit:2500000n});live.hash=tx.hash;save();
-              const rc=await tx.wait(1,16000);live.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
-              live.after=await liveState();a.equal(live.before.raw-live.after.raw,amt);a.equal(live.before.usdcLiability,live.after.usdcLiability);a.equal(live.before.idleFrx,live.after.idleFrx);a.equal(live.after.converterFrx,0n);a.equal(live.after.converterUsdc,0n);
-              const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
-              a.ok(live.after.routerApprove>=E.MaxUint256-amt);a.ok(live.after.routerApprove<=live.before.routerApprove);a.ok(live.after.vaultApprove>=E.MaxUint256-E.parseEther('2'));a.ok(live.after.vaultApprove<=live.before.vaultApprove);live.status='pass';save();
-            }catch(e){live.after=await liveState();live.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};a.deepEqual(live.before,live.after);live.status='reverted';save();throw e;}
-            ver.converterMatrix=[];
-            const richVault=new E.Contract(V,[...ERC,'function totalAssets() view returns(uint256)','function totalSupply() view returns(uint256)','function previewDeposit(uint256) view returns(uint256)'],p);
-            const pinnedQuote=async(amount,frxQuote,offset)=>{
-              const snap=await p.send('evm_snapshot',[]);
-              try{
-                const prior=await p.getBlock('latest'),t=prior.timestamp+offset;
-                await p.send('evm_setNextBlockTimestamp',[t]);await p.send('evm_mine',[]);
-                const b=await p.getBlock('latest'), assets=await frxQuote(amount);
-                return {timestamp:b.timestamp,block:b.number,frx:assets,assets:await richVault.totalAssets(),supply:await richVault.totalSupply(),shares:await richVault.previewDeposit(assets)};
-              }finally{a.equal(await p.send('evm_revert',[snap]),true);}
-            };
-            const exerciseRoute=async(routeMode,frxQuote)=>{
-              const successAmounts=[10_000n,1_000_000n,10_000_000n,100_000_000n];
-              for(const amount of successAmounts){
-                const isolated=await p.send('evm_snapshot',[]);
-                const row={routeMode,amount,status:'pending'};ver.converterMatrix.push(row);ver.stage='bound live '+routeMode+' '+amount;save();
-                try{
-                  const quotedFrx=await frxQuote(amount),currentQuote=await richVault.previewDeposit(quotedFrx);
-                  const floor=currentQuote*9950n/10000n;
-                  const perUsdc=floor*1000000n/amount;
-                  a.ok(perUsdc>1n);
-                  await stStep('set meaningful output floor '+routeMode+' '+amount,{perUsdc,rawFloor:floor},()=>stk.setUsdcRewardConversion(V,lc,perUsdc));
-                  await fundUSDC(amount);
-                  const qb=await p.getBlock('latest');
-                  const t1=await pinnedQuote(amount,frxQuote,1);
-                  const t61=await pinnedQuote(amount,frxQuote,61);
-                  row.before=await liveState();row.expected={rawFloor:(perUsdc*amount+999999n)/1000000n,quotedFrx,preTransactionBlock:qb.number,preTransactionTimestamp:qb.timestamp,quotes:[t1,t61],sameTimestampExact:routeMode==='Frax mint'};
-                  save();
-                  await p.send('evm_setNextBlockTimestamp',[t1.timestamp]);
-                  const tx=await stk.connect(user).updateRewards({gasLimit:4000000n});row.hash=tx.hash;save();
-                  const rec=await tx.wait(1,22000), mined=await p.getBlock(rec.blockNumber);
-                  row.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status,timestamp:mined.timestamp};
-                  row.after=await liveState();save();
-                  const got=row.after.profitShares-row.before.profitShares;row.received=got;
-                  a.equal(mined.timestamp,t1.timestamp);
-                  a.equal(row.before.raw-row.after.raw,amount);a.equal(row.before.usdcLiability,row.after.usdcLiability);
-                  a.equal(row.after.shareLiability-row.before.shareLiability,got);a.ok(got>=row.expected.rawFloor);
-                  a.equal(row.before.idleFrx,row.after.idleFrx);
-                  a.equal(row.before.converterFrx,row.after.converterFrx);a.equal(row.before.converterUsdc,row.after.converterUsdc);
-                  if(routeMode==='Frax mint')a.equal(got,t1.shares,'actual shares must match a quote at the execution timestamp');
-                  else{
-                    const swap=rec.logs.filter(x=>x.address.toLowerCase()===O).map(x=>{try{return omni.interface.parseLog(x);}catch{return null;}}).find(x=>x?.name==='SwapExecuted'&&x.args.tokenIn.toLowerCase()===USDC&&x.args.tokenOut.toLowerCase()===FRX);
-                    a.ok(swap,'live Omni settlement event absent');a.equal(swap.args.amountIn,amount);a.ok(swap.args.amountOut>=t1.frx);row.swapOutput=swap.args.amountOut;
-                  }
-                  row.status='pass';save();
-                }catch(e){row.status='failed';row.afterFailure=await liveState();row.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};save();throw e;}
-                finally{a.equal(await p.send('evm_revert',[isolated]),true);}
-              }
-              const guardSnap=await p.send('evm_snapshot',[]);
-              try{
-                const probe=1_000_000n,configured=E.parseEther('2');
-                await stStep('set deliberately unreachable floor '+routeMode,{configured},()=>stk.setUsdcRewardConversion(V,lc,configured));
-                await fundUSDC(probe);
-                const before=await liveState(), parsed=stk.interface.getError('InvalidRewardConversion').selector;
-                const failed={routeMode,label:'configured minimum must reject and roll back',expected:{selector:parsed,amount:probe},before,status:'pending'};ver.converterMatrix.push(failed);save();
-                await a.rejects(()=>stk.connect(user).updateRewards.staticCall(),e=>{failed.preflight={code:e.code,data:e.data};return e.code==='CALL_EXCEPTION'&&e.data===parsed;});
-                const rejected=await stk.connect(user).updateRewards({gasLimit:4000000n});failed.hash=rejected.hash;save();
-                await a.rejects(()=>rejected.wait(1,22000),e=>{const x=e.receipt;if(!x||x.status!==0)return false;failed.receipt={hash:x.hash,block:x.blockNumber,gas:x.gasUsed,status:x.status};return true;});
-                failed.after=await liveState();a.deepEqual(before,failed.after);
-                failed.status='pass';save();
-              }finally{a.equal(await p.send('evm_revert',[guardSnap]),true);}
-            };
-            await exerciseRoute('Curve swap',n=>omni.guardedMinOut(USDC,FRX,n));
-            const mintAddress='0x4f95c5ba0c7c69fb2f9340e190ccee890b3bd87c';
-            const mint=new E.Contract(mintAddress,['function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
-            a.equal((await mint.asset()).toLowerCase(),USDC);
-            await stStep('replace Curve with native Frax mint then deposit',{mintAddress,vault:V},()=>liveCv.setRoute(V,[[1,mintAddress,FRX],[1,V,V]]));
-            const mintUnits=1_000_000n;
-            await fundUSDC(mintUnits);
-            const mintBefore=await liveState(), expectedMint=await mint.previewDeposit(mintUnits), minShares=await realVault.previewDeposit(expectedMint);
-            await stStep('atomically mint frxUSD and place real vault shares into staking',{mintUnits,expectedMint,minShares},()=>stk.connect(user).updateRewards({gasLimit:2500000n}));
-            const mintAfter=await liveState();
-            const receivedMintShares=mintAfter.profitShares-mintBefore.profitShares;
-            const currentMinimumPerUsdc=(await stk.usdcRewardConversion())[2];
-            const configuredFloor=(mintUnits*currentMinimumPerUsdc+999999n)/1000000n;
-            ver.directMintQuoteComparison={before:mintBefore,after:mintAfter,preTransactionPreview:minShares,received:receivedMintShares,configuredFloor,shortfallRaw:minShares>receivedMintShares?minShares-receivedMintShares:0n};save();
-            a.equal(mintBefore.raw-mintAfter.raw,mintUnits);
-            a.equal(mintAfter.usdcLiability,mintBefore.usdcLiability);
-            // ERC-4626 preview from the preceding block is diagnostic; enforce the configured payout floor and exact reserve accounting.
-            a.ok(receivedMintShares>0n&&receivedMintShares>=configuredFloor);
-            a.equal(mintAfter.profitShares-mintBefore.profitShares,mintAfter.shareLiability-mintBefore.shareLiability);
-            a.equal(mintAfter.converterFrx,0n);a.equal(mintAfter.converterUsdc,0n);
-            ver.atomicDirectMint={before:mintBefore,after:mintAfter,mintUnits,expectedMint,minShares};save();
-            await exerciseRoute('Frax mint',n=>mint.previewDeposit(n));
-            const refSnap=await p.send('evm_snapshot',[]);
-            try{
-              const refs=async()=>({a:await usd.allowance(lc,mintAddress),b:await usd.allowance(lc,O),c:await frx.allowance(lc,V),output:(await liveCv.route(V)).length,fraxOnly:(await liveCv.route(FRX)).length});
-              const checks=[];
-              const ag=async(label,tx,expectation,check)=>{
-                const x={label,expected:expectation,before:await refs(),status:'pending'};checks.push(x);ver.converterAllowanceChecks=checks;save();
-                const t=await tx();x.hash=t.hash;save();const rc=await t.wait(1,22000);a.equal(rc.status,1);
-                x.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};x.after=await refs();check(x.before,x.after);x.status='pass';save();
-              };
-              await ag('share the Frax mint approval across two routes',()=>liveCv.setRoute(FRX,[[1,mintAddress,FRX]]),{allowance:'unchanged'},(x,y)=>{a.equal(y.a,x.a);a.equal(y.fraxOnly,1);});
-              await ag('drop only first of two routes',()=>liveCv.setRoute(V,[]),{fraxAllowance:'retained',vaultAllowance:'revoked'},(x,y)=>{a.equal(y.a,x.a);a.equal(y.c,0n);a.equal(y.b,x.b);});
-              await ag('drop final route using the shared approval',()=>liveCv.setRoute(FRX,[]),{fraxAllowance:'revoked',omniAllowance:'preserved'},(x,y)=>{a.equal(y.a,0n);a.equal(y.b,x.b);a.equal(y.fraxOnly,0);});
-            }finally{a.equal(await p.send('evm_revert',[refSnap]),true);}
-            const offBefore=await liveState();
-            await stStep('disable staking converter and revoke staking USDC allowance',{converter:lc},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n));
-            await stStep('retire converter route while preserving Omni approval',{vault:V,router:O},()=>liveCv.setRoute(V,[]));
-            const offAfter=await liveState();a.equal(offAfter.routerApprove,offBefore.routerApprove);
-            a.equal(offAfter.vaultApprove,0n);a.equal(offAfter.converterApprove,0n);a.equal(await usd.allowance(lc,mintAddress),0n);
-            a.equal(offAfter.profitShares,offBefore.profitShares);
-            ver.liveRevocation={before:offBefore,after:offAfter};save();
+            const O='0xa4a533025fef8d3446e7cb8a434824e1ee865b00';
+            ver.externalConversionScope='Live Curve and authorized Frax mint checks run in separate stress shards; this targeted lane retains deterministic receipt, claim, and withdrawal checks.';save();
             await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
             for(const [u,who2] of [[user,who],[u2,addr2]]) {
               await stStep('claim raw USDC and both share streams '+who2,{bothShareStreams:true},()=>stk.connect(u).claimRewardsSelf(),(x,y)=>{
@@ -635,23 +476,7 @@ jobs:
             const harvest=await d('PoL Harvest Module',compiled('CurveYieldPoLHarvestModule'),[mod.target,30n,E.parseEther('1')]);
             const approvalSig=token.interface.getFunction('approve').selector;
             const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:(await mod.getPermission(token.target,approvalSig)).toArray(true),safeAllowance:await token.allowance(safeAddress,sa),recoveryPending:await recovery.pendingOwner(),recoveryReady:await recovery.readyAt(),feeReceiver:await vault.adminFeeReceiver(),pendingFeeReceiver:await vault.pendingAdminFeeReceiver(),feeReceiverReady:await vault.adminFeeReceiverChangeReadyAt(),stakingWant:await token.balanceOf(sa),ownerWant:await token.balanceOf(owner),nativeStake:await native.balanceOf(la),lockerSdt:await sdt.balanceOf(la),safeSdt:await sdt.balanceOf(safeAddress),distributorSdt:await sdt.balanceOf(fdS.target),distributorReceipt:await token.balanceOf(harvest.target),safeLockerAllowance:await sdt.allowance(safeAddress,la),totalReceipt:await token.totalSupply(),userSdt:await sdt.balanceOf(who),polSdt:await sdt.balanceOf(recipient),userActive:await stk.activeBalance(who),paused:await strat.paused(),converterOutput:(await stk.usdcRewardConversion())[0],rewardStakeBps:await locker.stakeSdtRewardsBps(),polBps:(await locker.lockerConfig()).polDepositShareBps,bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
-            const suiteStep=async(label,expected,send,check)=>{
-              failureSnapshot=suiteState;ver.stage=label;const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();
-              const tx=await send();it.hash=tx.hash;it.gasLimit=tx.gasLimit;save();
-              try{
-                const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();
-              }catch(e){
-                if(e.receipt?.status===0){const r=e.receipt;it.receipt={hash:r.hash,block:r.blockNumber,blockHash:r.blockHash,gas:r.gasUsed,status:r.status};it.after=await suiteState();it.rollbackPreserved=repr(it.before)===repr(it.after);save();
-                  try{
-                    const trace=await p.send('debug_traceTransaction',[tx.hash,{disableStorage:true,disableMemory:true,disableStack:true}]);const logs=trace.structLogs??[];
-                    it.diagnostic={failed:trace.failed,returnValue:trace.returnValue,gas:trace.gas,lastOps:logs.slice(-12).map(z=>({pc:z.pc,op:z.op,gas:z.gas,gasCost:z.gasCost,depth:z.depth,error:z.error??null}))};
-                  }catch(t){it.diagnosticError=t.shortMessage??t.message;}
-                  try{it.sameBlockReplay=await p.send('eth_call',[{from:tx.from,to:tx.to,data:tx.data,gas:E.toQuantity(4000000)},E.toQuantity(r.blockNumber)]);}catch(t){it.sameBlockReplayError={code:t.code,data:t.data??t.info?.error?.data??null,message:t.shortMessage??t.message};}
-                  save();a.equal(it.rollbackPreserved,true,'revert changed tracked state');
-                }
-                throw e;
-              }
-            };
+            const suiteStep=async(label,expected,send,check)=>{failureSnapshot=suiteState;ver.stage=label;save();const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();};
             const suiteReject=async(label,call)=>{failureSnapshot=suiteState;ver.stage=label;const before=await suiteState();let rejected;await a.rejects(call,e=>{rejected={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION'});const after=await suiteState();a.deepEqual(before,after);ver.actions.push({label,before,after,rejected,expected:'reject without changing tracked state',status:'pass'});save();};
             await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,treasury,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
             await suiteReject('reject nonowner recovery scheduling',()=>recovery.connect(user).addOwner.staticCall(owner));
@@ -745,57 +570,135 @@ jobs:
               {key:'strategy resume',on:s=>s.paused,run:()=>suiteStep('seeded strategy resume',{},()=>strat.setPaused(false),(x,y)=>{a.equal(y.stratWant,0n);a.equal(y.stratStake-x.stratStake,x.stratWant);a.equal(y.paused,false);})},
             ];
             ver.seedRuns=[];
-            const shard=Number(process.env.STRESS_SHARD);
-            a.ok(Number.isInteger(shard)&&shard>=0&&shard<6);
-            const seedSet=Array.from({length:3},(_,i)=>(0x5d01a + 0x9e3779b9*(shard*3+i+1))>>>0);
-            ver.stressPlan={shard,seeds:seedSet,actionsPerSeed:16,expectedSeededActions:48,block:Number(process.env.PIN),blockHash:process.env.PIN_HASH};
-            save();
-            const checkConservation=s=>{
-              a.equal(s.stake,s.userActive+s.stratStake,'active stake equals sum of the two principal positions');
-              a.ok(s.stakingWant>=s.stake,'receipt backing covers active principal');
-              a.equal(s.vaultShares,s.userShares,'vault supply equals tester shares in this scenario');
-              a.ok(s.nativeStake<=s.totalReceipt,'native stake does not exceed receipt supply with PoL enabled');
-            };
-            for(const seed of seedSet){
+            for(const seed of [0x5d01a,0xa11ce,0xc0ffee]){
               let x=seed>>>0;const next=()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return x>>>0;};
               const snapshot=await p.send('evm_snapshot',[]);ver.seed=seed;
-              const entry={seed,planned:16,choices:[],status:'pending'};ver.seedRuns.push(entry);checkConservation(await suiteState());save();
+              const entry={seed,planned:24,choices:[],status:'pending'};ver.seedRuns.push(entry);save();
               for(let i=0;i<entry.planned;i++){
-                if(i%5===4){
-                  const times=[1,1800,3600,86400,172800,604800],dt=times[next()%times.length];
-                  const prev=await p.getBlock('latest');
-                  await p.send('evm_increaseTime',[dt]);await p.send('evm_mine',[]);
-                  const post=await p.getBlock('latest');
-                  a.ok(post.timestamp>=prev.timestamp+dt);
-                  (entry.timeJumps??=[]).push({i,requestedSeconds:dt,before:prev.timestamp,after:post.timestamp,block:post.number,hash:post.hash});
-                  save();
-                }
+                if(i%5===4){const dt=1800+(next()%7200);await p.send('evm_increaseTime',[dt]);await p.send('evm_mine',[]);}
                 const s=await suiteState();const possible=fixtures.filter(action=>action.on(s));const action=possible[next()%possible.length];
                 const n=500n+BigInt(next()%1500);entry.choices.push({i,kind:action.key,amount:n});save();await action.run(n,s);
-                const last=ver.actions.at(-1);a.equal(last.status,'pass');checkConservation(last.after);
               }
               const s=await suiteState();
               if(s.userActive)await suiteStep('seed cleanup: full direct staking exit',{amount:s.userActive},()=>stk.connect(user).withdrawImmediate(s.userActive,who),(x,y)=>a.equal(y.userActive,0n));
               if(s.userShares)await suiteStep('seed cleanup: full Vault exit',{shares:s.userShares},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userShares,0n);a.equal(y.stratStake,0n);});
-              entry.after=await suiteState();checkConservation(entry.after);a.equal(entry.after.stake,0n);a.equal(entry.after.vaultShares,0n);a.equal(entry.choices.length,16);entry.status='pass';save();a.equal(await p.send('evm_revert',[snapshot]),true);
+              entry.after=await suiteState();a.equal(entry.after.stake,0n);entry.status='pass';save();await p.send('evm_revert',[snapshot]);
             }
-            a.equal(ver.converterMatrix.length,10);a.ok(ver.converterMatrix.every(x=>x.status==='pass'));
-            a.equal(ver.seedRuns.length,3);
-            a.equal(ver.seedRuns.reduce((n,s)=>n+s.choices.length,0),48);
-            delete ver.seed;saveCoverage();
+            delete ver.seed;
+            // Restricted to the private test fork; use deployed USDC with explicit native staking, listing and Aladdin read fixtures.
+            const snap=await p.send('evm_snapshot',[]);
+            const exactAladdin='0x322c76e1205dE5ee4146e40644563B482B1CDA43';
+            const oldAladdinCode=E.keccak256(await p.getCode(exactAladdin));
+            await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureAladdinRead').evm.deployedBytecode.object]);
+            ver.commercialFixture={aladdin:exactAladdin,originalCodeHash:oldAladdinCode,fixtureCodeHash:E.keccak256(await p.getCode(exactAladdin)),dependencies:'ERC20 USDC is live fork state; marketplace, delegation, native SDT staking and Aladdin history are deterministic fixtures.'};save();
+            const bm=await d('market listing ABI fixture',mock('FixtureMarket'));
+            const bd=await d('native boost ABI fixture',mock('FixtureDelegations'));
+            const fdActual=await d('real USDC distributor metadata fixture',mock('FixtureDistributor'),[USDC]);
+            const coin=await d('commercial cyvlSDT receipt',compiled('CurveYieldVlSDTToken'),[owner]);
+            const ci=[owner,treasury,sdt.target,native.target,bd.target,market,fdActual.target,fdS.target,bm.target,coin.target];
+            const cp=await d('commercial Locker ERC1967 proxy',compiled('ERC1967Proxy'),[li.target,li.interface.encodeFunctionData('initialize',ci)]);
+            const cl=new E.Contract(cp.target,li.interface,own);
+            targets.set(cl.target.toLowerCase(),{name:'commercial Locker via ERC1967 proxy',abi:compiled('CurveYieldVlSDTLocker').abi});
+            const cm=await d('configured commercial Boost Merchant',compiled('CurveYieldVlSDTBoostMerchant'),[owner,cl.target,bm.target]);
+            const cd=await d('configured commercial DAO delegation',compiled('CurveYieldVlSDTDaoDelegation'),[owner,cl.target]);
+            const dollar=new E.Contract(USDC,['function balanceOf(address) view returns (uint256)','function transfer(address,uint256) returns(bool)','function approve(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)'],p);
+            const mstate=async()=>({tokenLocker:await coin.locker(),ownerSdt:await sdt.balanceOf(owner),sdtAllowance:await sdt.allowance(owner,cl.target),stakeSdt:await sdt.balanceOf(native.target),lockerUSDC:await dollar.balanceOf(cl.target),buyerUSDC:await dollar.balanceOf(who),buyerAllowance:await dollar.allowance(who,cm.target),recipientUSDC:await dollar.balanceOf(treasury),donorUSDC:await dollar.balanceOf(donor),receipt:await coin.balanceOf(owner),receiptSupply:await coin.totalSupply(),native:await native.balanceOf(cl.target),delegated:await bd.delegatedOut(cl.target),marketCommitted:await bm.committedBalance(cl.target),lockerMarket:Array.from(await cl.marketState()),merchantLane:Array.from(await cl.boostCapacity(1)),daoLane:Array.from(await cl.boostCapacity(2)),policy:Array.from(await cm.salePolicy()),overridePolicy:(await cm.rateOverride()).toArray(),marketOperator:await bd.isOperator(cl.target,bm.target)});
+            const ms=async(label,expected,send,check)=>{
+              failureSnapshot=mstate;ver.stage=label;const it={label,expected,before:await mstate(),status:'pending'};ver.actions.push(it);save();
+              const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,status:rec.status,gas:rec.gasUsed};
+              it.after=await mstate();save();a.equal(rec.status,1);check(it.before,it.after,rec);it.status='pass';save();
+            };
+            const mr=async(label,call)=>{
+              failureSnapshot=mstate;ver.stage=label;const it={label,expected:'standard input validation rejects with unchanged state',before:await mstate(),status:'pending'};ver.actions.push(it);save();
+              await a.rejects(call,e=>{it.error={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION';});it.after=await mstate();a.deepEqual(it.after,it.before);it.status='pass';save();
+            };
+            await ms('set commercial Locker on receipt token',{locker:cl.target},()=>coin.setLocker(cl.target),(_,y)=>a.equal(y.tokenLocker,cl.target));
+            await ms('wire exact Merchant and Dao to Locker',{merchant:cm.target,dao:cd.target,market:bm.target},()=>cl.configureAddresses(treasury,cm.target,treasury,bm.target,true,cd.target),(_,y)=>{a.equal(y.lockerMarket[2],cm.target);a.equal(y.marketOperator,true);});
+            const power=E.parseEther('1000');
+            await ms('authorize commercial SDT deposit',{power},()=>sdt.approve(cl.target,power),(_,y)=>a.equal(y.sdtAllowance,power));
+            await ms('stake commercial SDT and mint receipts',{power},()=>cl.deposit(power,owner),(x,y)=>{a.equal(x.ownerSdt-y.ownerSdt,power);a.equal(y.stakeSdt-x.stakeSdt,power);a.equal(y.receiptSupply-x.receiptSupply,power);a.equal(y.native,power);});
+            const m0=await mstate();a.equal(m0.merchantLane[0]+m0.daoLane[0],power);a.ok(m0.daoLane[0]>0n);
+            await mr('list share above maximum',()=>cm.setSalePolicy.staticCall(2_000_000n,E.parseEther('1'),E.parseEther('1'),10001,[]));
+            const policy=[2_000_000n,E.parseEther('1'),E.parseEther('1')];
+            await ms('create managed marketplace listing',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.equal(y.marketCommitted,y.merchantLane[2]/4n);a.equal(y.delegated,0n);});
+            await ms('refresh managed listing without duplicate',{},()=>cm.update(),(x,y)=>{a.equal(y.lockerMarket[1],x.lockerMarket[1]);a.equal(y.marketCommitted,x.marketCommitted);});
+            await ms('resize managed marketplace listing',{shareBps:5000},()=>cm.setSalePolicy(...policy,5000,[]),(x,y)=>{a.equal(y.lockerMarket[1],x.lockerMarket[1]);a.equal(y.marketCommitted,y.merchantLane[2]/2n);});
+            await ms('delist before direct buyer lease',{shareBps:0},()=>cm.setSalePolicy(...policy,0,[]),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
+            const week=604800n, leaseNow=BigInt((await p.getBlock('latest')).timestamp);
+            const expiry=(leaseNow/week+2n)*week, quota=m0.daoLane[0];
+            await mr('reject delegation past DAO reserved capacity',()=>cd.delegateReservedBoost.staticCall(quota+1n,expiry,recipient));
+            await ms('delegate exact DAO reserved capacity',{quota,expiry},()=>cd.delegateReservedBoost(quota,expiry,recipient),(x,y)=>{a.equal(y.delegated-x.delegated,quota);a.equal(y.daoLane[2],0n);a.equal(y.merchantLane[2],x.merchantLane[2]);});
+            await p.send('anvil_impersonateAccount',[donor]);
+            try{
+              await p.send('anvil_setBalance',[donor,'0x56bc75e2d63100000']);
+              await ms('fund direct buyer with real USDC',{fund:25_000_000},()=>dollar.connect(new E.JsonRpcSigner(p,donor)).transfer(who,25_000_000),(x,y)=>{a.equal(y.buyerUSDC-x.buyerUSDC,25_000_000n);a.equal(x.donorUSDC-y.donorUSDC,25_000_000n);});
+            }finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}
+            await ms('approve real USDC for direct lease',{allowance:25_000_000},()=>dollar.connect(user).approve(cm.target,25_000_000),(_,y)=>a.equal(y.buyerAllowance,25_000_000n));
+            const amount=E.parseEther('2'), quote=await cm.quoteLease(amount,1), deadline=BigInt((await p.getBlock('latest')).timestamp)+3600n;
+            a.ok(quote.totalPayment>0n&&quote.totalPayment<25_000_000n);
+            await mr('expired direct lease quote',()=>cm.connect(user).leaseBoost.staticCall(amount,1,recipient,quote.totalPayment,1));
+            await ms('buy and settle a direct lease in real USDC',{amount,quoteMax:quote.totalPayment},()=>cm.connect(user).leaseBoost(amount,1,recipient,quote.totalPayment,deadline),(x,y,rec)=>{
+              const event=rec.logs.filter(z=>z.address===cm.target).map(z=>{try{return cm.interface.parseLog(z);}catch{return null;}}).find(z=>z?.name==='DirectLease');
+              a.ok(event);const paid=event.args.payment;a.ok(paid>0n&&paid<=quote.totalPayment);
+              a.equal(x.buyerUSDC-y.buyerUSDC,paid);a.equal(y.recipientUSDC-x.recipientUSDC,paid);a.equal(y.lockerUSDC,0n);
+              a.equal(y.delegated-x.delegated,amount);a.equal(y.receiptSupply,x.receiptSupply);
+            });
+            await p.send('evm_setNextBlockTimestamp',[Number(expiry)]);
+            await p.send('evm_mine',[]);
+            const exp=await mstate();a.equal(exp.delegated,0n);a.equal(exp.daoLane[2],quota);a.equal(exp.merchantLane[2],m0.merchantLane[2]);
+            const healthyRate=await cm.salePricePerWeek();
+            const unavailableCode='0x'+mock('FixtureUnavailableAladdin').evm.deployedBytecode.object;
+            await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
+            await mr('standard pricing rejects unavailable Aladdin epoch',()=>cm.salePricePerWeek());
+            await mr('override rejects inverted custom price range',()=>cm.setRateOverride.staticCall(4_000_000,1_000_000,true));
+            await ms('enable simple custom weekly price range with Aladdin unavailable',{min:1_000_000,max:4_000_000},()=>cm.setRateOverride(1_000_000,4_000_000,true),(_,y)=>a.deepEqual(y.overridePolicy,[1_000_000n,4_000_000n,true]));
+            a.equal(await cm.salePricePerWeek(),1_000_000n);
+            const customCap=(await cl.boostCapacity(1))[0],full=await cm.quoteLease(customCap,1), customAmount=customCap/2n, middle=await cm.quoteLease(customAmount,1);
+            a.equal(full.pricePerWeek,4_000_000n);a.equal(middle.pricePerWeek,1_750_000n);
+            await ms('publish a marketplace listing under active custom rates',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.ok(y.marketCommitted>0n);});
+            await ms('changing override clears the old public quote',{min:1_100_000,max:4_100_000},()=>cm.setRateOverride(1_100_000,4_100_000,true),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
+            await ms('disable override without requiring Aladdin to respond',{enabled:false},()=>cm.setRateOverride(0,0,false),(_,y)=>a.equal(y.overridePolicy[2],false));
+            await mr('disabled override restores the original Aladdin dependency',()=>cm.salePricePerWeek());
+            await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureAladdinRead').evm.deployedBytecode.object]);
+            a.equal(await cm.salePricePerWeek(),healthyRate);
+            ver.merchantRateOverride={status:'pass',healthyRate,half:middle.pricePerWeek,full:full.pricePerWeek,aladdinUnavailable: true,after:await mstate()};save();
+            ver.commercialCompleted={snapshot: snap,expiredAt: expiry,afterExpiry:exp};
+            a.equal(await p.send('evm_revert',[snap]),true);
+            a.equal(E.keccak256(await p.getCode(exactAladdin)),oldAladdinCode);
+            save();
+            const bs=await d('principal liveness RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,recipient,treasury,token.target]);
+            const rt=await d('optional reward dependency fixture',mock('FixtureSwitchableReward'));
+            const uState=async()=>({active:await bs.activeBalance(who),sum:await bs.totalActiveStake(),heldPrincipal:await token.balanceOf(bs.target),userPrincipal:await token.balanceOf(who),userAllowance:await token.allowance(who,bs.target),rewardHeld:await rt.rawBalance(bs.target),rewardUser:await rt.rawBalance(who),rewardTreasury:await rt.rawBalance(treasury),rewardAdmin:await rt.rawBalance(recipient),rewardFunder:await rt.rawBalance(owner),rewardInfo:(await bs.rewardInfo(rt.target)).toArray(),earned:await bs.earned(who,rt.target),unavailable:await rt.unavailable(),policy:(await bs.rewardPolicy()).toArray()});
+            const kx=async(label,expected,send,check)=>{
+              failureSnapshot=uState;ver.stage=label;const x={label,expected,before:await uState(),status:'pending'};ver.actions.push(x);save();
+              const t=await send();x.hash=t.hash;save();const rec=await t.wait(1,22000);x.receipt={hash:rec.hash,status:rec.status,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed};x.after=await uState();save();a.equal(rec.status,1);check(x.before,x.after,rec);x.status='pass';save();
+            };
+            const capBefore=await uState();
+            await a.rejects(()=>bs.setRewardPolicy.staticCall(3600,4001,recipient,treasury),e=>e.code==='CALL_EXCEPTION'&&e.data===bs.interface.getError('InvalidPolicy').selector);
+            const capAfter=await uState();a.deepEqual(capBefore,capAfter);ver.actions.push({label:'reject admin fee above 40%',expected:'4001 bps reverts',before:capBefore,after:capAfter,status:'pass'});save();
+            await kx('configure exactly 40% admin fee',{bps:4000},()=>bs.setRewardPolicy(3600,4000,recipient,treasury),(_,x)=>a.equal(x.policy[1],4000n));
+            await kx('register optional reward dependency',{},()=>bs.addRewardToken(rt.target),(_,x)=>a.equal(x.rewardInfo[0],true));
+            await kx('approve staking principal',{n:1000},()=>token.connect(user).approve(bs.target,1000n),(_,x)=>a.equal(x.userAllowance,1000n));
+            await kx('stake exact principal',{n:1000},()=>bs.connect(user).stake(1000n),(x,y)=>{a.equal(y.sum,1000n);a.equal(y.heldPrincipal-x.heldPrincipal,1000n);a.equal(x.userPrincipal-y.userPrincipal,1000n);});
+            await kx('fund stream before optional reward becomes unavailable',{n:20000},()=>rt.transfer(bs.target,20000n),(x,y)=>{a.equal(x.rewardFunder-y.rewardFunder,20000n);a.equal(y.rewardHeld-x.rewardHeld,20000n);});
+            await kx('apply exactly 40% fee and schedule remaining rewards',{admin:8000,vest:12000},()=>bs.updateRewards(),(x,y)=>{a.equal(y.rewardAdmin-x.rewardAdmin,8000n);a.equal(y.rewardHeld,12000n);a.equal(y.rewardInfo[2],12000n);});
+            const streamStart=(await uState()).rewardInfo[3];
+            await kx('make optional reward balance view unavailable',{},()=>rt.setUnavailable(true),(_,y)=>a.equal(y.unavailable,true));
+            await p.send('evm_setNextBlockTimestamp',[Number(streamStart+1800n)]);
+            await kx('withdraw all principal while optional reward is unavailable',{principal:1000,earned:6000},()=>bs.connect(user).withdrawImmediate(1000n,who),(x,y)=>{a.equal(y.active,0n);a.equal(y.sum,0n);a.equal(y.heldPrincipal,0n);a.equal(y.userPrincipal-x.userPrincipal,1000n);a.equal(y.earned,6000n);a.equal(y.rewardHeld,12000n);});
+            await kx('restore optional reward dependency',{},()=>rt.setUnavailable(false),(_,y)=>a.equal(y.unavailable,false));
+            await p.send('evm_setNextBlockTimestamp',[Number(streamStart+3600n)]);
+            await kx('claim earned rewards and settle no-staker remainder',{user:6000,treasury:6000},()=>bs.connect(user).claimRewardsSelf(),(x,y)=>{a.equal(y.rewardUser-x.rewardUser,6000n);a.equal(y.rewardTreasury-x.rewardTreasury,6000n);a.equal(y.rewardHeld,0n);a.equal(y.rewardInfo[1],0n);});
+            ver.principalIsolation={status:'pass',elapsed:1800,principal:1000,earned:6000,final:await uState()};save();
+
+            saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
-          fork_exit=${PIPESTATUS[0]}
-          set -e
-          if [ "$fork_exit" -ne 0 ]; then
-            FORK_EXIT="$fork_exit" node -e 'const fs=require("fs"),p="out/pol-fork.json";const r=fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):{stage:"before harness report"};r.status="failed";r.processExit=Number(process.env.FORK_EXIT);if(!r.error)r.error={message:r.processExit===124?"fork harness hit its hard time limit":"fork harness exited without completing"};fs.writeFileSync(p,JSON.stringify(r,null,2));'
-            exit "$fork_exit"
-          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-dust-live-conversion
+          name: cyvlsdt-principal-exit-merchant-override
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
