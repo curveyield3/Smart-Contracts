@@ -81,7 +81,7 @@ jobs:
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = dfb92136286f169b6a33713e050e929e7ccb3646
           test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 2e7ed0262f87e93e638a84c5faeaaea13653b10c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
-          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = bafca57604e39c43778daa9837b97bb1b4fe8711
+          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 942c7625c71b8cdd95996cb0a8c830b913e1b711
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -697,13 +697,20 @@ jobs:
             a.equal((await cl.boostCapacity(1))[2],relativeCap);
             const unavailableCode='0x'+mock('FixtureUnavailableAladdin').evm.deployedBytecode.object;
             await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
+            const fallbackOracle=new E.Contract('0xA4a533025feF8d3446e7cB8A434824e1EE865b00',['function price_oracle(address,address) view returns (uint256)'],p);
+            const liveSDT='0x73968b9a57c6E53d41345FD57a6E6ae27d6CDB2F';
+            const sdtPerUsdc=await fallbackOracle.price_oracle(USDC,liveSDT);
+            const scaledPrice=10n**36n/sdtPerUsdc;
+            const yearly=365n*86400n*10n**12n;
+            const low=(scaledPrice*604800n+5n*yearly-1n)/(5n*yearly),high=scaledPrice*604800n/(2n*yearly);
+            const fallbackExpected=[low,low+(high-low+3n)/4n,high];
             const fallbackObserved=[await cm.salePricePerWeek(),(await cm.quoteLease(relativeCap/2n,1)).pricePerWeek,(await cm.quoteLease(relativeCap,1)).pricePerWeek];
-            ver.actions.push({label:'fallback when the Aladdin checkpoint call reverts',expected:[200n,400n,1000n],actual:fallbackObserved,status:'pending'});save();
-            a.deepEqual(fallbackObserved,[200n,400n,1000n]);ver.actions[ver.actions.length-1].status='pass';save();
+            ver.actions.push({label:'live Omni route prices the 20–50% APR backup when Aladdin reverts',sdtPerUsdc,expected:fallbackExpected,actual:fallbackObserved,status:'pending'});save();
+            a.deepEqual(fallbackObserved,fallbackExpected);ver.actions[ver.actions.length-1].status='pass';save();
             await p.send('anvil_setCode',[exactAladdin,'0x60006000f3']);
             const shortRead=await cm.salePricePerWeek();
-            ver.actions.push({label:'fallback for empty Aladdin return data',expected:200n,actual:shortRead,status:'pending'});save();
-            a.equal(shortRead,200n);ver.actions[ver.actions.length-1].status='pass';save();
+            ver.actions.push({label:'fallback for empty Aladdin return data',expected:low,actual:shortRead,status:'pending'});save();
+            a.equal(shortRead,low);ver.actions[ver.actions.length-1].status='pass';save();
             await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
             await mr('override rejects inverted custom price range',()=>cm.setRateOverride.staticCall(4_000_000,1_000_000,true));
             await ms('enable simple custom weekly price range with Aladdin unavailable',{min:1_000_000,max:4_000_000},()=>cm.setRateOverride(1_000_000,4_000_000,true),(_,y)=>a.deepEqual(y.overridePolicy,[1_000_000n,4_000_000n,true]));
@@ -722,7 +729,8 @@ jobs:
             await ms('publish a marketplace listing under active custom rates',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.ok(y.marketCommitted>0n);});
             await ms('changing override clears the old public quote',{min:1_100_000,max:4_100_000},()=>cm.setRateOverride(1_100_000,4_100_000,true),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
             await ms('disable override without requiring Aladdin to respond',{low:1000,high:2000,enabled:false},()=>cm.setRateOverride(1000,2000,false),(_,y)=>a.deepEqual(y.overridePolicy,[1000n,2000n,false]));
-            a.equal(await cm.salePricePerWeek(),200n);
+            const backupNow=10n**36n/(await fallbackOracle.price_oracle(USDC,liveSDT));
+            a.equal(await cm.salePricePerWeek(),(backupNow*604800n+5n*yearly-1n)/(5n*yearly));
             await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureSparseAladdin').evm.deployedBytecode.object]);
             const sparseObserved=[await cm.salePricePerWeek(),(await cm.quoteLease((await cl.boostCapacity(1))[2],1)).pricePerWeek];
             ver.actions.push({label:'average one valid checkpoint and ignore the fourth week',expected:[21n,41n],actual:sparseObserved,status:'pending'});save();
