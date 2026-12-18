@@ -26,14 +26,14 @@ jobs:
           mkdir -p evidence "$RUNNER_TEMP/irm-fork/test"
           trap 'rc=$?; printf "exit=%s line=%s elapsed=%s\n" "$rc" "$LINENO" "$SECONDS" | tee -a "$GITHUB_WORKSPACE/evidence/result.log"; exit "$rc"' EXIT
           printf '%s\n' "$GITHUB_SHA" > evidence/commit.txt
-          sha256sum Markets/OmniIRM/{CurveYieldOmniIRMFactoryV4_standard_v1.json,FactoryV4Fork.t.sol} | tee evidence/sources.sha256
+          sha256sum Markets/OmniIRM/V4/CurveYieldOmniIRMFactoryV4_standard_v1.json Markets/OmniIRM/FactoryV4Fork.t.sol | tee evidence/sources.sha256
           timeout 55s npm install --prefix "$RUNNER_TEMP/omni-solc" --no-save --no-package-lock solc@0.8.30 2>&1 | tee evidence/setup.log
           export SOLC_PATH="$RUNNER_TEMP/omni-solc/node_modules/solc"
           timeout 100s node <<'JS' | tee evidence/compile.log
           const fs=require('fs'), solc=require(process.env.SOLC_PATH);
           const base='Markets/OmniIRM/';
           const original=JSON.parse(fs.readFileSync(base+'CurveYieldOmniIRMFactoryV3_standard_v3.json'));
-          const updated=JSON.parse(fs.readFileSync(base+'CurveYieldOmniIRMFactoryV4_standard_v1.json'));
+          const updated=JSON.parse(fs.readFileSync(base+'V4/CurveYieldOmniIRMFactoryV4_standard_v1.json'));
           if(!solc.version().startsWith('0.8.30+commit.73712a01')) throw Error('Compiler mismatch');
           function compile(input){
             const out=JSON.parse(solc.compile(JSON.stringify(input)));
@@ -49,7 +49,7 @@ jobs:
             for(const field of ['bytecode','deployedBytecode']){
               if(noMetadata(a[name].evm[field].object)!==noMetadata(b[next].evm[field].object)) throw Error('Executable bytecode mismatch: '+next+' '+field);
             }
-            if(JSON.stringify(a[name].abi)!==JSON.stringify(b[next].abi)) throw Error('ABI mismatch: '+next);
+            if(JSON.stringify(a[name].abi).replaceAll(name,next)!==JSON.stringify(b[next].abi)) throw Error('ABI mismatch: '+next);
             console.log('Legacy template '+i+' matched executable init/runtime and ABI: '+next);
           }
           const namesCheck=['CurveYieldOmniIRMFactoryV4','CurveYieldHistoricalCollateralYieldIRMV2'];
