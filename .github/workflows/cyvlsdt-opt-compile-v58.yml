@@ -1,7 +1,7 @@
-name: cyvlSDT ERC4626 transfer, emergency exits and Locker upgrade
+name: cyvlSDT reward registry and stream boundary qualification
 on:
   push:
-    branches: [cyvlsdt-erc4626-upgrade-fork]
+    branches: [cyvlsdt-reward-boundary-fork]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-erc4626-upgrade-fork
+  group: cyvlsdt-reward-boundary-fork
   cancel-in-progress: false
 jobs:
   compile:
@@ -284,7 +284,7 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          timeout --kill-after=5s 205s node <<'JS' 2>&1 | tee out/pol-fork.log
+          timeout --kill-after=5s 225s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
@@ -585,6 +585,48 @@ jobs:
               entry.after=await suiteState();a.equal(entry.after.stake,0n);entry.status='pass';save();await p.send('evm_revert',[snapshot]);
             }
             delete ver.seed;
+            const fresh=await d('reward boundary RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,recipient,treasury,token.target]);
+            const rt=[];for(let i=0;i<9;i++)rt.push(await d('reward boundary fixture '+i,mock('FixtureERC20')));
+            const rstate=async()=>({policy:Array.from(await fresh.rewardPolicy()),registry:Array.from(await fresh.getRewardTokens()),active:await fresh.totalActiveStake(),uActive:await fresh.activeBalance(who),vActive:await fresh.activeBalance(addr2),heldPrincipal:await token.balanceOf(fresh.target),uPrincipal:await token.balanceOf(who),vPrincipal:await token.balanceOf(addr2),uAllowance:await token.allowance(who,fresh.target),vAllowance:await token.allowance(addr2,fresh.target),rewards:await Promise.all(rt.map(async t=>({asset:t.target,held:await t.balanceOf(fresh.target),funder:await t.balanceOf(owner),u:await t.balanceOf(who),v:await t.balanceOf(addr2),treasury:await t.balanceOf(treasury),admin:await t.balanceOf(recipient),info:Array.from(await fresh.rewardInfo(t.target))})))});
+            const rb=async(label,expected,send,check)=>{
+              failureSnapshot=rstate;ver.stage=label;const row={label,expected,before:await rstate(),status:'pending'};ver.actions.push(row);save();
+              const tx=await send();row.hash=tx.hash;save();const rec=await tx.wait(1,22000);row.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,status:rec.status,gas:rec.gasUsed};
+              row.after=await rstate();save();a.equal(rec.status,1);check(row.before,row.after);row.status='pass';save();
+            };
+            const rr=async(label,call)=>{
+              failureSnapshot=rstate;ver.stage=label;const row={label,expected:'reject without changing balances or registry',before:await rstate(),status:'pending'};ver.actions.push(row);save();
+              await a.rejects(call,e=>{row.err={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION';});row.after=await rstate();a.deepEqual(row.after,row.before);row.status='pass';save();
+            };
+            const all8=f=>{for(let i=0;i<8;i++)f(i);};
+            for(let i=0;i<8;i++)await rb('register reward asset '+i,{asset:rt[i].target},()=>fresh.addRewardToken(rt[i].target),(x,y)=>{a.equal(y.registry.length,x.registry.length+1);a.equal(y.registry[i],rt[i].target);});
+            await rb('re-register eighth asset idempotently',{},()=>fresh.addRewardToken(rt[7].target),(x,y)=>a.deepEqual(x,y));
+            await rr('ninth asset exceeds registry maximum',()=>fresh.addRewardToken.staticCall(rt[8].target));
+            await rr('zero reward duration rejected',()=>fresh.setRewardPolicy.staticCall(0,2500,recipient,treasury));
+            await rr('fee above denominator rejected',()=>fresh.setRewardPolicy.staticCall(3600,10001,recipient,treasury));
+            await rb('set hourly stream and 25 percent fee',{duration:3600,fee:2500},()=>fresh.setRewardPolicy(3600,2500,recipient,treasury),(_,y)=>a.deepEqual(y.policy,[3600n,2500n,recipient,treasury]));
+            for(let i=0;i<8;i++)await rb('fund no-staker donation '+i,{amount:19},()=>rt[i].transfer(fresh.target,19n),(x,y)=>{a.equal(y.rewards[i].held-x.rewards[i].held,19n);a.equal(x.rewards[i].funder-y.rewards[i].funder,19n);});
+            await rb('route unowned rewards to treasury',{perAsset:19},()=>fresh.updateRewards(),(x,y)=>all8(i=>{a.equal(y.rewards[i].treasury-x.rewards[i].treasury,19n);a.equal(y.rewards[i].held,0n);a.equal(y.rewards[i].info[1],0n);}));
+            for(const [signer,account,n,side] of [[user,who,1000n,'u'],[u2,addr2,3000n,'v']]){
+              await rb('approve principal for '+side,{n},()=>token.connect(signer).approve(fresh.target,n),(_,y)=>a.equal(y[side+'Allowance'],n));
+              await rb('stake principal for '+side,{n},()=>fresh.connect(signer).stake(n),(x,y)=>{a.equal(y[side+'Active']-x[side+'Active'],n);a.equal(x[side+'Principal']-y[side+'Principal'],n);a.equal(y.heldPrincipal-x.heldPrincipal,n);});
+            }
+            for(let i=0;i<8;i++)await rb('fund live stream '+i,{amount:16000},()=>rt[i].transfer(fresh.target,16000n),(x,y)=>{a.equal(y.rewards[i].held-x.rewards[i].held,16000n);a.equal(x.rewards[i].funder-y.rewards[i].funder,16000n);});
+            await rb('start eight simultaneous streams',{feePerToken:4000,vestPerToken:12000,principal:4000},()=>fresh.updateRewards(),(x,y)=>all8(i=>{a.equal(y.rewards[i].admin-x.rewards[i].admin,4000n);a.equal(y.rewards[i].held,12000n);a.equal(y.rewards[i].info[2],12000n);a.equal(y.rewards[i].info[4]-y.rewards[i].info[3],3600n);a.equal(y.heldPrincipal,4000n);}));
+            const rs=await rstate(), streamStart=rs.rewards[0].info[3];
+            await p.send('evm_setNextBlockTimestamp',[Number(streamStart+1800n)]);await p.send('evm_mine',[]);
+            const mid=await Promise.all(rt.slice(0,8).map(async t=>[await fresh.earned(who,t.target),await fresh.earned(addr2,t.target)])); all8(i=>a.deepEqual(mid[i],[1500n,4500n]));
+            ver.rewardBoundaryMidpoint={start:streamStart,rawTimestamp:streamStart+1800n,block:await p.getBlockNumber(),expected:[1500n,4500n],actual:mid};save();
+            await rb('change future policy without changing existing streams',{duration:5,fee:10000},()=>fresh.setRewardPolicy(5,10000,recipient,treasury),(x,y)=>{a.deepEqual(x.rewards,y.rewards);a.deepEqual(y.policy,[5n,10000n,recipient,treasury]);});
+            await p.send('evm_setNextBlockTimestamp',[Number(streamStart+3600n)]);await p.send('evm_mine',[]);
+            await rb('first holder collects exact one-quarter funding',{perAsset:3000},()=>fresh.connect(user).claimRewardsSelf(),(x,y)=>all8(i=>{a.equal(y.rewards[i].u-x.rewards[i].u,3000n);a.equal(y.rewards[i].held,9000n);a.equal(y.rewards[i].info[2],0n);}));
+            await rb('second holder collects exact three-quarters funding',{perAsset:9000},()=>fresh.connect(u2).claimRewardsSelf(),(x,y)=>all8(i=>{a.equal(y.rewards[i].v-x.rewards[i].v,9000n);a.equal(y.rewards[i].held,0n);a.equal(y.rewards[i].info[1],0n);}));
+            await rb('claim again without double payment',{},()=>fresh.connect(user).claimRewardsSelf(),(x,y)=>a.deepEqual(x,y));
+            await rb('fund one raw unit at maximum fee',{amount:1},()=>rt[0].transfer(fresh.target,1n),(x,y)=>a.equal(y.rewards[0].held-x.rewards[0].held,1n));
+            await rb('maximum fee pays the entire raw unit without creating a stream',{amount:1},()=>fresh.updateRewards(),(x,y)=>{a.equal(y.rewards[0].admin-x.rewards[0].admin,1n);a.equal(y.rewards[0].info[1],0n);a.equal(y.rewards[0].info[2],0n);});
+            for(const [signer,account,n,side] of [[user,who,1000n,'u'],[u2,addr2,3000n,'v']])
+              await rb('fully withdraw principal for '+side,{n},()=>fresh.connect(signer).withdrawImmediate(n,account),(x,y)=>{a.equal(y[side+'Active'],0n);a.equal(y[side+'Principal']-x[side+'Principal'],n);a.equal(x.heldPrincipal-y.heldPrincipal,n);});
+            const endBoundary=await rstate();a.equal(endBoundary.active,0n);a.equal(endBoundary.heldPrincipal,0n);
+            ver.rewardBoundaryCompleted={after:endBoundary};save();
             const cursor=await p.send('evm_snapshot',[]);
             const slot=E.toBeHex(BigInt(E.id('eip1967.proxy.implementation'))-1n,32);
             const tokenState=async()=>({lockerOwner:await locker.owner(),lockerPending:await locker.pendingOwner(),implementation:await p.getStorage(la,slot),config:(await locker.lockerConfig()).toArray(true),vaultSupply:await vault.totalSupply(),aShares:await vault.balanceOf(who),bShares:await vault.balanceOf(addr2),shareAllowance:await vault.allowance(who,addr2),aUnderlying:await token.balanceOf(who),bUnderlying:await token.balanceOf(addr2),strategyUnderlying:await token.balanceOf(strat.target),vaultUnderlying:await token.balanceOf(vault.target),activeTotal:await stk.totalActiveStake(),strategyStake:await stk.activeBalance(strat.target),stakingUnderlying:await token.balanceOf(sa),vaultAllowance:await token.allowance(who,vault.target),nativeStake:await native.balanceOf(la),receiptSupply:await token.totalSupply()});
@@ -628,6 +670,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-erc4626-upgrade-fork
+          name: cyvlsdt-reward-boundary-fork
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
