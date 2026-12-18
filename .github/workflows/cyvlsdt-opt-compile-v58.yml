@@ -1,7 +1,7 @@
-name: cyvlSDT consolidated ABI compile only
+name: cyvlSDT migration-only size probe
 on:
   push:
-    branches: [cyvlsdt-read-consolidation]
+    branches: [cyvlsdt-migration-size-probe]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-read-consolidation
+  group: cyvlsdt-migration-size-probe
   cancel-in-progress: false
 jobs:
   compile:
@@ -65,7 +65,7 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          78ebbed39e8264ad0f5b7cf4c7cb6aba2972510ab12788a2128162dac8287aa3  contracts/CurveYieldVlSDTLocker.sol
+          ff8aab3458760c150a80cbcbf11e766006e2af7a127ed28d0aa1328f1296c2df  contracts/CurveYieldVlSDTLocker.sol
           db51b9b0f2ba6cc4af83ef73a0f1cc97ca64561fd81bae64bb8c95705039c043  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           4da63de3298bb5de6abed55e4985e34fea364f7bc10aae307ac6625d1e71be88  contracts/CurveYieldVlSDTBoostMerchant.sol
@@ -108,7 +108,7 @@ jobs:
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
           const reports=[];
-          const expected = {CurveYieldVlSDTLocker:[7,11], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
+          const expected = {CurveYieldVlSDTLocker:[5,9], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
           for(const [target,name] of targets){
             const a=output.contracts[target][name];
             const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};
@@ -129,6 +129,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-read-consolidation-compiler
+          name: cyvlsdt-migration-size-probe-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
