@@ -149,30 +149,29 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit RateOverrideSet(minimum, maximum, enabled);
     }
 
-    /// @dev Price quotes may use available weeks; the diagnostic APR read still requires complete history.
+    function _readAladdin(bytes memory input, uint256 offset) private view returns (bool valid, uint256 value) {
+        (bool ok, bytes memory output) = address(ALADDIN).staticcall(input);
+        if (!ok || output.length < offset + 32) return (false, 0);
+        assembly ("memory-safe") { value := mload(add(add(output, 32), offset)) }
+        valid = true;
+    }
+
+    /// @dev Price quotes average usable samples. The APR diagnostic requires complete history.
     function _aladdinRateSum(uint256 weeksBack, bool strict)
         private view returns (uint256 sumRate, uint256 samples)
     {
         uint256 weekEnd = (block.timestamp / WEEK) * WEEK;
-        uint256 checkpointTime;
-        try ALADDIN.lastSDTReward() returns (uint128, uint128 time) {
-            checkpointTime = time;
-        } catch {
-            if (strict) revert StaleAladdinEpoch();
-            return (0, 0);
-        }
+        (, uint256 checkpointTime) = _readAladdin(abi.encodeCall(ALADDIN.lastSDTReward, ()), 32);
         for (uint256 i; i < weeksBack && weekEnd >= WEEK; ++i) {
             uint256 epoch = weekEnd - WEEK;
             if (checkpointTime >= weekEnd) {
-                uint256 totalPower;
-                try ALADDIN.historyBoosts(address(0), epoch) returns (uint256 power) {
-                    totalPower = power;
-                } catch {}
-                if (totalPower != 0) {
-                    try ALADDIN.weeklyRewards(epoch) returns (uint256 rewards) {
-                        sumRate += Math.mulDiv(rewards, PRECISION, totalPower);
+                (, uint256 power) = _readAladdin(abi.encodeCall(ALADDIN.historyBoosts, (address(0), epoch)), 0);
+                if (power != 0) {
+                    (bool ok, uint256 rewards) = _readAladdin(abi.encodeCall(ALADDIN.weeklyRewards, (epoch)), 0);
+                    if (ok) {
+                        sumRate += Math.mulDiv(rewards, PRECISION, power);
                         ++samples;
-                    } catch {}
+                    }
                 }
             } else if (strict) revert StaleAladdinEpoch();
             weekEnd = epoch;
