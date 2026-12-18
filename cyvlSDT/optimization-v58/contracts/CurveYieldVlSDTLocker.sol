@@ -31,8 +31,9 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Ownable2StepUpgradeable} from "@openzeppelin-5/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
+import {UUPSUpgradeable} from "@openzeppelin-5/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {ReentrancyGuardUpgradeable} from "@openzeppelin-5/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IVlSDT, IVlBoost, IFeeDistributor, IStakeDaoRouter, IBoostMarketplace} from "./interfaces/IStakeDao.sol";
 import {ICurveYieldVlSDTToken, BoostLane, BoostAction, BoostCall} from "./interfaces/ICurveYield.sol";
@@ -44,7 +45,7 @@ interface IAladdinVlSDTDelegation {
 
 /// @notice Single vlSDT custodian: stake SDT, protect DAO boost, and forward unreserved revenue.
 /// @dev Revenue is transferred directly to the staking contract.
-contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
+contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgradeable, UUPSUpgradeable {
     using SafeERC20 for IERC20;
 
     uint256 private constant BPS = 10_000;
@@ -62,12 +63,12 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     IERC20 private USDC_REWARD_TOKEN;
     IVlSDT private VLSDT;
     IVlBoost private VLBOOST;
-    IStakeDaoRouter private immutable STAKE_DAO_ROUTER;
-    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_USDC;
-    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_SDT;
+    IStakeDaoRouter private STAKE_DAO_ROUTER;
+    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_USDC;
+    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_SDT;
     IBoostMarketplace private BOOST_MARKETPLACE;
     uint256 private listingId;
-    ICurveYieldVlSDTToken private immutable CYVLSDT;
+    ICurveYieldVlSDTToken private CYVLSDT;
 
     address private treasuryReceiver;
     address private cyvlSdtPoLContract;
@@ -76,9 +77,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     address private boostMerchant;
     address private daoDelegation;
     bool private systemConfigured;
-    enum MigrationState { Undecided, Enabled, Disabled }
-    MigrationState public migrationState;
-    mapping(address => mapping(uint8 => uint256)) public migrationRequests;
 
     // The existing duration ceiling permits at most 14 distinct future week boundaries.
     uint256 private constant EXPIRY_SLOTS = MAX_BOOST_DURATION_WEEKS + 1;
@@ -88,11 +86,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     error ZeroAddress();
     error ZeroAmount();
     error NotConfigured();
-    error MigrationAlreadyDecided();
-    error MigrationNotEnabled();
-    error MigrationEnabled();
-    error InsufficientMigrationBacking();
-    error InvalidMigrationSlot();
     error OnlyBoostMerchant();
     error InvalidBoostDuration();
     error InsufficientBoostCapacity();
@@ -102,9 +95,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     error InvalidStakeAmount();
     error InvalidFeeDistributor();
 
-    event MigrationDecided(bool enabled);
-    event MigrationRequested(address indexed user, uint8 indexed slot, uint256 indexed requestId, uint256 amount);
-    event MigrationCompleted(address indexed user, uint8 indexed slot, uint256 indexed requestId);
     event RevenueStakingRebound(address indexed previous, address indexed next);
     event BoostMerchantRebound(address indexed previous, address indexed next);
     event DaoDelegationRebound(address indexed previous, address indexed next);
@@ -120,11 +110,20 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     event MarketplaceOperatorSet(bool approved);
     event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
 
-    constructor(
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    function initialize(
         address initialOwner_, address initialTreasuryReceiver_, address sdt_, address vlSdt_,
         address vlBoost_, address stakeDaoRouter_, address vlSdtFeeDistributorUsdc_,
         address vlSdtFeeDistributorSdt_, address boostMarketplace_, address cyvlSdt_
-    ) Ownable(initialOwner_) {
+    ) external initializer {
+        __Ownable_init(initialOwner_);
+        __Ownable2Step_init();
+        __ReentrancyGuard_init();
+        __UUPSUpgradeable_init();
         if (initialOwner_ == address(0) || initialTreasuryReceiver_ == address(0)
             || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
             || stakeDaoRouter_ == address(0) || vlSdtFeeDistributorUsdc_ == address(0)
@@ -143,10 +142,12 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         VLSDT_FEE_DISTRIBUTOR_SDT = IFeeDistributor(vlSdtFeeDistributorSdt_);
         BOOST_MARKETPLACE = IBoostMarketplace(boostMarketplace_);
         CYVLSDT = ICurveYieldVlSDTToken(cyvlSdt_);
-        // The immutable Stake DAO spender only needs approval once, not on each deposit.
+        // This approval is set once from the initialized proxy, not from the implementation.
         SDT.forceApprove(vlSdt_, type(uint256).max);
         emit TreasuryReceiverSet(address(0), initialTreasuryReceiver_);
     }
+
+    function _authorizeUpgrade(address) internal override onlyOwner {}
 
     modifier configured() { if (!systemConfigured) revert NotConfigured(); _; }
 
@@ -155,7 +156,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         address marketplace, bool approved, address daoDelegate) external onlyOwner nonReentrant {
         if (daoDelegate != address(0) && daoDelegate == merchant) revert InvalidBoostLane();
         if (treasury == address(0) || marketplace == address(0)) revert ZeroAddress();
-        if (migrationState == MigrationState.Enabled && approved) revert MigrationEnabled();
         if (!systemConfigured) {
             if (staking == address(0) || merchant == address(0)) revert ZeroAddress();
             systemConfigured = true;
@@ -184,43 +184,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         }
     }
 
-    /// @notice Irreversible migration decision. A 1:1 exit must be fully backed.
-    function migrateLocker(bool enable) external onlyOwner nonReentrant {
-        if (migrationState != MigrationState.Undecided) revert MigrationAlreadyDecided();
-        migrationState = enable ? MigrationState.Enabled : MigrationState.Disabled;
-        if (enable) {
-            if (VLSDT.balanceOf(address(this)) < CYVLSDT.totalSupply()) revert InsufficientMigrationBacking();
-            // Existing native delegations expire normally. Prevent new sales via approved operators.
-            if (VLBOOST.isOperator(address(this), address(BOOST_MARKETPLACE)))
-                VLBOOST.setOperator(address(BOOST_MARKETPLACE), false);
-            if (VLBOOST.isOperator(address(this), ALADDIN_DELEGATION))
-                VLBOOST.setOperator(ALADDIN_DELEGATION, false);
-        }
-        emit MigrationDecided(enable);
-    }
-
-    /// @notice Empty slot: burn approved cyvlSDT and queue 1:1 vlSDT unstake.
-    /// Occupied slot: settle that native request directly to its original user.
-    function migrationWithdrawal(uint256 amount, uint8 slot) external nonReentrant {
-        if (migrationState != MigrationState.Enabled) revert MigrationNotEnabled();
-        if (slot > 9) revert InvalidMigrationSlot();
-        uint256 id = migrationRequests[msg.sender][slot];
-        if (id == 0) {
-            if (amount == 0) revert ZeroAmount();
-            CYVLSDT.burnFrom(msg.sender, amount);
-            id = VLSDT.unstake(amount);
-            migrationRequests[msg.sender][slot] = id;
-            emit MigrationRequested(msg.sender, slot, id, amount);
-        } else {
-            // A failed native withdrawal reverts the deletion too. No balance sweeping.
-            (, uint48 deadline,) = VLSDT.unstakeRequests(id);
-            delete migrationRequests[msg.sender][slot];
-            if (block.timestamp < deadline) VLSDT.withdrawEarly(id, msg.sender);
-            else VLSDT.withdraw(id, msg.sender);
-            emit MigrationCompleted(msg.sender, slot, id);
-        }
-    }
-
     function setPoLDepositShare(uint16 shareBps, address recipient) external onlyOwner {
         if (shareBps > MAX_POL_DEPOSIT_SHARE_BPS) revert InvalidPoLShare();
         if (shareBps != 0 && recipient == address(0)) revert ZeroAddress();
@@ -232,7 +195,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     /// @notice Deposit SDT: send PoL allocation as SDT, stake the remainder, mint 1 cyvlSDT per SDT.
     /// @dev SDT allocated to PoL is not redeemable vlSDT backing.
     function deposit(uint256 amount, address receiver) external configured nonReentrant returns (uint256 minted) {
-        if (migrationState == MigrationState.Enabled) revert MigrationEnabled();
         if (amount == 0) revert ZeroAmount();
         if (receiver == address(0)) revert ZeroAddress();
         SDT.safeTransferFrom(msg.sender, address(this), amount);
@@ -349,7 +311,7 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
             used = daoUsed;
         } else revert InvalidBoostLane();
         cap = Math.mulDiv(total, bps, BPS);
-        if (migrationState != MigrationState.Enabled && used < cap) available = Math.min(cap - used, free);
+        if (used < cap) available = Math.min(cap - used, free);
     }
 
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
@@ -416,7 +378,6 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
         if (id != listingId) revert InvalidBoostLane();
         if (amount == 0) _cancelListing();
         else {
-            if (migrationState == MigrationState.Enabled) revert MigrationEnabled();
             BOOST_MARKETPLACE.updateListing(id, amount, price);
             (,,uint256 available) = boostCapacity(BoostLane.Merchant);
             if (BOOST_MARKETPLACE.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
