@@ -46,6 +46,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     mapping(address => mapping(address => uint256)) private userRewardPerTokenPaid;
     mapping(address => mapping(address => uint256)) private accruedRewards;
 
+    uint256 private constant MAX_USDC_REFUND_DUST = 1; // one millionth of a USDC
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     address private usdcRewardToken;
     IUsdcRewardConverter private usdcRewardConverter;
@@ -138,15 +139,18 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         uint256 accounted = rewardData[USDC].accounted;
         IERC20 usdc = IERC20(USDC);
         uint256 input = usdc.balanceOf(address(this)) - accounted;
-        if (input == 0) return;
+        if (input <= MAX_USDC_REFUND_DUST) return;
         IERC20 output = IERC20(outputToken);
         uint256 prior = output.balanceOf(address(this));
         usdcRewardConverter.convertUSDC(input, outputToken);
         uint256 received = output.balanceOf(address(this)) - prior;
-        if (usdc.balanceOf(address(this)) != accounted
-            || received < Math.mulDiv(input, minRewardUnitsPerUsdc, 1e6, Math.Rounding.Ceil))
+        uint256 remaining = usdc.balanceOf(address(this));
+        if (remaining < accounted || remaining - accounted > MAX_USDC_REFUND_DUST)
             revert InvalidRewardConversion();
-        emit UsdcRewardsConverted(outputToken, input, received);
+        uint256 spent = input - (remaining - accounted);
+        if (received < Math.mulDiv(spent, minRewardUnitsPerUsdc, 1e6, Math.Rounding.Ceil))
+            revert InvalidRewardConversion();
+        emit UsdcRewardsConverted(outputToken, spent, received);
     }
 
     function getRewardTokens() external view returns (address[] memory) {
