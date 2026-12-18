@@ -153,6 +153,7 @@ contract FXNBoostAccountant {
     mapping(uint256 => Lease) private leases;
     struct Reprice { uint64 from; uint256 priorEpochRent; }
     mapping(uint256 => Reprice) private reprices;
+    mapping(uint256 => address) public renewalBeneficiary;
 
     struct Extension {
         uint64 end;
@@ -411,6 +412,7 @@ contract FXNBoostAccountant {
             uint256 unused = Math.min(paid - rent, _unearnedPrepayment(id, l.through, l.terms.end));
             rent += unused - Math.mulDiv(unused, refundBps, 10_000);
         }
+        renewalBeneficiary[id] = l.terms.beneficiary;
         settlements[id] = Settlement(l.terms.customer, reason, rent, l.excess,
             reason == 0 ? collateralValue : 0);
         a = _closedDisposition(settlements[id], r);
@@ -448,6 +450,7 @@ contract FXNBoostAccountant {
     function collected(uint256 id) external onlyMerchant {
         if (settlements[id].customer == address(0)) revert InvalidTerms();
         delete settlements[id];
+        delete renewalBeneficiary[id];
         emit Collected(id);
     }
 
