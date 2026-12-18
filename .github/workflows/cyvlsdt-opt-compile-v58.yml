@@ -667,7 +667,7 @@ jobs:
               a.equal(x.buyerUSDC-y.buyerUSDC,paid);a.equal(y.recipientUSDC-x.recipientUSDC,paid);a.equal(y.lockerUSDC,0n);
               a.equal(y.delegated-x.delegated,amount);a.equal(y.receiptSupply,x.receiptSupply);
             });
-            await p.send('evm_setNextBlockTimestamp',[Number(expiry)]);
+            await p.send('evm_setNextBlockTimestamp',[Number(expiry+1n)]);
             await p.send('evm_mine',[]);
             const exp=await mstate();a.equal(exp.delegated,0n);a.equal(exp.daoLane[2],quota);a.equal(exp.merchantLane[2],m0.merchantLane[2]);
             const healthyRate=await cm.salePricePerWeek(), benchmarkBoost=E.parseEther('1');
@@ -692,7 +692,7 @@ jobs:
               a.equal(x.buyerUSDC-y.buyerUSDC,event.args.payment);a.equal(y.recipientUSDC-x.recipientUSDC,event.args.payment);a.equal(y.delegated-x.delegated,benchmarkBoost);
             });
             const relativeReceipt=(await cl.boostCapacity(1))[2];a.equal(relativeReceipt,relativeCap-benchmarkBoost);
-            await p.send('evm_setNextBlockTimestamp',[Number(relativeQuote.endtime)]);
+            await p.send('evm_setNextBlockTimestamp',[Number(relativeQuote.endtime+1n)]);
             await p.send('evm_mine',[]);
             a.equal((await cl.boostCapacity(1))[2],relativeCap);
             const unavailableCode='0x'+mock('FixtureUnavailableAladdin').evm.deployedBytecode.object;
@@ -713,7 +713,7 @@ jobs:
               a.equal(x.buyerUSDC-y.buyerUSDC,event.args.payment);a.equal(y.recipientUSDC-x.recipientUSDC,event.args.payment);
               a.equal(y.delegated-x.delegated,benchmarkBoost);a.equal(y.receiptSupply,x.receiptSupply);
             });
-            await p.send('evm_setNextBlockTimestamp',[Number(backupQuote.endtime)]);
+            await p.send('evm_setNextBlockTimestamp',[Number(backupQuote.endtime+1n)]);
             await p.send('evm_mine',[]);
             a.equal((await cl.boostCapacity(1))[2],relativeCap);
             await mr('override rejects inverted custom price range',()=>cm.setRateOverride.staticCall(4_000_000,1_000_000,true));
@@ -864,6 +864,7 @@ jobs:
             a.equal(req.amount,n);a.ok(req.deadline>req.createdAt);
             await eReject('regular withdrawal cannot jump the Stake DAO cooldown',()=>afterLocker.finishNativeExit.staticCall(pendingId));
             await p.send('evm_setNextBlockTimestamp',[Number(req.deadline)]);
+            await p.send('evm_mine',[]);
             await eStep('same upgraded proxy withdraws all queued principal after cooldown',{n,deadline:req.deadline},()=>afterLocker.finishNativeExit(pendingId),(x,y)=>{
               a.equal(y.proxySDT-x.proxySDT,n);a.equal(x.nativeSDT-y.nativeSDT,n);a.equal(y.pending[0],0n);a.equal(y.vl,0n);a.equal(y.userReceipt,x.userReceipt);
             });
