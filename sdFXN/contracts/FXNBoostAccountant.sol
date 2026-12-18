@@ -290,6 +290,52 @@ contract FXNBoostAccountant {
         emit Opened(id, t.gauge, t.beneficiary, t.allocation);
     }
 
+    /// @notice Lease economics only; actual token receipts are read directly from escrow.
+    function openLease(uint256 id) external view returns (Lease memory lease) {
+        lease = leases[id];
+        if (lease.terms.customer == address(0)) revert InvalidTerms();
+    }
+
+    /// @notice Narrower operational read; avoid loading historical/compliance fields during asset transfer.
+    function leaseTerms(uint256 id) external view returns (Terms memory t) {
+        t = leases[id].terms;
+        if (t.customer == address(0)) revert InvalidTerms();
+    }
+    function closedLease(uint256 id) external view returns (Settlement memory) {
+        Settlement memory s = settlements[id];
+        if (s.customer == address(0)) revert InvalidTerms();
+        return s;
+    }
+    function activeLeases(address gauge, uint256 offset, uint256 count) external view returns (uint256[] memory ids) {
+        uint256[] storage a = active[gauge];
+        if (offset > a.length) revert InvalidTerms();
+        count = Math.min(count, a.length - offset);
+        ids = new uint256[](count);
+        for (uint256 i; i < count; ++i) ids[i] = a[offset + i];
+    }
+
+    /// @notice Exact additional reservation not already counted by the native shared balance.
+    /// @dev Live read, not the last keeper observation. Linear in open leases in this pool.
+    function reservedUnused(address gauge) external view returns (uint256 unused) {
+        IFxnGauge g = IFxnGauge(gauge);
+        uint256[] storage ids = active[gauge];
+        for (uint256 i; i < ids.length; ++i) {
+            Terms storage t = leases[ids[i]].terms;
+            uint256 used = g.getStakerVoteOwner(t.beneficiary) == LOCKER ? g.balanceOf(t.beneficiary) : 0;
+            if (t.allocation > used) unused += t.allocation - used;
+        }
+    }
+
+    /// @notice Permissionless bounded reconciliation; no token or boost operations.
+    /// @dev Stops at the end of the latest proven epoch, preserving progress during missing-rate periods.
+    function reconcile(uint256[] calldata ids) external {
+        for (uint256 i; i < ids.length; ++i) {
+            Lease storage l = leases[ids[i]];
+            if (l.terms.customer == address(0)) revert InvalidTerms();
+            _accrue(ids[i], l);
+        }
+    }
+
     /// @notice Observe usage and authorize at most one exact active collateral deduction.
     function check(uint256 id) external onlyMerchant returns (uint256 excessLP, uint8 reason, uint256 taxDelta) {
         Lease storage l = leases[id];
