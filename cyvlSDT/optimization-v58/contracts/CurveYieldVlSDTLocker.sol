@@ -301,7 +301,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         return (address(BOOST_MARKETPLACE), listingId, boostMerchant, address(VLBOOST));
     }
 
-    function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
+    function _boostCapacity(BoostLane lane) private view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
         uint256 delegated = VLBOOST.delegatedOut(address(this));
         uint256 free = total > delegated ? total - delegated : 0;
@@ -320,7 +320,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
         if (amount == 0) revert ZeroAmount();
-        (,,uint256 available) = boostCapacity(lane);
+        (,,uint256 available) = _boostCapacity(lane);
         if (lane == BoostLane.Merchant) available = _marketAvailable(available, 0);
         if (amount > available) revert InsufficientBoostCapacity();
     }
@@ -377,7 +377,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     function merchantSaleState() external view
         returns (address marketplace, uint256 cap, uint256 available, uint256 id) {
         marketplace = address(BOOST_MARKETPLACE);
-        (cap,,available) = boostCapacity(BoostLane.Merchant);
+        (cap,,available) = _boostCapacity(BoostLane.Merchant);
         id = listingId;
         uint256 own;
         if (id != 0) {
@@ -428,7 +428,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             uint256 total = desired + current.filled;
             if (total != current.amount || price != current.pricePerWeek) {
                 market.updateListing(id, total, price);
-                (,,uint256 available) = boostCapacity(BoostLane.Merchant);
+                (,,uint256 available) = _boostCapacity(BoostLane.Merchant);
                 if (market.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
                 emit MarketplaceListingUpdated(id, total, price);
             }

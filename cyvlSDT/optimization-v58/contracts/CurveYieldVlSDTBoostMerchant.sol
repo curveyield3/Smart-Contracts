@@ -160,8 +160,8 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function salePolicy() external view returns (uint96 postRate, uint256 sdtPerUsdc,
-        uint256 minimumBoost, uint16 listedShareBps) {
-        return (postPricePerWeek, sdtWeiPerUsdc, minimumLeaseBoost, listingShareBps);
+        uint256 minimumBoost, uint16 listedShareBps, uint256 scheduleLength) {
+        return (postPricePerWeek, sdtWeiPerUsdc, minimumLeaseBoost, listingShareBps, schedule.length);
     }
 
     /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
@@ -193,14 +193,14 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             PRECISION * PRECISION, Math.Rounding.Ceil);
     }
 
-    /// @notice Current schedule and expiry for requested (including retired) slots.
-    function delegationState(uint256[] calldata slots) external view
-        returns (DelegationConfig[] memory configs, uint256[] memory expiries) {
-        configs = schedule;
-        uint256 count = slots.length == 0 ? configs.length : slots.length;
-        expiries = new uint256[](count);
-        for (uint256 j; j < count; ++j)
-            expiries[j] = delegationExpiry[slots.length == 0 ? j : slots[j]];
+    /// @notice Read one schedule slot, including the expiry of retired slots.
+    function delegationSlot(uint256 slot)
+        external view returns (uint256 amount, uint8 durationWeeks, bool useAvailableCapacity, uint256 expiry) {
+        expiry = delegationExpiry[slot];
+        if (slot < schedule.length) {
+            DelegationConfig storage config = schedule[slot];
+            (amount, durationWeeks, useAvailableCapacity) = (config.amount, config.durationWeeks, config.useAvailableCapacity);
+        }
     }
 
     /// @dev Plan in slot order using native free capacity; never resize active commitments.

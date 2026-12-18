@@ -57,7 +57,6 @@ interface ICurveYieldvlSDTLocker {
         address merchant, address vlBoost);
     function forwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
-    function boostCapacity(BoostLane lane) external view returns (uint256 cap, uint256 used, uint256 available);
     function executeBoost(uint256 amount, uint256 endtime, address recipient) external returns (uint256 expiry);
     function merchantSaleState() external view
         returns (address marketplace, uint256 cap, uint256 available, uint256 id);
