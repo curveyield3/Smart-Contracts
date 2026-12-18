@@ -264,36 +264,23 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     }
 
     /// @notice Raw unleased capacity. Marketplace reservations are enforced at the custody boundary.
-    struct LockerConfig {
-        address sdt;
-        address usdc;
-        address vlSdt;
-        address router;
-        address sdtDistributor;
-        address usdcDistributor;
-        address token;
-        address treasury;
-        address polRecipient;
-        uint16 polDepositShareBps;
-        address staking;
-        address dao;
-        bool configured;
-    }
-
-    function lockerConfig() external view returns (LockerConfig memory c) {
-        c.sdt = address(SDT);
-        c.usdc = address(USDC_REWARD_TOKEN);
-        c.vlSdt = address(VLSDT);
-        c.router = address(STAKE_DAO_ROUTER);
-        c.sdtDistributor = address(VLSDT_FEE_DISTRIBUTOR_SDT);
-        c.usdcDistributor = address(VLSDT_FEE_DISTRIBUTOR_USDC);
-        c.token = address(CYVLSDT);
-        c.treasury = treasuryReceiver;
-        c.polRecipient = cyvlSdtPoLContract;
-        c.polDepositShareBps = poLDepositShareBps;
-        c.staking = revenueStaking;
-        c.dao = daoDelegation;
-        c.configured = systemConfigured;
+    /// @notice Read a configuration word: 0 SDT, 1 USDC, 2 vlSDT, 3 router, 4–5 distributors,
+    ///         6 receipt token, 7 treasury, 8 PoL recipient, 9 PoL bps, 10 staking, 11 DAO, 12 configured.
+    function lockerConfigWord(uint8 field) external view returns (uint256 word) {
+        if (field == 0) return uint160(address(SDT));
+        if (field == 1) return uint160(address(USDC_REWARD_TOKEN));
+        if (field == 2) return uint160(address(VLSDT));
+        if (field == 3) return uint160(address(STAKE_DAO_ROUTER));
+        if (field == 4) return uint160(address(VLSDT_FEE_DISTRIBUTOR_SDT));
+        if (field == 5) return uint160(address(VLSDT_FEE_DISTRIBUTOR_USDC));
+        if (field == 6) return uint160(address(CYVLSDT));
+        if (field == 7) return uint160(treasuryReceiver);
+        if (field == 8) return uint160(cyvlSdtPoLContract);
+        if (field == 9) return poLDepositShareBps;
+        if (field == 10) return uint160(revenueStaking);
+        if (field == 11) return uint160(daoDelegation);
+        if (field == 12) return systemConfigured ? 1 : 0;
+        revert InvalidBoostLane();
     }
 
     function marketState() external view returns (address marketplace, uint256 managedListingId,
