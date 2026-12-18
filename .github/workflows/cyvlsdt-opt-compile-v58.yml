@@ -833,7 +833,7 @@ jobs:
               pending:(await nativeVl.unstakeRequests(pendingId)).toArray()
             });
             const eStep=async(label,expected,call,check)=>{
-              failureSnapshot=since;ver.stage=label;const entry={label,expected,before:await since(),status:'pending'};ver.actions.push(entry);save();
+              failureSnapshot=since;ver.stage=label;console.log('Locker native-exit stage:',label);const entry={label,expected,before:await since(),status:'pending'};ver.actions.push(entry);save();
               const tx=await call();entry.hash=tx.hash;save();const receipt=await tx.wait(1,22000);
               entry.receipt={hash:receipt.hash,block:receipt.blockNumber,blockHash:receipt.blockHash,gas:receipt.gasUsed,status:receipt.status};entry.after=await since();save();
               a.equal(receipt.status,1);await check(entry.before,entry.after,receipt);entry.after=await since();entry.status='pass';save();
@@ -852,13 +852,13 @@ jobs:
               await eStep('fund local depositor from fork-only SDT fixture',{n},()=>liveSdt.connect(new E.JsonRpcSigner(p,liveVl)).transfer(who,n),(x,y)=>{a.equal(x.nativeSDT-y.nativeSDT,n);a.equal(y.userSDT-x.userSDT,n);});
             } finally {await p.send('anvil_stopImpersonatingAccount',[liveVl]);}
             await eStep('approve fresh Locker for exact real SDT',{n},()=>liveSdt.connect(user).approve(proxyAddr,n),(_,y)=>a.equal(y.allowance,n));
-            await eStep('deposit real SDT before any Locker code change',{n},()=>beforeLocker.connect(user).deposit(n,who),(x,y)=>{a.equal(x.userSDT-y.userSDT,n);a.equal(y.nativeSDT-x.nativeSDT,n);a.equal(y.vl,n);a.equal(y.userReceipt,n);a.equal(y.proxySDT,0n);});
+            await eStep('deposit real SDT before any Locker code change',{n},()=>beforeLocker.connect(user).deposit(n,who,{gasLimit:1_000_000n}),(x,y)=>{a.equal(x.userSDT-y.userSDT,n);a.equal(y.nativeSDT-x.nativeSDT,n);a.equal(y.vl,n);a.equal(y.userReceipt,n);a.equal(y.proxySDT,0n);});
             await eReject('non-owner cannot upgrade a funded Locker',()=>beforeLocker.connect(user).upgradeToAndCall.staticCall(exitImpl.target,'0x'));
-            await eStep('upgrade the funded Locker while retaining the same proxy and assets',{to:exitImpl.target},()=>beforeLocker.upgradeToAndCall(exitImpl.target,'0x'),(x,y)=>{
+            await eStep('upgrade the funded Locker while retaining the same proxy and assets',{to:exitImpl.target},()=>beforeLocker.upgradeToAndCall(exitImpl.target,'0x',{gasLimit:1_000_000n}),(x,y)=>{
               a.equal(x.impl,li.target);a.equal(y.impl,exitImpl.target);const {impl:_x,...pre}=x;const {impl:_y,...post}=y;a.deepEqual(pre,post);
             });
             await eReject('non-owner cannot open the test exit',()=>afterLocker.connect(user).requestNativeExit.staticCall(n));
-            await eStep('upgraded Locker opens a native unstake in its own name',{n},()=>afterLocker.requestNativeExit(n),(x,y,rec)=>{
+            await eStep('upgraded Locker opens a native unstake in its own name',{n},()=>afterLocker.requestNativeExit(n,{gasLimit:1_000_000n}),(x,y,rec)=>{
               const ev=rec.logs.filter(z=>z.address.toLowerCase()===liveVl.toLowerCase()).map(z=>{try{return nativeVl.interface.parseLog(z);}catch{return null;}}).find(z=>z?.name==='UnstakeRequested');
               a.ok(ev);a.equal(ev.args.owner,proxyAddr);a.equal(ev.args.amount,n);pendingId=ev.args.id;a.equal(E.getAddress(E.toBeHex(pendingId&((1n<<160n)-1n),20)),proxyAddr);
               a.equal(x.vl-y.vl,n);a.equal(y.proxySDT,0n);a.equal(y.userReceipt,x.userReceipt);
@@ -868,16 +868,16 @@ jobs:
             await eReject('regular withdrawal cannot jump the Stake DAO cooldown',()=>afterLocker.finishNativeExit.staticCall(pendingId));
             await p.send('evm_setNextBlockTimestamp',[Number(req.deadline)]);
             await p.send('evm_mine',[]);
-            await eStep('same upgraded proxy withdraws all queued principal after cooldown',{n,deadline:req.deadline},()=>afterLocker.finishNativeExit(pendingId),(x,y)=>{
+            await eStep('same upgraded proxy withdraws all queued principal after cooldown',{n,deadline:req.deadline},()=>afterLocker.finishNativeExit(pendingId,{gasLimit:1_000_000n}),(x,y)=>{
               a.equal(y.proxySDT-x.proxySDT,n);a.equal(x.nativeSDT-y.nativeSDT,n);a.equal(y.pending[0],0n);a.equal(y.vl,0n);a.equal(y.userReceipt,x.userReceipt);
             });
             await eReject('exiting the same native request twice fails',()=>afterLocker.finishNativeExit.staticCall(pendingId));
-            ver.nativeExitUpgrade={status:'pass',proxy:proxyAddr,oldImplementation:li.target,newImplementation:exitImpl.target,nativeVlSDT:liveVl,rawSdtReturned:n,cooldownSeconds:req.deadline-req.createdAt,requestId:pendingId,receiptPolicy:'Custody proof only; SDT paid back to the proxy and cyvlSDT balances left unchanged.'};save();
+            ver.nativeExitUpgrade={status:'pass',proxy:proxyAddr,oldImplementation:li.target,newImplementation:exitImpl.target,nativeVlSDT:liveVl,rawSdtReturned:n,cooldownSeconds:req.deadline-req.createdAt,requestId:pendingId,receiptPolicy:'Custody proof only; SDT paid back to the proxy and cyvlSDT balances left unchanged.'};save();console.log('LOCKER_NATIVE_EXIT '+repr(ver.nativeExitUpgrade));
 
             saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
-          main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
+          main().catch(async e=>{ver.status='failed';ver.error={stage:ver.stage,message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}if(e.receipt?.hash){try{const tx=await p.getTransaction(e.receipt.hash),trace=await p.send('debug_traceTransaction',[e.receipt.hash,{disableStorage:true,disableMemory:true,disableStack:true}]);ver.error.forkTrace={calldata:tx?.data,gasLimit:tx?.gasLimit,gasUsed:e.receipt.gasUsed,returnValue:trace.returnValue,failed:trace.failed,lastOpcodes:trace.structLogs?.slice(-10)};save();}catch{}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
       - uses: actions/upload-artifact@v4
         if: always()
