@@ -1,7 +1,7 @@
 name: cyvlSDT PoL cap and stack qualification
 on:
   push:
-    branches: [cyvlsdt-pol-cap]
+    branches: [cyvlsdt-pol-cap, cyvlsdt-vault-size-study]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-pol-cap
+  group: ${{ github.ref_name }}-cyvlsdt
   cancel-in-progress: false
 jobs:
   compile:
@@ -140,9 +140,11 @@ jobs:
           console.log(JSON.stringify(summary,null,2));
           JS
       - uses: foundry-rs/foundry-toolchain@v1
+        if: github.ref_name != 'cyvlsdt-vault-size-study'
         with:
           version: v1.5.1
       - name: Fork-deploy Locker and Staking; check PoL and atomic reward converter
+        if: github.ref_name != 'cyvlsdt-vault-size-study'
         timeout-minutes: 4
         env:
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
@@ -617,6 +619,65 @@ jobs:
           }
           main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
+      - name: Measure isolated vault source ablations (no deploy)
+        if: github.ref_name == 'cyvlsdt-vault-size-study'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gross-nav"
+          node <<'SIZE_STUDY'
+          const fs=require('node:fs'),solc=require('solc'),a=require('node:assert/strict');
+          const input=JSON.parse(fs.readFileSync('out/standard-input.json','utf8'));
+          const target='contracts/CurveYieldVaultV9cyvlSDT.sol',name='CurveYieldVaultV9cyvlSDT';
+          const original=input.sources[target].content,baseline=JSON.parse(fs.readFileSync('out/'+name+'-artifact.json'));
+          const byteCount=c=>c.evm.deployedBytecode.object.length/2;
+          function rmFunction(s,anchor){
+            const i=s.indexOf(anchor);if(i<0)throw Error(anchor);
+            const b=s.indexOf('{',i);let depth=0;
+            for(let j=b;j<s.length;j++){if(s[j]==='{')depth++;if(s[j]==='}'&&--depth===0)return s.slice(0,i)+s.slice(j+1);}
+            throw Error('unmatched body '+anchor);
+          }
+          const one=(s,x,y='')=>{a.ok(s.includes(x),x);return s.replace(x,y);};
+          const exitReads=s=>one(rmFunction(s,'    function stakingExitFeePpm('),'    uint256 public constant withdrawalFeeBps = 0;\n');
+          const aliases=s=>one(one(one(s,'IERC20 public immutable underlying','IERC20 private immutable underlying'),'function want() public view','function want() private view'),'function balance() public view','function balance() private view');
+          const wrappers=s=>['    function depositAll(','    function deposit(uint256 assets) public','    function withdrawAll(','    function withdraw(uint256 shares) public'].reduce((t,v)=>rmFunction(t,v),s);
+          const emergency=s=>rmFunction(s,'    function emergencyWithdraw(');
+          function withoutHooks(s){
+            s=one(s,'        if (gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) _recordAPY(afterPool, supply + shares);\n');
+            const i=s.indexOf('        else if ((apyCount == 0 || block.timestamp'),j=s.indexOf('\n    }',i);
+            a.ok(i>=0&&j>i);return s.slice(0,i)+s.slice(j);
+          }
+          function withoutApy(s){
+            s=withoutHooks(s);
+            const i=s.indexOf('    // One vault-level ring;'),j=s.indexOf('    // Standard ERC-4626 events');
+            a.ok(i>=0&&j>i);s=s.slice(0,i)+'    uint256 private constant WAD = 1e18;\n\n'+s.slice(j);
+            const k=s.indexOf('    /// @notice Permissionless vault-only PPS snapshot.'),l=s.indexOf('    function depositAll()',k);
+            a.ok(k>=0&&l>k);s=s.slice(0,k)+s.slice(l);
+            return one(s,'        if (remainingSupply == 0) _resetAPY();\n');
+          }
+          const variants=[
+            ['constant legacy withdrawal reads',exitReads],
+            ['redundant NAV or asset aliases',aliases],
+            ['Beefy convenience wrappers',wrappers],
+            ['compatibility groups combined',s=>wrappers(aliases(exitReads(s)))],
+            ['emergency withdrawal alone',emergency],
+            ['automatic APY hooks only',withoutHooks],
+            ['whole APY subsystem',withoutApy],
+            ['whole APY plus compatibility groups',s=>wrappers(aliases(exitReads(withoutApy(s))))],
+          ];
+          const methods=c=>Object.keys(c.evm.methodIdentifiers??{}).sort();
+          const n=byteCount(baseline);
+          const report={candidateSourceUnchanged:true,disclaimer:'Compile-only one-variable or grouped ablations; no behavior equivalence or external-consumer claim.',baselineBytes:n,variants:[]};
+          for(const [label,change] of variants){
+            input.sources[target].content=change(original);
+            input.settings.outputSelection={[target]:{[name]:['abi','evm.deployedBytecode.object','evm.methodIdentifiers']}};
+            const c=JSON.parse(solc.compile(JSON.stringify(input)));
+            const errors=(c.errors??[]).filter(x=>x.severity==='error');
+            const result=errors.length?{label,errors:errors.map(e=>e.formattedMessage)}:(()=>{const v=c.contracts[target][name];return {label,bytes:byteCount(v),saved:n-byteCount(v),removed:methods(baseline).filter(x=>!methods(v).includes(x))};})();
+            report.variants.push(result);fs.writeFileSync('out/vault-byte-sized-ablation.json',JSON.stringify(report,null,2));console.log(JSON.stringify(result));
+          }
+          a.ok(!report.variants.some(v=>v.errors));
+          SIZE_STUDY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
