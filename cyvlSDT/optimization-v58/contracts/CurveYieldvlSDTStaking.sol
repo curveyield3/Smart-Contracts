@@ -7,13 +7,8 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
-interface IRewardOmniSwapper {
-    function swap(address tokenIn, address tokenOut, uint256 amountIn) external returns (uint256 amountOut);
-}
-
-interface IRewardDepositVault {
-    function asset() external view returns (address);
-    function deposit(uint256 assets, address receiver) external returns (uint256);
+interface IUsdcRewardConverter {
+    function convertUSDC(uint256 amount, address outputToken) external;
 }
 
 /// @notice Simplified cyvlSDT revenue staking.
@@ -52,10 +47,9 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     mapping(address => mapping(address => uint256)) private accruedRewards;
 
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
-    address public usdcRewardVault;
-    IRewardOmniSwapper private usdcRewardSwapper;
-    address private usdcRewardVaultAsset;
-    uint256 private minVaultSharesPerUsdc;
+    address private usdcRewardToken;
+    IUsdcRewardConverter private usdcRewardConverter;
+    uint256 private minRewardUnitsPerUsdc;
 
     error InvalidRewardConversion();
     error ZeroAddress();
@@ -64,8 +58,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     error InvalidPolicy();
     error InsufficientStake();
 
-    event UsdcRewardConversionSet(address indexed vault, address indexed swapper, uint256 minSharesPerUsdc);
-    event UsdcRewardsConverted(address indexed vault, uint256 usdcIn, uint256 sharesOut);
+    event UsdcRewardConversionSet(address indexed outputToken, address indexed converter, uint256 minimumPerUsdc);
+    event UsdcRewardsConverted(address indexed outputToken, uint256 usdcIn, uint256 tokensOut);
     event RewardTokenAdded(address indexed token);
     event RewardPolicySet(uint32 duration, uint16 feeBps, address indexed admin, address indexed treasury);
     event Staked(address indexed user, uint256 amount);
@@ -110,65 +104,49 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         emit RewardTokenAdded(token);
     }
 
-    /// @notice Configure automatic conversion on updateRewards; set vault to zero to turn it off.
-    /// @dev Only configure trusted vaults and swappers; they receive standing token allowances.
-    /// @param minSharesPerUsdc Minimum raw vault-share units per one whole USDC (1e6).
-    function setUsdcRewardConversion(address vault, address swapper, uint256 minSharesPerUsdc) external onlyOwner {
-        address asset;
-        if (vault != address(0)) {
-            if (vault == USDC || vault == address(CYVLSDT) || minSharesPerUsdc == 0)
-                revert InvalidRewardConversion();
-            asset = IRewardDepositVault(vault).asset();
-            if (asset == address(0) || asset == vault || (asset != USDC && swapper.code.length == 0))
+    /// @notice Convert new USDC during updateRewards. Set outputToken to zero to disable.
+    /// @param minimumPerUsdc Minimum raw output-token units per whole USDC (1e6).
+    function setUsdcRewardConversion(address outputToken, address converter, uint256 minimumPerUsdc)
+        external onlyOwner nonReentrant
+    {
+        if (outputToken != address(0)) {
+            if (outputToken == USDC || outputToken == address(CYVLSDT)
+                || outputToken.code.length == 0 || converter.code.length == 0 || minimumPerUsdc == 0)
                 revert InvalidRewardConversion();
             _registerRewardToken(USDC);
-            _registerRewardToken(vault);
+            _registerRewardToken(outputToken);
+        } else {
+            converter = address(0);
+            minimumPerUsdc = 0;
         }
-        if (vault == address(0) || asset == USDC) swapper = address(0);
-        address previousVault = usdcRewardVault;
-        address previousAsset = usdcRewardVaultAsset;
-        address previousSwapper = address(usdcRewardSwapper);
-        if (previousVault != vault || previousAsset != asset) {
-            if (previousVault != address(0)) IERC20(previousAsset).forceApprove(previousVault, 0);
-            if (vault != address(0)) IERC20(asset).forceApprove(vault, type(uint256).max);
+        address previous = address(usdcRewardConverter);
+        if (previous != converter) {
+            if (previous != address(0)) IERC20(USDC).forceApprove(previous, 0);
+            if (converter != address(0)) IERC20(USDC).forceApprove(converter, type(uint256).max);
         }
-        // Router allowances are intentionally persistent, even when conversion is disabled.
-        if (swapper != address(0) && previousSwapper != swapper
-            && IERC20(USDC).allowance(address(this), swapper) == 0)
-            IERC20(USDC).forceApprove(swapper, type(uint256).max);
-        usdcRewardVault = vault;
-        usdcRewardSwapper = IRewardOmniSwapper(swapper);
-        usdcRewardVaultAsset = asset;
-        minVaultSharesPerUsdc = minSharesPerUsdc;
-        emit UsdcRewardConversionSet(vault, swapper, minSharesPerUsdc);
+        usdcRewardToken = outputToken;
+        usdcRewardConverter = IUsdcRewardConverter(converter);
+        minRewardUnitsPerUsdc = minimumPerUsdc;
+        emit UsdcRewardConversionSet(outputToken, converter, minimumPerUsdc);
     }
 
-    function _convertNewUsdc(address vault) private {
-        IERC20 usdc = IERC20(USDC);
+    function usdcRewardConversion() external view returns (address outputToken, address converter, uint256 minimumPerUsdc) {
+        return (usdcRewardToken, address(usdcRewardConverter), minRewardUnitsPerUsdc);
+    }
+
+    function _convertNewUsdc(address outputToken) private {
         uint256 accounted = rewardData[USDC].accounted;
+        IERC20 usdc = IERC20(USDC);
         uint256 input = usdc.balanceOf(address(this)) - accounted;
         if (input == 0) return;
-
-        address asset = usdcRewardVaultAsset;
-        IERC20 underlying = IERC20(asset);
-        uint256 assets = input;
-        uint256 priorUnderlying;
-        if (asset != USDC) {
-            IRewardOmniSwapper swapper = usdcRewardSwapper;
-            priorUnderlying = underlying.balanceOf(address(this));
-            swapper.swap(USDC, asset, input);
-            assets = underlying.balanceOf(address(this)) - priorUnderlying;
-            if (assets == 0) revert InvalidRewardConversion();
-        }
-
-        uint256 priorShares = IERC20(vault).balanceOf(address(this));
-        IRewardDepositVault(vault).deposit(assets, address(this));
-        uint256 shares = IERC20(vault).balanceOf(address(this)) - priorShares;
-        if (shares < Math.mulDiv(input, minVaultSharesPerUsdc, 1e6, Math.Rounding.Ceil)
-            || usdc.balanceOf(address(this)) != accounted
-            || (asset != USDC && underlying.balanceOf(address(this)) != priorUnderlying))
+        IERC20 output = IERC20(outputToken);
+        uint256 prior = output.balanceOf(address(this));
+        usdcRewardConverter.convertUSDC(input, outputToken);
+        uint256 received = output.balanceOf(address(this)) - prior;
+        if (usdc.balanceOf(address(this)) != accounted
+            || received < Math.mulDiv(input, minRewardUnitsPerUsdc, 1e6, Math.Rounding.Ceil))
             revert InvalidRewardConversion();
-        emit UsdcRewardsConverted(vault, input, shares);
+        emit UsdcRewardsConverted(outputToken, input, received);
     }
 
     function getRewardTokens() external view returns (address[] memory) {
@@ -212,8 +190,8 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
 
     /// @notice Recognize direct transfers and advance existing reward schedules.
     function updateRewards() external nonReentrant {
-        address vault = usdcRewardVault;
-        if (vault != address(0)) _convertNewUsdc(vault);
+        address outputToken = usdcRewardToken;
+        if (outputToken != address(0)) _convertNewUsdc(outputToken);
         uint256 count = rewardTokens.length;
         for (uint256 j; j < count; ++j) _checkpointReward(rewardTokens[j]);
     }
@@ -221,7 +199,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     /// @dev Already accrued, unclaimed and unvested rewards remain accounted until paid.
     ///      For cyvlSDT, principal is excluded before detecting new reward funds.
     function _recognizeReward(address token, RewardData storage data, uint256 supply) private {
-        if (token == USDC && usdcRewardVault != address(0)) return;
+        if (token == USDC && usdcRewardToken != address(0)) return;
         IERC20 reward = IERC20(token);
         uint256 held = reward.balanceOf(address(this));
         if (token == address(CYVLSDT)) held -= supply;
