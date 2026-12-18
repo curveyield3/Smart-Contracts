@@ -146,8 +146,8 @@ contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
     }
 
     function _remit(uint256 id, address vault, uint256 tax, uint256 liquidation, uint256 fee) private {
-        if (tax != 0) IERC20(vault).safeTransfer(SAFE, tax);
-        if (liquidation != 0) IERC20(vault).safeTransfer(FEE_SPLITTER, liquidation);
+        uint256 proceeds = tax + liquidation;
+        if (proceeds != 0) IERC20(vault).safeTransfer(FEE_SPLITTER, proceeds);
         if (fee != 0) FXN.safeTransfer(FEE_SPLITTER, fee);
         if (tax != 0 || liquidation != 0 || fee != 0) emit Remitted(id, tax, liquidation, fee);
     }
