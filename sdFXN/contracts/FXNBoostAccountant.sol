@@ -158,6 +158,11 @@ contract FXNBoostAccountant {
     uint256 public lastId;
     mapping(uint256 => mapping(uint256 => Prepayment)) private prepayments;
 
+    // Atomic check → escrow remittance → confirmation. No persistent duplicate custody state.
+    uint256 private transient settlementLease;
+    uint256 private transient settlementTaxed;
+    uint256 private transient settlementCredit;
+
     error Unauthorized();
     error InvalidTerms();
     error MissingRate(address gauge, uint256 epoch);
@@ -172,6 +177,7 @@ contract FXNBoostAccountant {
     event Reconciled(uint256 indexed id, uint64 through, uint256 rent, uint256 excess);
     event Observed(uint256 indexed id, uint256 deposited, uint8 liquidationReason);
     event ExcessAccrued(uint256 indexed id, uint64 from, uint64 through, uint256 sampledLP, uint256 chargedFXN);
+    event ExcessSettled(uint256 indexed id, uint256 cumulativeTaxedLP, uint256 creditedFXN);
     event Closed(uint256 indexed id, uint256 due, uint256 credit, uint256 excess, uint8 reason);
     event Collected(uint256 indexed id);
 
@@ -284,62 +290,44 @@ contract FXNBoostAccountant {
         emit Opened(id, t.gauge, t.beneficiary, t.allocation);
     }
 
-    /// @notice Lease economics only; actual token receipts are read directly from escrow.
-    function openLease(uint256 id) external view returns (Lease memory lease) {
-        lease = leases[id];
-        if (lease.terms.customer == address(0)) revert InvalidTerms();
-    }
-
-    /// @notice Narrower operational read; avoid loading historical/compliance fields during asset transfer.
-    function leaseTerms(uint256 id) external view returns (Terms memory t) {
-        t = leases[id].terms;
-        if (t.customer == address(0)) revert InvalidTerms();
-    }
-    function closedLease(uint256 id) external view returns (Settlement memory) {
-        Settlement memory s = settlements[id];
-        if (s.customer == address(0)) revert InvalidTerms();
-        return s;
-    }
-    function activeLeases(address gauge, uint256 offset, uint256 count) external view returns (uint256[] memory ids) {
-        uint256[] storage a = active[gauge];
-        if (offset > a.length) revert InvalidTerms();
-        count = Math.min(count, a.length - offset);
-        ids = new uint256[](count);
-        for (uint256 i; i < count; ++i) ids[i] = a[offset + i];
-    }
-
-    /// @notice Exact additional reservation not already counted by the native shared balance.
-    /// @dev Live read, not the last keeper observation. Linear in open leases in this pool.
-    function reservedUnused(address gauge) external view returns (uint256 unused) {
-        IFxnGauge g = IFxnGauge(gauge);
-        uint256[] storage ids = active[gauge];
-        for (uint256 i; i < ids.length; ++i) {
-            Terms storage t = leases[ids[i]].terms;
-            uint256 used = g.getStakerVoteOwner(t.beneficiary) == LOCKER ? g.balanceOf(t.beneficiary) : 0;
-            if (t.allocation > used) unused += t.allocation - used;
-        }
-    }
-
-    /// @notice Permissionless bounded reconciliation; no token or boost operations.
-    /// @dev Stops at the end of the latest proven epoch, preserving progress during missing-rate periods.
-    function reconcile(uint256[] calldata ids) external {
-        for (uint256 i; i < ids.length; ++i) {
-            Lease storage l = leases[ids[i]];
-            if (l.terms.customer == address(0)) revert InvalidTerms();
-            _accrue(ids[i], l);
-        }
-    }
-
-    /// @notice Merchant invokes a compliance observation and receives the cancellation decision.
-    /// @dev Merchant executes revocation and custody transfers; accountant verifies the native checkpoint.
-    function check(uint256 id) external onlyMerchant returns (uint256 excessLP, uint8 reason) {
+    /// @notice Observe usage and authorize at most one exact active collateral deduction.
+    function check(uint256 id) external onlyMerchant returns (uint256 excessLP, uint8 reason, uint256 taxDelta) {
         Lease storage l = leases[id];
-        if (l.terms.customer == address(0)) revert InvalidTerms();
+        if (l.terms.customer == address(0) || settlementLease != 0) revert InvalidTerms();
         _accrue(id, l);
         if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
         excessLP = _observeExcess(id, l);
-        (reason,) = _reason(l, ESCROW.bookkeeping(id));
+        IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
+        if (r.depositor != l.terms.customer) revert InvalidTerms();
+        uint256 value;
+        (reason, value) = _reason(l, r);
+        if (reason == 0 && l.excess != 0 && value != 0) {
+            uint256 remaining = r.depositedLP - r.taxedLP - r.liquidatedLP;
+            taxDelta = Math.min(remaining, Math.mulDiv(l.excess, remaining, value));
+            uint256 credit = Math.min(l.excess, Math.mulDiv(taxDelta, value, remaining));
+            if (credit == 0) taxDelta = 0;
+            else {
+                settlementLease = id;
+                settlementTaxed = r.taxedLP + taxDelta;
+                settlementCredit = credit;
+            }
+        }
         emit Observed(id, l.deposited, reason);
+    }
+
+    /// @notice Credit excess only after the authorized raw LP deduction appears in escrow's actual receipt.
+    function confirmExcess(uint256 id) external onlyMerchant {
+        if (id == 0 || settlementLease != id) revert InvalidTerms();
+        uint256 taxed = settlementTaxed;
+        IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
+        Lease storage l = leases[id];
+        if (r.depositor != l.terms.customer || r.taxedLP != taxed) revert InvalidTerms();
+        uint256 credit = settlementCredit;
+        settlementLease = 0;
+        settlementTaxed = 0;
+        settlementCredit = 0;
+        l.excess -= credit;
+        emit ExcessSettled(id, taxed, credit);
     }
 
     /// @notice Finalize a revoked lease, verify native working balance and return exact settlement instructions.
@@ -366,8 +354,6 @@ contract FXNBoostAccountant {
             uint256 unused = Math.min(paid - rent, _unearnedPrepayment(id, l.through, l.terms.end));
             rent += unused - Math.mulDiv(unused, refundBps, 10_000);
         }
-        // No interim LP taxes are authorized by this increment. Future interim taxation must
-        // reconcile outstanding excess before allowing the same liability to be deducted again.
         settlements[id] = Settlement(l.terms.customer, reason, rent, l.excess,
             reason == 0 ? collateralValue : 0);
         a = _closedDisposition(settlements[id], r);
@@ -450,7 +436,7 @@ contract FXNBoostAccountant {
         }
         a.depositor = l.terms.customer;
         a.retainedFXN = Math.min(r.paidFXN, finalized);
-        a.taxedLP = r.taxedLP;
+        a.taxedLP = settlementLease == id ? settlementTaxed : r.taxedLP;
         a.liquidatedLP = r.liquidatedLP;
     }
 
@@ -530,11 +516,18 @@ contract FXNBoostAccountant {
     function _reason(Lease storage l, IFXNBoostPaymentReader.DepositRecord memory r)
         private view returns (uint8 reason, uint256 value) {
         uint256 due = l.rent > r.paidFXN ? l.rent - r.paidFXN : 0;
+        uint256 principal = r.depositedLP;
+        uint256 taxed = r.taxedLP;
+        uint256 limit = Math.mulDiv(principal, 9, 10);
+        if (taxed > limit) return (2, 0);
         if (due == 0 && l.excess == 0) return (0, 0);
-        uint256 remaining = r.depositedLP - r.taxedLP - r.liquidatedLP;
+        uint256 remaining = principal - taxed - r.liquidatedLP;
         value = _collateralValueFXN(l.terms.gauge, remaining);
         if (remaining != 0 && value == 0) revert IncompleteAccounting();
-        if (l.excess > Math.mulDiv(value, 90, 100)) return (2, value);
+        // Compare integer FXN debt to the floor of the exact rational threshold; no LP rounding.
+        if (remaining == 0) return (l.excess != 0 ? 2 : 1, value);
+        uint256 headroom = (limit - taxed) * 10 + mulmod(principal, 9, 10);
+        if (l.excess > Math.mulDiv(value, headroom, remaining * 10)) return (2, value);
         if (due > Math.mulDiv(value, 85, 100)) return (1, value);
     }
 

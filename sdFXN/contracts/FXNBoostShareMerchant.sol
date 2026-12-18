@@ -223,12 +223,28 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
 
     /// @notice Owner cancels and collects atomically. Expiry/compliance callers finalize for later owner collection.
     function closeLease(uint256 id) external nonReentrant {
+        _close(id, msg.sender);
+    }
+
+    /// @notice Authorized compliance check; keep deductions, acknowledgement and close atomic.
+    function checkLease(uint256 id) external onlyAllowed nonReentrant {
+        (, uint8 reason, uint256 taxDelta) = ACCOUNTANT.check(id);
+        if (reason != 0) {
+            _close(id, msg.sender);
+        } else if (taxDelta != 0) {
+            IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
+            _remit(id, r, ACCOUNTANT.assetDisposition(id));
+            ACCOUNTANT.confirmExcess(id);
+        }
+    }
+
+    function _close(uint256 id, address requester) private {
         FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
-        bool owner = msg.sender == t.customer;
+        bool owner = requester == t.customer;
         // Accountant checks nonowner expiry/forced-cancellation authority. Any failure rolls back revocation.
         HOLDER.cancelBoost(t.gauge, t.beneficiary);
         (FXNBoostAccountant.AssetDisposition memory a, IFXNBoostPaymentReader.DepositRecord memory r) =
-            ACCOUNTANT.closeLease(id, msg.sender, config.refundBps);
+            ACCOUNTANT.closeLease(id, requester, config.refundBps);
         if (owner) _collect(id, r, a);
         else if (a.liquidatedLP > r.liquidatedLP) _remit(id, r, a);
         emit Closed(id);
