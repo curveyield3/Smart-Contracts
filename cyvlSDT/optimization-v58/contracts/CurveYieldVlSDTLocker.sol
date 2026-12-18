@@ -60,16 +60,19 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     bytes4 private constant CLAIM_DISTRIBUTORS_SELECTOR = 0xb38aab9d;
     bytes4 private constant SWEEP_TOKENS_SELECTOR = 0x780469bb;
 
-    IERC20 private SDT;
-    IERC20 private USDC_REWARD_TOKEN;
-    IVlSDT private VLSDT;
-    IVlBoost private VLBOOST;
-    IStakeDaoRouter private STAKE_DAO_ROUTER;
-    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_USDC;
-    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_SDT;
+    IERC20 private immutable SDT;
+    IERC20 private immutable USDC_REWARD_TOKEN;
+    IVlSDT private immutable VLSDT;
+    IVlBoost private immutable VLBOOST;
+    IStakeDaoRouter private immutable STAKE_DAO_ROUTER;
+    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_USDC;
+    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_SDT;
+    address private immutable INITIAL_OWNER;
+    address private immutable INITIAL_TREASURY;
+    IBoostMarketplace private immutable INITIAL_MARKETPLACE;
     IBoostMarketplace private BOOST_MARKETPLACE;
     uint256 private listingId;
-    ICurveYieldVlSDTToken private CYVLSDT;
+    ICurveYieldVlSDTToken private immutable CYVLSDT;
 
     address private treasuryReceiver;
     address private cyvlSdtPoLContract;
@@ -112,19 +115,12 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
 
     /// @custom:oz-upgrades-unsafe-allow constructor
-    constructor() {
-        _disableInitializers();
-    }
-
-    function initialize(
+    constructor(
         address initialOwner_, address initialTreasuryReceiver_, address sdt_, address vlSdt_,
         address vlBoost_, address stakeDaoRouter_, address vlSdtFeeDistributorUsdc_,
         address vlSdtFeeDistributorSdt_, address boostMarketplace_, address cyvlSdt_
-    ) external initializer {
-        __Ownable_init(initialOwner_);
-        __Ownable2Step_init();
-        __ReentrancyGuard_init();
-        __UUPSUpgradeable_init();
+    ) {
+        _disableInitializers();
         if (initialOwner_ == address(0) || initialTreasuryReceiver_ == address(0)
             || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
             || stakeDaoRouter_ == address(0) || vlSdtFeeDistributorUsdc_ == address(0)
@@ -133,7 +129,9 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         address usdcRewardToken = IFeeDistributor(vlSdtFeeDistributorUsdc_).REWARD_TOKEN();
         if (usdcRewardToken == address(0) || IFeeDistributor(vlSdtFeeDistributorSdt_).REWARD_TOKEN() != sdt_)
             revert InvalidFeeDistributor();
-        treasuryReceiver = initialTreasuryReceiver_;
+        INITIAL_OWNER = initialOwner_;
+        INITIAL_TREASURY = initialTreasuryReceiver_;
+        INITIAL_MARKETPLACE = IBoostMarketplace(boostMarketplace_);
         SDT = IERC20(sdt_);
         USDC_REWARD_TOKEN = IERC20(usdcRewardToken);
         VLSDT = IVlSDT(vlSdt_);
@@ -141,11 +139,19 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         STAKE_DAO_ROUTER = IStakeDaoRouter(stakeDaoRouter_);
         VLSDT_FEE_DISTRIBUTOR_USDC = IFeeDistributor(vlSdtFeeDistributorUsdc_);
         VLSDT_FEE_DISTRIBUTOR_SDT = IFeeDistributor(vlSdtFeeDistributorSdt_);
-        BOOST_MARKETPLACE = IBoostMarketplace(boostMarketplace_);
         CYVLSDT = ICurveYieldVlSDTToken(cyvlSdt_);
-        // This approval is set once from the initialized proxy, not from the implementation.
-        SDT.forceApprove(vlSdt_, type(uint256).max);
-        emit TreasuryReceiverSet(address(0), initialTreasuryReceiver_);
+    }
+
+    /// @notice Initialize through the ERC1967Proxy constructor; arguments were bound at implementation deployment.
+    function initialize() external initializer {
+        __Ownable_init(INITIAL_OWNER);
+        __Ownable2Step_init();
+        __ReentrancyGuard_init();
+        __UUPSUpgradeable_init();
+        treasuryReceiver = INITIAL_TREASURY;
+        BOOST_MARKETPLACE = INITIAL_MARKETPLACE;
+        SDT.forceApprove(address(VLSDT), type(uint256).max);
+        emit TreasuryReceiverSet(address(0), INITIAL_TREASURY);
     }
 
     function _authorizeUpgrade(address) internal override onlyOwner {}

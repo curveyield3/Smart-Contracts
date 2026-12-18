@@ -1,7 +1,7 @@
-name: cyvlSDT consolidated ABI compile only
+name: cyvlSDT constructor inputs benchmark
 on:
   push:
-    branches: [cyvlsdt-read-consolidation]
+    branches: [cyvlsdt-constructor-inputs-probe]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -20,7 +20,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-read-consolidation
+  group: cyvlsdt-constructor-inputs-probe
   cancel-in-progress: false
 jobs:
   compile:
@@ -65,7 +65,7 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          4b7ec8caa401d207af4ce1a7f6ab612cabf2a2f66070a9812c728d58c685ab1f  contracts/CurveYieldVlSDTLocker.sol
+          bf364d2d98e958525783651f9d1a1849f83ac8f0e51b556981cb00bd57cca5f9  contracts/CurveYieldVlSDTLocker.sol
           34ab0827555ad7a6babdbc1fd6d60aec47d21eb433abf746ecae3ca0e626e3d3  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           347eac37a617dfd3a8ca95de6f45353731323596d59dc985ce97dd0d84e3cdee  contracts/CurveYieldVlSDTBoostMerchant.sol
@@ -119,7 +119,7 @@ jobs:
               const selectors=a.evm.methodIdentifiers;
               for(const n of ['migrateLocker(bool)','migrationWithdrawal(uint256,uint8)','migrationRequests(address,uint8)','migrationState()'])
                 if(n in selectors) throw Error('Old migration method present: '+n);
-              for(const n of ['initialize(address,address,address,address,address,address,address,address,address,address)','upgradeToAndCall(address,bytes)','proxiableUUID()'])
+              for(const n of ['initialize()','upgradeToAndCall(address,bytes)','proxiableUUID()'])
                 if(!(n in selectors)) throw Error('Expected upgrade ABI missing: '+n);
             }
             if(expected[name] && (report.reads!==expected[name][0] || report.writes!==expected[name][1]))
@@ -136,6 +136,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-read-consolidation-compiler
+          name: cyvlsdt-constructor-inputs-probe-compiler
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
