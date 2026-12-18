@@ -53,6 +53,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     uint256 private constant DAO_BOOST_BPS = 1_500;
     uint256 private constant WEEK = 7 days;
     uint256 private constant MAX_BOOST_DURATION_WEEKS = 13;
+    uint256 private constant MAX_MARKETPLACE_LISTING_WEEKS = 11;
     address private constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
     uint8 private constant CLAIM_DISTRIBUTORS_MODULE = 0x0c;
     uint8 private constant SWEEP_TOKENS_MODULE = 0x07;
@@ -374,9 +375,8 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     /// @notice Capacity for a quote, counting the managed listing as resizeable.
     function merchantSaleState() external view
-        returns (address marketplace, address vlBoost, uint256 cap, uint256 available) {
+        returns (address marketplace, uint256 cap, uint256 available) {
         marketplace = address(BOOST_MARKETPLACE);
-        vlBoost = address(VLBOOST);
         (cap,,available) = boostCapacity(BoostLane.Merchant);
         uint256 id = listingId;
         uint256 own;
@@ -385,6 +385,14 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             own = uint256(current.amount) - current.filled;
         }
         available = _marketAvailable(available, own);
+    }
+
+    /// @notice Native marketplace configuration for planning a listing.
+    function listingTerms() external view returns (uint256 maxWeeks, uint256 minAmount) {
+        IBoostMarketplace market = BOOST_MARKETPLACE;
+        if (!VLBOOST.isOperator(address(this), address(market))) return (0, 0);
+        maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, market.maxDurationWeeks());
+        if (maxWeeks != 0) minAmount = market.minOrderAmount();
     }
 
     /// @notice Delegate from the caller's authorized capacity lane.

@@ -34,7 +34,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {IBoostMarketplace, IVlBoost} from "./interfaces/IStakeDao.sol";
+import {IBoostMarketplace} from "./interfaces/IStakeDao.sol";
 import {ICurveYieldvlSDTLocker, BoostLane} from "./interfaces/ICurveYield.sol";
 
 /// @dev The Merchant owns the route policy and rate checks; Locker alone owns vlSDT voting power.
@@ -52,7 +52,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     uint256 private constant BPS = 10_000;
     uint256 private constant MIN_ALADDIN_PREMIUM_BPS = 11_000;
     uint256 private constant MAX_LEASE_SECONDS = 90 days;
-    uint256 private constant MAX_MARKETPLACE_LISTING_WEEKS = 11;
     uint256 private constant MAX_REQUEST_WEEKS = 12;
     address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
     uint256 private constant USDC_UNIT = 1e6;
@@ -73,7 +72,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     struct SaleState {
         IBoostMarketplace market;
-        IVlBoost vlBoost;
         uint256 cap;
         uint256 available;
         uint256 baseRate;
@@ -181,11 +179,9 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function _saleState() private view returns (SaleState memory state) {
-        (address marketplace, address vlBoost, uint256 cap, uint256 available) = LOCKER.merchantSaleState();
+        address marketplace;
+        (marketplace,state.cap,state.available) = LOCKER.merchantSaleState();
         state.market = IBoostMarketplace(marketplace);
-        state.vlBoost = IVlBoost(vlBoost);
-        state.cap = cap;
-        state.available = available;
         if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
     }
 
@@ -251,12 +247,13 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     function _syncListing(SaleState memory state, uint256 consumed) private {
         uint256 desired;
         uint256 maxWeeks;
-        if (listingShareBps != 0 && state.available > consumed
-            && state.vlBoost.isOperator(address(LOCKER), address(state.market))) {
-            desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
-            maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, state.market.maxDurationWeeks());
-            if (maxWeeks == 0 || desired < Math.max(minimumLeaseBoost, state.market.minOrderAmount()))
-                desired = 0;
+        if (listingShareBps != 0 && state.available > consumed) {
+            uint256 nativeMinimum;
+            (maxWeeks, nativeMinimum) = LOCKER.listingTerms();
+            if (maxWeeks != 0) {
+                desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
+                if (desired < Math.max(minimumLeaseBoost, nativeMinimum)) desired = 0;
+            }
         }
         LOCKER.syncListing(desired, desired == 0 ? 0 : _price(state, consumed + desired), maxWeeks);
     }
