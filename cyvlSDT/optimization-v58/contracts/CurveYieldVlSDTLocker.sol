@@ -375,24 +375,16 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     /// @notice Capacity for a quote, counting the managed listing as resizeable.
     function merchantSaleState() external view
-        returns (address marketplace, uint256 cap, uint256 available) {
+        returns (address marketplace, uint256 cap, uint256 available, uint256 id) {
         marketplace = address(BOOST_MARKETPLACE);
         (cap,,available) = boostCapacity(BoostLane.Merchant);
-        uint256 id = listingId;
+        id = listingId;
         uint256 own;
         if (id != 0) {
             IBoostMarketplace.SellListing memory current = BOOST_MARKETPLACE.getListing(id);
             own = uint256(current.amount) - current.filled;
         }
         available = _marketAvailable(available, own);
-    }
-
-    /// @notice Native marketplace configuration for planning a listing.
-    function listingTerms() external view returns (uint256 maxWeeks, uint256 minAmount) {
-        IBoostMarketplace market = BOOST_MARKETPLACE;
-        if (!VLBOOST.isOperator(address(this), address(market))) return (0, 0);
-        maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, market.maxDurationWeeks());
-        if (maxWeeks != 0) minAmount = market.minOrderAmount();
     }
 
     /// @notice Delegate from the caller's authorized capacity lane.
@@ -404,11 +396,16 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     }
 
     /// @notice Apply the Merchant's proposed listing to the Locker's one managed slot.
-    function syncListing(uint256 desired, uint256 price, uint256 maxWeeks)
+    function syncListing(uint256 desired, uint256 price)
         external configured nonReentrant {
         if (msg.sender != boostMerchant) revert OnlyBoostMerchant();
         uint256 id = listingId;
         IBoostMarketplace market = BOOST_MARKETPLACE;
+        uint256 maxWeeks;
+        if (desired != 0 && VLBOOST.isOperator(address(this), address(market))) {
+            maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, market.maxDurationWeeks());
+            if (maxWeeks == 0 || desired < market.minOrderAmount()) desired = 0;
+        } else desired = 0;
         IBoostMarketplace.SellListing memory current;
         if (id != 0) current = market.getListing(id);
         bool live = current.seller != address(0);
@@ -424,7 +421,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         }
         if (!live) {
             _checkCapacity(BoostLane.Merchant, desired);
-            if (maxWeeks == 0 || maxWeeks > MAX_BOOST_DURATION_WEEKS) revert InvalidBoostDuration();
             address token = address(USDC_REWARD_TOKEN);
             listingId = market.createListing(desired, price, 1, maxWeeks, token, 0);
             emit MarketplaceListingCreated(listingId, token, desired, price);

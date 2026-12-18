@@ -75,6 +75,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 cap;
         uint256 available;
         uint256 baseRate;
+        uint256 listingId;
     }
 
     error ZeroAddress();
@@ -180,7 +181,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     function _saleState() private view returns (SaleState memory state) {
         address marketplace;
-        (marketplace,state.cap,state.available) = LOCKER.merchantSaleState();
+        (marketplace,state.cap,state.available,state.listingId) = LOCKER.merchantSaleState();
         state.market = IBoostMarketplace(marketplace);
         if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
     }
@@ -246,16 +247,12 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     function _syncListing(SaleState memory state, uint256 consumed) private {
         uint256 desired;
-        uint256 maxWeeks;
         if (listingShareBps != 0 && state.available > consumed) {
-            uint256 nativeMinimum;
-            (maxWeeks, nativeMinimum) = LOCKER.listingTerms();
-            if (maxWeeks != 0) {
-                desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
-                if (desired < Math.max(minimumLeaseBoost, nativeMinimum)) desired = 0;
-            }
+            desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
+            if (desired < minimumLeaseBoost) desired = 0;
         }
-        LOCKER.syncListing(desired, desired == 0 ? 0 : _price(state, consumed + desired), maxWeeks);
+        if (desired == 0 && state.listingId == 0) return;
+        LOCKER.syncListing(desired, desired == 0 ? 0 : _price(state, consumed + desired));
     }
 
     function _checkLeaseAmount(uint256 amount) internal view {
