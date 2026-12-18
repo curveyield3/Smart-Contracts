@@ -1,7 +1,7 @@
-name: cyvlSDT ERC4626 transfer, emergency exits and Locker upgrade
+name: cyvlSDT bounded USDC refund dust qualification
 on:
   push:
-    branches: [cyvlsdt-erc4626-upgrade-fork]
+    branches: [cyvlsdt-allow-usdc-refund-dust]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-erc4626-upgrade-fork
+  group: cyvlsdt-allow-usdc-refund-dust
   cancel-in-progress: false
 jobs:
   compile:
@@ -77,8 +77,8 @@ jobs:
           EOF
           test "$(git hash-object contracts/CurveYieldVaultV9cyvlSDT.sol)" = ee7c40bf8dceec265d74b86daf5fd323ea5edfc5
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = b7540bdf9535041b4c10aab8b5df956de525e37f
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = dd3b3fbf488a3c083e16b01045d2fb1f27a31edc
-          test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 66be5dd6d47b16899ed72040501afe1986b5c512
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = a8c633f11495c428ea051d03932e4a2ee4ddaeab
+          test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -284,7 +284,7 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          timeout --kill-after=5s 205s node <<'JS' 2>&1 | tee out/pol-fork.log
+          timeout --kill-after=5s 230s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
@@ -312,7 +312,7 @@ jobs:
             for(const [address,x] of targets){const rows=x.abi.filter(y=>y.type==='function').map(y=>{const fragment=E.FunctionFragment.from(y),signature=fragment.format('sighash'),selector=E.id(signature).slice(0,10);return {signature,selector,mutability:y.stateMutability,...coverage.get(address+selector)};});byContract.push({address,contract:x.name,functions:rows});}
             fs.writeFileSync('out/function-coverage.json',repr({byContract,sourceCommit:process.env.GITHUB_SHA,seedRuns:ver.seedRuns??[],summary:{contracts:byContract.length,registeredSelectors:byContract.flatMap(x=>x.functions).length,observedSelectors:byContract.flatMap(x=>x.functions).filter(x=>x.readsOrPreflights||x.rejectedReadsOrPreflights||x.minedWrites||x.revertedWrites).length}}));};
           let failureSnapshot;
-          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }';
+          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }'+"\ncontract FixtureDustAdapter {\n uint256 immutable dust; address immutable passThrough;\n constructor(uint256 d,address to){dust=d;passThrough=to;}\n function convert(address tokenIn,uint256 amount,address tokenOut) external {\n  require(amount>dust);\n  IERC20Like asset=IERC20Like(tokenIn);address refund=passThrough;\n  require(asset.transferFrom(msg.sender,address(this),refund==address(0)?amount-dust:amount));\n  if(refund!=address(0))require(asset.transfer(refund,dust));\n  require(IERC20Like(tokenOut).transfer(msg.sender,(amount-dust)*1e12));\n }\n}\ninterface IERC20Like {function transfer(address,uint256)external returns(bool);function transferFrom(address,address,uint256)external returns(bool);}\n";
           async function main(){
             a.equal(await p.send('eth_chainId',[]),'0x7a69');const ni=await p.send('anvil_nodeInfo',[]);a.ok(ni.forkConfig||ni.fork_config);
             ver.block=Number(process.env.PIN);ver.hash=(await p.getBlock(ver.block)).hash;a.equal(ver.hash,'0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6');save();
@@ -620,6 +620,51 @@ jobs:
             await vx('emergency full exit after zero-supply restart',{shares:reopened},()=>vault.connect(user).emergencyWithdraw(reopened,reopened),(x,y)=>{a.equal(y.aUnderlying,reopened);a.equal(y.vaultSupply,0n);a.equal(y.strategyStake,0n);a.equal(y.activeTotal,0n);});
             ver.erc4626UpgradeConservation={baseline,final:await tokenState()};
             a.equal(await p.send('evm_revert',[cursor]),true);save();
+            const ds=await d('dust policy RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,recipient,treasury,token.target]);
+            const dc=await d('dust policy Converter',compiled('CurveYieldUsdcRewardConverter'),[owner,easy.target]);
+            const keepOne=await d('adapter leaves one refund unit in converter',mock('FixtureDustAdapter'),[1n,E.ZeroAddress]);
+            const directOne=await d('adapter returns one refund unit directly to staking',mock('FixtureDustAdapter'),[1n,ds.target]);
+            const excessTwo=await d('adapter attempts two refund units',mock('FixtureDustAdapter'),[2n,E.ZeroAddress]);
+            const dustState=async()=>({principal:await token.balanceOf(ds.target),userPrincipal:await token.balanceOf(who),active:await ds.totalActiveStake(),usdc:await usd.balanceOf(ds.target),donor:await usd.balanceOf(donor),converterCash:await usd.balanceOf(dc.target),adapterCash:await Promise.all([keepOne,directOne,excessTwo].map(t=>usd.balanceOf(t.target))),adapterOutputs:await Promise.all([keepOne,directOne,excessTwo].map(t=>sdt.balanceOf(t.target))),adapterAllowances:await Promise.all([keepOne,directOne,excessTwo].map(t=>usd.allowance(dc.target,t.target))),asset:await sdt.balanceOf(ds.target),userAsset:await sdt.balanceOf(who),ownerAsset:await sdt.balanceOf(owner),converterAsset:await sdt.balanceOf(dc.target),sdtStream:Array.from(await ds.rewardInfo(asset)),rawStream:Array.from(await ds.rewardInfo(USDC)),conversion:Array.from(await ds.usdcRewardConversion()),route:(await dc.route(asset)).map(t=>t.toArray())});
+            const dx=async(label,expected,send,check)=>{
+              failureSnapshot=dustState;ver.stage=label;const row={label,expected,before:await dustState(),status:'pending'};ver.actions.push(row);save();
+              const tx=await send();row.hash=tx.hash;save();const r=await tx.wait(1,22000);row.receipt={hash:r.hash,block:r.blockNumber,blockHash:r.blockHash,gas:r.gasUsed,status:r.status};row.after=await dustState();save();a.equal(r.status,1);check(row.before,row.after,r);row.status='pass';save();
+            };
+            const fundDust=async n=>{
+              await p.send('anvil_impersonateAccount',[donor]);try{await dx('fund dust case +'+n,{n},()=>usd.connect(new E.JsonRpcSigner(p,donor)).transfer(ds.target,n),(x,y)=>{a.equal(y.usdc-x.usdc,n);a.equal(x.donor-y.donor,n);});}finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}
+            };
+            for(const addr of [keepOne.target,directOne.target,excessTwo.target])await dx('fund deterministic conversion adapter',{addr,amount:E.parseEther('3')},()=>sdt.transfer(addr,E.parseEther('3')),(x,y)=>a.equal(x.ownerAsset-y.ownerAsset,E.parseEther('3')));
+            await dx('set one-hour fee-free policy for dust case',{duration:3600},()=>ds.setRewardPolicy(3600,0,recipient,treasury),()=>{});
+            await dx('approve receipt-token principal for dust case',{amount:1000},()=>token.connect(user).approve(ds.target,1000n),()=>{});
+            await dx('stake principal while qualifying refund behavior',{amount:1000},()=>ds.connect(user).stake(1000n),(x,y)=>{a.equal(y.active,1000n);a.equal(y.principal-x.principal,1000n);a.equal(x.userPrincipal-y.userPrincipal,1000n);});
+            await dx('set adapter route and exact output rate per USDC spent',{min:E.parseEther('1')},()=>dc.setRoute(asset,[[2,keepOne.target,asset]]),(_,y)=>a.equal(y.route[0][1],keepOne.target));
+            await dx('enable conversion with minimum 1 output token per USDC spent',{min:E.parseEther('1')},()=>ds.setUsdcRewardConversion(asset,dc.target,E.parseEther('1')),(_,y)=>a.equal(y.conversion[2],E.parseEther('1')));
+            await fundDust(1n);
+            await dx('one isolated USDC unit does not trigger conversion',{dust:1},()=>ds.updateRewards(),(x,y)=>a.deepEqual(x,y));
+            await fundDust(999999n);
+            await dx('one residual USDC unit is refunded and net spend meets floor',{spent:999999n,dust:1,received:999999n*10n**12n},()=>ds.updateRewards(),(x,y,receipt)=>{
+              a.equal(y.usdc,1n);a.equal(y.converterCash,x.converterCash);a.equal(y.adapterCash[0]-x.adapterCash[0],999999n);
+              a.equal(y.asset-x.asset,999999n*10n**12n);a.equal(y.sdtStream[1]-x.sdtStream[1],999999n*10n**12n);a.equal(y.adapterAllowances[0],0n);
+              const e=receipt.logs.filter(a=>a.address===ds.target).map(l=>ds.interface.parseLog(l)).find(e=>e?.name==='UsdcRewardsConverted');a.equal(e.args.usdcIn,999999n);
+            });
+            await dx('repeat checkpoint with only dust leaves balances unchanged',{dust:1},()=>ds.updateRewards(),(x,y)=>{a.equal(y.asset,x.asset);a.equal(y.usdc,1n);a.equal(y.sdtStream[1],x.sdtStream[1]);});
+            await dx('switch to direct-to-staking refund route',{adapter:directOne.target},()=>dc.setRoute(asset,[[2,directOne.target,asset]]),(_,y)=>a.equal(y.route[0][1],directOne.target));
+            await fundDust(1000000n);
+            await dx('direct one-unit refund also settles at the net-spend floor',{spent:1000000n,received:E.parseEther('1')},()=>ds.updateRewards(),(x,y)=>{a.equal(y.usdc,1n);a.equal(y.asset-x.asset,E.parseEther('1'));a.equal(y.sdtStream[1]-x.sdtStream[1],E.parseEther('1'));a.equal(y.converterCash,x.converterCash);a.equal(y.adapterAllowances[1],0n);});
+            await dx('select two-unit rebate to exercise the dust ceiling',{adapter:excessTwo.target},()=>dc.setRoute(asset,[[2,excessTwo.target,asset]]),(_,y)=>a.equal(y.route[0][1],excessTwo.target));
+            await fundDust(1000000n);
+            const dustReject={label:'two-unit USDC refund exceeds dust bound',expected:'mined revert, no token or approval changes',status:'pending',before:await dustState()};ver.actions.push(dustReject);ver.stage=dustReject.label;save();
+            await a.rejects(()=>ds.updateRewards.staticCall(),e=>{dustReject.error={code:e.code,data:e.data};return e.code==='CALL_EXCEPTION'&&e.data===dc.interface.getError('InvalidConversion').selector;});
+            const dustTx=await ds.updateRewards({gasLimit:2000000n});dustReject.hash=dustTx.hash;save();
+            await a.rejects(()=>dustTx.wait(1,22000),e=>{if(e.receipt?.status!==0)return false;dustReject.receipt={hash:e.receipt.hash,block:e.receipt.blockNumber,blockHash:e.receipt.blockHash,status:e.receipt.status,gas:e.receipt.gasUsed};return true;});
+            dustReject.after=await dustState();a.deepEqual(dustReject.before,dustReject.after);dustReject.status='pass';save();
+            await dx('disable conversion with unconverted funds safely held',{noConverter:true},()=>ds.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0),(_,y)=>a.equal(y.conversion[0],E.ZeroAddress));
+            await dx('recognize unused USDC after disabling conversion',{raw:1000001},()=>ds.updateRewards(),(_,y)=>{a.equal(y.rawStream[1],1000001n);a.equal(y.usdc,1000001n);});
+            await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
+            await dx('claim both rewards and remove tracked liabilities',{},()=>ds.connect(user).claimRewardsSelf(),(_,y)=>{a.equal(y.rawStream[1],0n);a.equal(y.sdtStream[1],0n);a.equal(y.asset,0n);a.equal(y.usdc,0n);});
+            await dx('full principal withdrawal after refund and rejection',{principal:1000},()=>ds.connect(user).withdrawImmediate(1000n,who),(x,y)=>{a.equal(y.active,0n);a.equal(y.principal,0n);a.equal(y.userPrincipal-x.userPrincipal,1000n);});
+            ver.dustQualification={passed:true,tolerance:1,after:await dustState()};save();
+
             saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
@@ -628,6 +673,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-erc4626-upgrade-fork
+          name: cyvlsdt-allow-usdc-refund-dust
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
