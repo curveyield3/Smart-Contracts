@@ -151,6 +151,17 @@ contract FXNBoostAccountant {
         uint64 from;
     }
     mapping(uint256 => Lease) private leases;
+    struct Reprice { uint64 from; uint256 priorEpochRent; }
+    mapping(uint256 => Reprice) private reprices;
+
+    struct Extension {
+        uint64 end;
+        uint16 minFeeBps;
+        uint16 maxFeeBps;
+        uint256 used;
+        uint256 limit;
+    }
+    event Extended(uint256 indexed id, uint64 from, uint64 end, uint256 fee);
     mapping(uint256 => Settlement) private settlements;
     mapping(address => mapping(address => uint256)) public leaseOf;
     mapping(address => uint256[]) private active;
@@ -447,10 +458,11 @@ contract FXNBoostAccountant {
         if (from >= end) return;
         uint256 dependencyBefore = Math.min(from, l.observedAt);
         uint256 cursor = from;
+        uint256 segment = _pricingStart(id, t);
         uint256 rent;
         for (; cursor < end;) {
             uint256 epoch = cursor / WEEK;
-            uint256 origin = Math.max(t.start, epoch * WEEK);
+            uint256 origin = Math.max(segment, epoch * WEEK);
             uint256 stop = Math.min((epoch + 1) * WEEK, end);
             uint256 rate = rewardRate(t.gauge, epoch);
             // Difference of cumulative epoch rent, so repeated calls cannot change rounding.
@@ -465,6 +477,63 @@ contract FXNBoostAccountant {
         emit Reconciled(id, l.through, l.rent, l.excess);
     }
 
+    /// @notice Exact rent preview to the current block, without changing the lease or collecting funds.
+    function quoteExtension(uint256 id, Extension calldata x)
+        external view returns (uint256 fee, uint256 due, uint256 credit) {
+        Lease storage l = leases[id];
+        fee = _extensionFee(l.terms, x);
+        uint256 elapsedRent = l.rent + _sampleCharge(l.terms, _pricingStart(id, l.terms),
+            l.through, block.timestamp, l.terms.chargeable);
+        uint256 paid = ESCROW.bookkeeping(id).paidFXN;
+        if (elapsedRent > paid) due = elapsedRent - paid;
+        else credit = paid - elapsedRent;
+    }
+
+    function extendLease(uint256 id, address customer, Extension calldata x, uint256 maxFee)
+        external onlyMerchant returns (uint256 fee) {
+        Lease storage l = leases[id];
+        Terms storage t = l.terms;
+        if (customer != t.customer) revert Unauthorized();
+        fee = _extensionFee(t, x);
+        if (fee > maxFee) revert InvalidTerms();
+        _accrue(id, l);
+        if (l.through != block.timestamp) revert IncompleteAccounting();
+        _observeExcess(id, l);
+        IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
+        if (r.depositor != customer) revert InvalidTerms();
+        (uint8 reason,) = _reason(l, r);
+        if (reason != 0) revert InvalidTerms();
+
+        // Finish the old pricing tranche without relabeling any of its current-epoch rent as earned for remittance.
+        reprices[id] = Reprice(l.through, _currentEpochRent(id, l));
+        l.excessSegmentStart = l.observedAt;
+        t.end = x.end;
+        t.fee = uint64(fee);
+        emit Extended(id, l.through, x.end, fee);
+    }
+
+    function _extensionFee(Terms storage t, Extension calldata x) private view returns (uint256) {
+        if (t.customer == address(0) || block.timestamp >= t.end || x.end <= t.end || x.end % WEEK != 0
+            || x.end > (block.timestamp / WEEK + 8) * WEEK || x.used < t.allocation || x.used > x.limit)
+            revert InvalidTerms();
+        return _fee(x.used - t.allocation, t.allocation, x.limit, x.minFeeBps, x.maxFeeBps);
+    }
+
+    function _pricingStart(uint256 id, Terms storage t) private view returns (uint256) {
+        uint256 from = reprices[id].from;
+        return from == 0 ? t.start : from;
+    }
+
+    function _currentEpochRent(uint256 id, Lease storage l) private view returns (uint256 amount) {
+        uint256 through = l.through;
+        if (through == l.terms.start || through % WEEK == 0) return 0;
+        uint256 epoch = through / WEEK;
+        Reprice storage p = reprices[id];
+        uint256 origin = Math.max(p.from == 0 ? l.terms.start : p.from, epoch * WEEK);
+        amount = _rent(l.terms.chargeable, rewardRate(l.terms.gauge, epoch), through - origin, l.terms.fee);
+        if (p.from != 0 && p.from / WEEK == epoch) amount += p.priorEpochRent;
+    }
+
     /// @notice Escrow and merchant read one economic authorization, derived from the actual receipt ledger.
     function assetDisposition(uint256 id) external view returns (AssetDisposition memory a) {
         IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(id);
@@ -473,13 +542,7 @@ contract FXNBoostAccountant {
         Lease storage l = leases[id];
         if (l.terms.customer == address(0) || r.depositor != l.terms.customer) revert InvalidTerms();
         // Only elapsed completed epochs may be remitted. Accrual can lag, but cannot over-remit.
-        uint256 finalized = l.rent;
-        uint256 through = l.through;
-        if (through != l.terms.start && through % WEEK != 0) {
-            uint256 origin = Math.max(l.terms.start, (through / WEEK) * WEEK);
-            finalized -= _rent(l.terms.chargeable, rewardRate(l.terms.gauge, through / WEEK),
-                through - origin, l.terms.fee);
-        }
+        uint256 finalized = l.rent - _currentEpochRent(id, l);
         a.depositor = l.terms.customer;
         a.retainedFXN = Math.min(r.paidFXN, finalized);
         a.taxedLP = settlementLease == id ? settlementTaxed : r.taxedLP;
@@ -597,6 +660,7 @@ contract FXNBoostAccountant {
             if (prepayments[id][epoch].amount != 0) delete prepayments[id][epoch];
         }
         emit Closed(id, due, credit, settlements[id].excess, reason);
+        if (reprices[id].from != 0) delete reprices[id];
         delete leases[id];
     }
 
