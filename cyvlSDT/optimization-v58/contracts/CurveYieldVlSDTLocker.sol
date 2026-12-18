@@ -320,10 +320,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     function _checkCapacity(BoostLane lane, uint256 amount) private view {
         if (amount == 0) revert ZeroAmount();
         (,,uint256 available) = boostCapacity(lane);
-        if (lane == BoostLane.Merchant) {
-            uint256 committed = BOOST_MARKETPLACE.committedBalance(address(this));
-            available = available > committed ? available - committed : 0;
-        }
+        if (lane == BoostLane.Merchant) available = _marketAvailable(available, 0);
         if (amount > available) revert InsufficientBoostCapacity();
     }
 
@@ -362,12 +359,24 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     function _cancelListing() private {
         uint256 id = listingId;
         if (id == 0) return;
+        _clearListing(id, BOOST_MARKETPLACE.getListing(id).seller != address(0));
+    }
+
+    function _clearListing(uint256 id, bool live) private {
         delete listingId;
-        if (BOOST_MARKETPLACE.getListing(id).seller != address(0)) BOOST_MARKETPLACE.cancelListing(id);
+        if (live) BOOST_MARKETPLACE.cancelListing(id);
+    }
+
+    function _marketAvailable(uint256 available, uint256 resizeable) private view returns (uint256) {
+        uint256 other = BOOST_MARKETPLACE.committedBalance(address(this)) - resizeable;
+        return available > other ? available - other : 0;
     }
 
     /// @notice Capacity for a quote, counting the managed listing as resizeable.
-    function merchantCapacity() external view returns (uint256 cap, uint256 available) {
+    function merchantSaleState() external view
+        returns (address marketplace, address vlBoost, uint256 cap, uint256 available) {
+        marketplace = address(BOOST_MARKETPLACE);
+        vlBoost = address(VLBOOST);
         (cap,,available) = boostCapacity(BoostLane.Merchant);
         uint256 id = listingId;
         uint256 own;
@@ -375,8 +384,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
             IBoostMarketplace.SellListing memory current = BOOST_MARKETPLACE.getListing(id);
             own = uint256(current.amount) - current.filled;
         }
-        uint256 other = BOOST_MARKETPLACE.committedBalance(address(this)) - own;
-        available = available > other ? available - other : 0;
+        available = _marketAvailable(available, own);
     }
 
     /// @notice Delegate from the caller's authorized capacity lane.
@@ -397,13 +405,13 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         if (id != 0) current = market.getListing(id);
         bool live = current.seller != address(0);
         if (live && (desired == 0 || current.maxDuration != maxWeeks)) {
-            delete listingId;
-            market.cancelListing(id);
+            _clearListing(id, true);
             emit MarketplaceListingCancelled(id);
             live = false;
+            id = 0;
         }
         if (desired == 0) {
-            delete listingId;
+            if (id != 0) _clearListing(id, false);
             return;
         }
         if (!live) {

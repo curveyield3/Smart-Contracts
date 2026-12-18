@@ -181,10 +181,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function _saleState() private view returns (SaleState memory state) {
-        (address marketplace,,,address vlBoost) = LOCKER.marketState();
+        (address marketplace, address vlBoost, uint256 cap, uint256 available) = LOCKER.merchantSaleState();
         state.market = IBoostMarketplace(marketplace);
         state.vlBoost = IVlBoost(vlBoost);
-        (state.cap,state.available) = LOCKER.merchantCapacity();
+        state.cap = cap;
+        state.available = available;
         if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
     }
 
