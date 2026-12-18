@@ -479,12 +479,14 @@ jobs:
             const mod=await d('PoL Safe Module',compiled('CurveYieldPoLSafeModule'),[owner,safeAddress,sa,sdt.target,token.target,la,O]);
             const harvest=await d('PoL Harvest Module',compiled('CurveYieldPoLHarvestModule'),[mod.target,30n,E.parseEther('1')]);
             const approvalSig=token.interface.getFunction('approve').selector;
-            const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:(await mod.getPermission(token.target,approvalSig)).toArray(true),safeAllowance:await token.allowance(safeAddress,sa),bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
+            const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:(await mod.getPermission(token.target,approvalSig)).toArray(true),safeAllowance:await token.allowance(safeAddress,sa),recoveryPending:await recovery.pendingOwner(),recoveryReady:await recovery.readyAt(),feeReceiver:await vault.adminFeeReceiver(),pendingFeeReceiver:await vault.pendingAdminFeeReceiver(),feeReceiverReady:await vault.adminFeeReceiverChangeReadyAt(),bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
             const suiteStep=async(label,expected,send,check)=>{ver.stage=label;save();const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();};
             const suiteReject=async(label,call)=>{ver.stage=label;const before=await suiteState();await a.rejects(call,e=>e.code==='CALL_EXCEPTION');const after=await suiteState();a.deepEqual(before,after);ver.actions.push({label,before,after,expected:'reject without changing tracked state',status:'pass'});save();};
             await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,treasury,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
             await suiteReject('reject nonowner recovery scheduling',()=>recovery.connect(user).addOwner.staticCall(owner));
             await suiteStep('schedule Safe owner recovery',{delay:60n},()=>recovery.addOwner(owner),(x,y)=>a.deepEqual(x.safeOwners,y.safeOwners));
+            await suiteStep('cancel pending Safe ownership change',{pending:E.ZeroAddress},()=>recovery.cancelOwnershipTransfer(),(_,y)=>{a.equal(y.recoveryPending,E.ZeroAddress);a.equal(y.recoveryReady,0n);});
+            await suiteStep('reschedule Safe owner recovery',{delay:60n},()=>recovery.addOwner(owner),(_,y)=>a.equal(y.recoveryPending,owner));
             await suiteReject('reject early Safe owner execution',()=>recovery.addOwner.staticCall(owner));
             await p.send('evm_increaseTime',[61]);await p.send('evm_mine',[]);
             await suiteStep('execute mature Safe owner recovery',{owner},()=>recovery.addOwner(owner),(_,y)=>{a.ok(y.safeOwners.includes(owner));a.equal(y.safeThreshold,1n);});
@@ -493,6 +495,20 @@ jobs:
             await suiteStep('enable PoL module through the native Safe',{module:mod.target},()=>safe.execTransaction(safeAddress,0n,enable,0,0n,0n,0n,E.ZeroAddress,E.ZeroAddress,sig),(_,y)=>a.equal(y.moduleOn,true));
             await suiteReject('reject Safe module admin operation from unrelated wallet',()=>mod.connect(user).setDelay.staticCall(60));
             await suiteStep('set Safe module configuration delay',{seconds:60n},()=>mod.setDelay(60),(_,y)=>a.equal(y.moduleDelay,60n));
+            const wordLocks=[[0,E.zeroPadValue(sa,32)]];
+            await suiteReject('approval permission must lock the spender',()=>mod.setPermission.staticCall(token.target,approvalSig,0n,[]));
+            await suiteStep('schedule locked Safe approval permission',{spender:sa,delay:60n},()=>mod.setPermission(token.target,approvalSig,0n,wordLocks),(_,y)=>a.equal(y.permission[0],false));
+            await suiteReject('reject early Safe approval permission execution',()=>mod.setPermission.staticCall(token.target,approvalSig,0n,wordLocks));
+            await p.send('evm_increaseTime',[61]);await p.send('evm_mine',[]);
+            await suiteStep('activate locked Safe approval permission',{spender:sa},()=>mod.setPermission(token.target,approvalSig,0n,wordLocks),(_,y)=>a.equal(y.permission[0],true));
+            const safeApprove=amount=>[[token.target,0n,token.interface.encodeFunctionData('approve',[sa,amount])]];
+            await suiteStep('authorized Safe sets exact staking allowance',{amount:2000n},()=>mod.execute(safeApprove(2000n)),(_,y)=>a.equal(y.safeAllowance,2000n));
+            await suiteStep('authorized Safe clears staking allowance',{amount:0n},()=>mod.execute(safeApprove(0n)),(_,y)=>a.equal(y.safeAllowance,0n));
+            await suiteStep('revoke permission immediately',{enabled:false},()=>mod.removePermission(token.target,approvalSig),(_,y)=>a.equal(y.permission[0],false));
+            await suiteReject('reject previously approved action after revocation',()=>mod.execute.staticCall(safeApprove(2000n)));
+            const adminCap=await harvest.MAX_ADMIN_FEE_BPS();
+            await suiteReject('reject PoL harvest admin fee over contract cap',()=>harvest.setAdminFee.staticCall(adminCap+1n));
+            await suiteStep('set PoL harvest admin fee at cap',{cap:adminCap},()=>harvest.setAdminFee(adminCap),(_,y)=>a.equal(y.adminFee,adminCap));
             await suiteReject('reject out-of-band bounty configuration',()=>harvest.setCallerFee.staticCall(101,E.parseEther('1')));
             await suiteStep('configure Harvest caller fees and cap',{fee:25n,cap:E.parseEther('0.5')},()=>harvest.setCallerFee(25,E.parseEther('0.5')),(_,y)=>{a.equal(y.bounty,25n);a.equal(y.bountyCap,E.parseEther('0.5'));});
             await suiteReject('reject nonowner vault deposit-fee change',()=>vault.connect(user).setDepositFeeBps.staticCall(25));
@@ -502,6 +518,18 @@ jobs:
             await suiteReject('minimum out prevents partial emergency settlement',()=>vault.connect(user).emergencyWithdraw.staticCall(9975n,10000n));
             await suiteStep('exit all Vault shares and Strategy staking principal',{assets:9975n},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userWant-x.userWant,9975n);a.equal(y.userShares,0n);a.equal(y.vaultShares,0n);a.equal(y.stratStake,0n);a.equal(y.stake,0n);});
 
+            await suiteStep('schedule new Vault fee receiver',{newReceiver:recipient},()=>vault.proposeAdminFeeReceiver(recipient),(_,y)=>{a.equal(y.pendingFeeReceiver,recipient);a.equal(y.feeReceiver,treasury);});
+            await suiteReject('reject fee receiver execution before delay',()=>vault.executeAdminFeeReceiverChange.staticCall());
+            const closeAt=await vault.adminFeeReceiverChangeReadyAt(), now=BigInt((await p.getBlock('latest')).timestamp);
+            await p.send('evm_increaseTime',[Number(closeAt-now+1n)]);await p.send('evm_mine',[]);
+            await suiteStep('apply mature Vault fee receiver change',{receiver:recipient},()=>vault.executeAdminFeeReceiverChange(),(_,y)=>a.equal(y.feeReceiver,recipient));
+            const desired=4000n, pay=await vault.previewMint(desired);
+            await suiteStep('approve exact Vault mint cost',{pay},()=>token.connect(user).approve(vault.target,pay),(_,y)=>a.equal(y.vaultAllowance,pay));
+            await suiteStep('mint exact Vault shares',{desired,pay},()=>vault.connect(user).mint(desired,who),(x,y)=>{a.equal(y.userShares-x.userShares,desired);a.equal(x.userWant-y.userWant,pay);a.equal(y.stratStake-x.stratStake,desired);});
+            const wAmt=1000n, burned=await vault.previewWithdraw(wAmt);
+            await suiteStep('withdraw exact underlying assets',{wAmt,burned},()=>vault.connect(user)['withdraw(uint256,address,address)'](wAmt,who,who),(x,y)=>{a.equal(y.userWant-x.userWant,wAmt);a.equal(x.userShares-y.userShares,burned);});
+            const remaining=await vault.balanceOf(who), payout=await vault.previewRedeem(remaining);
+            await suiteStep('redeem remaining shares, leaving no assets staked',{remaining,payout},()=>vault.connect(user).redeem(remaining,who,who),(x,y)=>{a.equal(y.userWant-x.userWant,payout);a.equal(y.stake,0n);a.equal(y.stratStake,0n);a.equal(y.vaultShares,0n);});
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
