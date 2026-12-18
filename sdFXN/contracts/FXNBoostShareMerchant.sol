@@ -231,16 +231,15 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         if (r.depositor != msg.sender) revert Unauthorized();
         address gauge = IRewardVault(r.vault).gauge();
         if (IFxnGauge(gauge).stakingToken() != r.lpToken) revert InvalidTerms();
-        FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(oldId);
-        address beneficiary;
+        address beneficiary = ACCOUNTANT.renewalBeneficiary(oldId);
         FXNBoostAccountant.AssetDisposition memory a;
-        if (t.customer != address(0)) {
+        if (beneficiary == address(0)) {
+            FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(oldId);
             if (block.timestamp < t.end || t.gauge != gauge) revert InvalidTerms();
             beneficiary = t.beneficiary;
             (a,) = _finalize(oldId, msg.sender, t);
             emit Closed(oldId);
         } else {
-            beneficiary = ACCOUNTANT.renewalBeneficiary(oldId);
             a = ACCOUNTANT.assetDisposition(oldId);
         }
         _takeReturned(oldId, r, a);
