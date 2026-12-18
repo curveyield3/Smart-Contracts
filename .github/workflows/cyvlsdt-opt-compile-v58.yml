@@ -390,7 +390,8 @@ jobs:
             const liveState=async()=>({raw:await usd.balanceOf(sa),usdcLiability:(await stk.rewardInfo(USDC))[1],profitShares:await realVault.balanceOf(sa),shareLiability:(await stk.rewardInfo(V))[1],idleFrx:await frx.balanceOf(sa),routerApprove:await usd.allowance(sa,O),vaultApprove:await frx.allowance(sa,V),pool0Coins:legs[0].coins,pool1Coins:legs[1].coins});
             const live={label:'automatic USDC -> Curve -> frxUSD -> actual vault shares',before:await liveState(),expected:{usdc:amt,guardedNet:await omni.guardedMinOut(USDC,FRX,amt),historicalRate:await omni.price_oracle(USDC,FRX),sharePreviewAtGuard:await realVault.previewDeposit(await omni.guardedMinOut(USDC,FRX,amt))},status:'pending'};ver.actions.push(live);ver.stage=live.label;save();
             try{
-              const tx=await stk.connect(user).updateRewards();live.hash=tx.hash;save();
+              await stk.connect(user).updateRewards.staticCall({gasLimit:2500000n});
+              const tx=await stk.connect(user).updateRewards({gasLimit:2500000n});live.hash=tx.hash;save();
               const rc=await tx.wait(1,16000);live.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
               live.after=await liveState();a.equal(live.before.raw-live.after.raw,amt);a.equal(live.before.usdcLiability,live.after.usdcLiability);a.equal(live.before.idleFrx,live.after.idleFrx);
               const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
@@ -424,7 +425,8 @@ jobs:
               const label=direct?'matched direct Frax mint and vault deposit':'matched Curve swap and vault deposit';
               const before=await benchState();if(firstBefore)a.deepEqual(before,firstBefore);else firstBefore=before;
               const it={label,before,expected:{spent:benchAmount,directMint:direct?benchmark.previewMint:null},status:'pending'};ver.actions.push(it);ver.stage=label;save();
-              const tx=await bench.connect(user).run(direct,benchAmount);it.hash=tx.hash;save();
+              await bench.connect(user).run.staticCall(direct,benchAmount,{gasLimit:2500000n});
+              const tx=await bench.connect(user).run(direct,benchAmount,{gasLimit:2500000n});it.hash=tx.hash;save();
               const rc=await tx.wait(1,22000);const after=await benchState();it.after=after;it.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
               const event=rc.logs.filter(x=>x.address===bench.target).map(x=>bench.interface.parseLog(x)).find(x=>x?.name==='Measured');
               a.ok(event);a.equal(before.usdc-after.usdc,benchAmount);a.equal(before.frx,after.frx);
