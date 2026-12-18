@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
-          npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28 @openzeppelin-5/contracts-upgradeable@npm:@openzeppelin/contracts-upgradeable@5.4.0
+          npm install --ignore-scripts --no-audit --no-fund --save-exact solc@0.8.28 ethers@6.15.0 @openzeppelin-5/contracts-upgradeable@npm:@openzeppelin/contracts-upgradeable@5.4.0
       - name: Compile candidate contracts and retain exact compiler evidence
         shell: bash
         run: |
@@ -134,6 +134,77 @@ jobs:
           const summary={sourceCommit:process.env.GITHUB_SHA,contracts:reports.length,totalRuntimeBytes:reports.reduce((sum,x)=>sum+x.runtimeBytes,0),reports};
           fs.writeFileSync('out/runtime-summary.json',JSON.stringify(summary,null,2));
           console.log(JSON.stringify(summary,null,2));
+          JS
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - name: Fork-deploy Locker and assert 40 percent PoL boundaries
+        timeout-minutes: 4
+        env:
+          RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gross-nav"
+          rpc="${RPC_ETH:-https://ethereum-rpc.publicnode.com}"
+          export PIN=26599198
+          test "$(timeout 9 cast chain-id --rpc-url "$rpc")" = 1
+          anvil --host 127.0.0.1 --chain-id 31337 --fork-url "$rpc" --fork-block-number "$PIN" --hardfork cancun --silent > out/anvil.log 2>&1 &
+          runner_pid=$!
+          trap 'kill "$runner_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 25); do
+            if [ "$(timeout 2 cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null || true)" = 31337 ]; then break; fi
+            sleep 1
+          done
+          timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
+          const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
+          const p=new E.JsonRpcProvider('http://127.0.0.1:8545',31337,{staticNetwork:true,cacheTimeout:-1});
+          const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Other production paths are not qualified.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
+          const save=()=>fs.writeFileSync('out/pol-fork.json',JSON.stringify(ver,(_,v)=>typeof v==='bigint'?v.toString():v,2));save();
+          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} }';
+          async function main(){
+            a.equal(await p.send('eth_chainId',[]),'0x7a69');const ni=await p.send('anvil_nodeInfo',[]);a.ok(ni.forkConfig||ni.fork_config);
+            ver.block=Number(process.env.PIN);ver.hash=(await p.getBlock(ver.block)).hash;a.equal(ver.hash,'0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6');save();
+            const own=await p.getSigner(0), user=await p.getSigner(1), treasury=await (await p.getSigner(2)).getAddress(), recipient=await (await p.getSigner(3)).getAddress(),market=await (await p.getSigner(4)).getAddress(),otherReceiver=await (await p.getSigner(5)).getAddress(), owner=await own.getAddress(), who=await user.getAddress();
+            const raw=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources:{'PolFixtures.sol':{content:fixtureSource}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}),{import:n=>({contents:fs.readFileSync('node_modules/'+n,'utf8')})}));a.ok(!(raw.errors||[]).some(e=>e.severity==='error'),JSON.stringify(raw.errors));
+            const compiled=n=>JSON.parse(fs.readFileSync('out/'+n+'-artifact.json','utf8'));
+            const mock=n=>raw.contracts['PolFixtures.sol'][n];
+            const d=async(n,a_,args=[])=>{ver.stage='deploy '+n;save();const c=await new E.ContractFactory(a_.abi,'0x'+a_.evm.bytecode.object,own).deploy(...args);const r=await c.deploymentTransaction().wait();a.equal(r.status,1);const address=await c.getAddress(),code=await p.getCode(address);a.notEqual(code,'0x');ver.actions.push({label:ver.stage,expected:'contract mined and executable',after:{address,codeHash:E.keccak256(code)},receipt:{hash:r.hash,block:r.blockNumber,gas:r.gasUsed,status:r.status}});save();return c};
+            const sdt=await d('fixture SDT',mock('FixtureERC20')),usdc=await d('fixture USDC',mock('FixtureERC20')),native=await d('fixture native stake and operator',mock('FixtureNative'),[await sdt.getAddress()]),fdS=await d('fixture SDT distributor',mock('FixtureDistributor'),[await sdt.getAddress()]),fdU=await d('fixture USDC distributor',mock('FixtureDistributor'),[await usdc.getAddress()]);
+            const token=await d('cyvlSDT token',compiled('CurveYieldVlSDTToken'),[owner]), li=await d('Locker implementation',compiled('CurveYieldVlSDTLocker'));
+            const init=[owner,treasury,await sdt.getAddress(),await native.getAddress(),await native.getAddress(),market,await fdU.getAddress(),await fdS.getAddress(),market,await token.getAddress()];
+            await a.rejects(()=>li.initialize.staticCall(...init),e=>e.code==='CALL_EXCEPTION');
+            const proxy=await d('Locker ERC1967 proxy',compiled('ERC1967Proxy'),[await li.getAddress(),li.interface.encodeFunctionData('initialize',init)]);
+            const locker=new E.Contract(await proxy.getAddress(),compiled('CurveYieldVlSDTLocker').abi,own), la=await locker.getAddress();
+            const state=async()=>{const c=await locker.lockerConfig();return {owner:await locker.owner(),bps:c.polDepositShareBps,pol:c.polRecipient,configured:c.configured,nativeStake:await native.balanceOf(la),lockerCash:await sdt.balanceOf(la),holderCash:await sdt.balanceOf(who),ownerCash:await sdt.balanceOf(owner),polCash:await sdt.balanceOf(recipient),altCash:await sdt.balanceOf(otherReceiver),custodyCash:await sdt.balanceOf(await native.getAddress()),allowance:await sdt.allowance(who,la),nativeAllowance:await sdt.allowance(la,await native.getAddress()),totalReceipt:await token.totalSupply(),holderReceipt:await token.balanceOf(who),altReceipt:await token.balanceOf(otherReceiver),tokenLocker:await token.locker(),marketOperator:await native.isOperator(la,market)}};
+            const step=async(l,expected,send,check)=>{ver.stage=l;const it={label:l,expected,before:await state(),status:'pending'};ver.actions.push(it);save();const t=await send();it.hash=t.hash;save();const r=await t.wait(),b=await state();it.receipt={hash:r.hash,block:r.blockNumber,blockHash:r.blockHash,status:r.status,gas:r.gasUsed};it.after=b;save();a.equal(r.status,1);check(it.before,b);it.status='pass';save();};
+            const reject=async(l,act)=>{const x=await state();await a.rejects(act,e=>e.code==='CALL_EXCEPTION');const y=await state();a.deepEqual(x,y);ver.actions.push({label:l,expected:'revert with unchanged state; preflight only',before:x,after:y,status:'pass'});save();};
+            await reject('not configured deposit',()=>locker.connect(user).deposit.staticCall(1n,who));await reject('proxy cannot initialize twice',()=>locker.initialize.staticCall(...init));
+            await step('bind token Locker once',{locker:la},()=>token.setLocker(la),(o,b)=>a.equal(b.tokenLocker,la));
+            await step('configure Locker addresses',{configured:true,operator:false},()=>locker.configureAddresses(treasury,otherReceiver,treasury,market,false,E.ZeroAddress),(o,b)=>{a.equal(b.configured,true);a.equal(b.marketOperator,false)});
+            const fund=1234500n;await step('fund fixture user',{amount:fund},()=>sdt.transfer(who,fund),(o,b)=>{a.equal(b.holderCash-o.holderCash,fund);a.equal(o.ownerCash-b.ownerCash,fund)});
+            await step('approve exact fixture funds',{amount:fund},()=>sdt.connect(user).approve(la,fund),(o,b)=>a.equal(b.allowance,fund));
+            await reject('nonowner cannot change 40% cap setting',()=>locker.connect(user).setPoLDepositShare.staticCall(4000,recipient));
+            await reject('4001 bps exceeds cap',()=>locker.setPoLDepositShare.staticCall(4001,recipient));
+            await reject('max uint16 exceeds cap',()=>locker.setPoLDepositShare.staticCall(65535,recipient));
+            await reject('positive share requires recipient',()=>locker.setPoLDepositShare.staticCall(4000,E.ZeroAddress));
+            await reject('zero deposit',()=>locker.connect(user).deposit.staticCall(0,who));
+            await reject('zero receiver',()=>locker.connect(user).deposit.staticCall(1,E.ZeroAddress));
+            for(const [bps,to] of [[0,E.ZeroAddress],[1,recipient],[3000,recipient],[3001,recipient],[3999,recipient],[4000,recipient],[4000,otherReceiver],[0,E.ZeroAddress]]) {
+              await step('set '+bps+' bps to '+to,{bps,to},()=>locker.setPoLDepositShare(bps,to),(o,b)=>{a.equal(b.bps,BigInt(bps));a.equal(b.pol.toLowerCase(),to.toLowerCase());for(const k of ['nativeStake','totalReceipt','polCash','altCash','holderCash'])a.equal(o[k],b[k]);});
+              for(const [amount,dst] of [[1n,who],[10003n,otherReceiver],[57377n,who]]) {
+                const pol=amount*BigInt(bps)/10000n,stake=amount-pol;
+                await step('deposit '+amount+' at '+bps+' bps',{pol,stake,mint:amount,to,dst},()=>locker.connect(user).deposit(amount,dst),(o,b)=>{
+                  a.equal(o.holderCash-b.holderCash,amount);a.equal(o.allowance-b.allowance,amount);a.equal(b.lockerCash,o.lockerCash);
+                  a.equal(b.nativeStake-o.nativeStake,stake);a.equal(b.custodyCash-o.custodyCash,stake);a.equal(b.totalReceipt-o.totalReceipt,amount);
+                  a.equal(b.polCash-o.polCash,to===recipient?pol:0n);a.equal(b.altCash-o.altCash,to===otherReceiver?pol:0n);
+                  a.equal(b.holderReceipt-o.holderReceipt,dst===who?amount:0n);a.equal(b.altReceipt-o.altReceipt,dst===otherReceiver?amount:0n);
+                });
+              }
+            }
+            ver.status='pass';ver.stage='complete';save();console.log('PoL component passed',ver.actions.length,'recorded checks');
+          }
+          main().catch(e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null};save();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
       - uses: actions/upload-artifact@v4
         if: always()
