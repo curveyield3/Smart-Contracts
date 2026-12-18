@@ -7,12 +7,12 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {CurveYieldPoLSafeModule} from "./CurveYieldPoLSafeModule.sol";
 
 /// @notice Permissionless atomic reward harvesting from the PoL Safe.
-/// @dev The treasury module owns all recipe permissions and Safe execution.
+/// @dev The PoL Safe module owns all recipe permissions and Safe execution.
 ///      This distributor only splits newly minted cyvlSDT and funds the gauge.
 contract CurveYieldPoLHarvestModule is ReentrancyGuard {
     uint256 public constant BPS = 10_000;
     uint256 public constant MAX_ADMIN_FEE_BPS = 2_000;
-    CurveYieldPoLSafeModule public immutable treasuryModule;
+    CurveYieldPoLSafeModule public immutable polModule;
     address public immutable governance;
     address public immutable staking;
     IERC20 public immutable CYVLSDT;
@@ -30,11 +30,11 @@ contract CurveYieldPoLHarvestModule is ReentrancyGuard {
     event Harvested(bytes32 indexed recipe, address indexed caller, uint256 sdtAmount,
         uint256 minted, uint256 callerReward, uint256 adminReward, uint256 stakingReward);
 
-    constructor(CurveYieldPoLSafeModule treasuryModule_, uint16 callerFeeBps_, uint256 callerFeeCap_) {
-        treasuryModule = treasuryModule_;
-        governance = treasuryModule_.governance();
-        staking = treasuryModule_.staking();
-        CYVLSDT = treasuryModule_.CYVLSDT();
+    constructor(CurveYieldPoLSafeModule polModule_, uint16 callerFeeBps_, uint256 callerFeeCap_) {
+        polModule = polModule_;
+        governance = polModule_.governance();
+        staking = polModule_.staking();
+        CYVLSDT = polModule_.CYVLSDT();
         _setCallerFee(callerFeeBps_, callerFeeCap_);
     }
 
@@ -66,7 +66,7 @@ contract CurveYieldPoLHarvestModule is ReentrancyGuard {
         external nonReentrant
     {
         uint256 initial = CYVLSDT.balanceOf(address(this));
-        (uint256 sdtAmount, uint256 minted) = treasuryModule.harvest(claims, rewards);
+        (uint256 sdtAmount, uint256 minted) = polModule.harvest(claims, rewards);
         if (minted != CYVLSDT.balanceOf(address(this)) - initial) revert BalanceMismatch();
         uint256 callerReward = Math.min(Math.mulDiv(minted, callerFeeBps, BPS), callerFeeCap);
         uint256 adminReward = Math.mulDiv(minted, adminFeeBps, BPS);
