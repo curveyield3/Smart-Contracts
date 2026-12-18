@@ -65,12 +65,12 @@ jobs:
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
           c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           72b158b7d6e5e24aeea8a131322292ea61b27e63f8c5270d93f429215512887a  contracts/CurveYieldVaultV9cyvlSDT.sol
-          f2a1478d2406ca09ecf8aae523837b43fe70e48477ec75c28add003f4b25d4de  contracts/CurveYieldVlSDTLocker.sol
+          359d6e33bfaee2c749d8d08074309adef5bfa192331c5687ea8f1fcd33bc1d9a  contracts/CurveYieldVlSDTLocker.sol
           db51b9b0f2ba6cc4af83ef73a0f1cc97ca64561fd81bae64bb8c95705039c043  contracts/CurveYieldvlSDTStaking.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
-          d056533fb0546fe2fa6926582ecb9d5b39aa484c70e9321b961e8e25c4cd509f  contracts/CurveYieldVlSDTBoostMerchant.sol
+          05980ade0be0fce88ed64d432bdd7c481634746bb81c251c42300d6d5389456d  contracts/CurveYieldVlSDTBoostMerchant.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
-          10a13b01ff84d6d79b3103f8e805e6c5fa26c50dc13eb98f2512590a3706544d  contracts/interfaces/ICurveYield.sol
+          8802843ddb4f0c48679d443385963f257536545ba5c527fd39b2cb32eb252825  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
       - name: Install pinned compiler and dependencies
@@ -108,7 +108,7 @@ jobs:
           if((output.errors || []).some(e=>e.severity==='error')) process.exit(1);
           const byteCount=x=>{if(!/^(?:[0-9a-fA-F]{2})+$/.test(x))throw Error('invalid bytecode');return x.length/2};
           const reports=[];
-          const expected = {CurveYieldVlSDTLocker:[7,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
+          const expected = {CurveYieldVlSDTLocker:[8,12], CurveYieldVlSDTBoostMerchant:[8,6], CurveYieldvlSDTStaking:[9,9], CurveYieldVlSDTToken:[9,9]};
           for(const [target,name] of targets){
             const a=output.contracts[target][name];
             const report={compiler:solc.version(),contract:target+':'+name,optimizerRuns:25,viaIR:true,evmVersion:'cancun',runtimeBytes:byteCount(a.evm.deployedBytecode.object),creationBytes:byteCount(a.evm.bytecode.object),warningCount:(output.errors||[]).filter(e=>e.severity==='warning').length,errorCount:0};

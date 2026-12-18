@@ -107,6 +107,9 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     event RevenueClaimed(uint256 usdc, uint256 sdt);
     event AladdinBoostDelegated(uint256 indexed endtime, uint256 amount);
     event BoostDelegated(address indexed operator, address indexed recipient, uint256 amount, uint256 endtime);
+    event MarketplaceListingCreated(uint256 indexed listingId, address indexed paymentToken, uint256 amount, uint256 price);
+    event MarketplaceListingUpdated(uint256 indexed listingId, uint256 amount, uint256 price);
+    event MarketplaceListingCancelled(uint256 indexed listingId);
     event MarketplaceOperatorSet(bool approved);
     event BoostCommitted(uint8 indexed lane, uint256 indexed endtime, uint256 amount);
 
@@ -363,26 +366,17 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         if (BOOST_MARKETPLACE.getListing(id).seller != address(0)) BOOST_MARKETPLACE.cancelListing(id);
     }
 
-    function _listing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
-        uint256 maxDuration, uint256 expiry) private returns (uint256) {
-        if (id == 0) {
-            _checkCapacity(BoostLane.Merchant, amount);
-            if (minDuration == 0 || maxDuration < minDuration || maxDuration > MAX_BOOST_DURATION_WEEKS)
-                revert InvalidBoostDuration();
-            if (listingId != 0 && BOOST_MARKETPLACE.getListing(listingId).seller != address(0))
-                revert InvalidBoostLane();
-            listingId = BOOST_MARKETPLACE.createListing(amount, price, minDuration, maxDuration,
-                address(USDC_REWARD_TOKEN), expiry);
-            return listingId;
+    /// @notice Capacity for a quote, counting the managed listing as resizeable.
+    function merchantCapacity() external view returns (uint256 cap, uint256 available) {
+        (cap,,available) = boostCapacity(BoostLane.Merchant);
+        uint256 id = listingId;
+        uint256 own;
+        if (id != 0) {
+            IBoostMarketplace.SellListing memory current = BOOST_MARKETPLACE.getListing(id);
+            own = uint256(current.amount) - current.filled;
         }
-        if (id != listingId) revert InvalidBoostLane();
-        if (amount == 0) _cancelListing();
-        else {
-            BOOST_MARKETPLACE.updateListing(id, amount, price);
-            (,,uint256 available) = boostCapacity(BoostLane.Merchant);
-            if (BOOST_MARKETPLACE.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
-        }
-        return id;
+        uint256 other = BOOST_MARKETPLACE.committedBalance(address(this)) - own;
+        available = available > other ? available - other : 0;
     }
 
     /// @notice Delegate from the caller's authorized capacity lane.
@@ -393,10 +387,39 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         return _delegate(BoostLane.Merchant, amount, endtime, recipient);
     }
 
-    /// @notice Mutate only the managed listing, as the authorized merchant.
-    function executeListing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
-        uint256 maxDuration, uint256 expiry) external configured nonReentrant returns (uint256) {
+    /// @notice Apply the Merchant's proposed listing to the Locker's one managed slot.
+    function syncListing(uint256 desired, uint256 price, uint256 maxWeeks)
+        external configured nonReentrant {
         if (msg.sender != boostMerchant) revert OnlyBoostMerchant();
-        return _listing(id, amount, price, minDuration, maxDuration, expiry);
+        uint256 id = listingId;
+        IBoostMarketplace market = BOOST_MARKETPLACE;
+        IBoostMarketplace.SellListing memory current;
+        if (id != 0) current = market.getListing(id);
+        bool live = current.seller != address(0);
+        if (live && (desired == 0 || current.maxDuration != maxWeeks)) {
+            delete listingId;
+            market.cancelListing(id);
+            emit MarketplaceListingCancelled(id);
+            live = false;
+        }
+        if (desired == 0) {
+            delete listingId;
+            return;
+        }
+        if (!live) {
+            _checkCapacity(BoostLane.Merchant, desired);
+            if (maxWeeks == 0 || maxWeeks > MAX_BOOST_DURATION_WEEKS) revert InvalidBoostDuration();
+            address token = address(USDC_REWARD_TOKEN);
+            listingId = market.createListing(desired, price, 1, maxWeeks, token, 0);
+            emit MarketplaceListingCreated(listingId, token, desired, price);
+        } else {
+            uint256 total = desired + current.filled;
+            if (total != current.amount || price != current.pricePerWeek) {
+                market.updateListing(id, total, price);
+                (,,uint256 available) = boostCapacity(BoostLane.Merchant);
+                if (market.committedBalance(address(this)) > available) revert InsufficientBoostCapacity();
+                emit MarketplaceListingUpdated(id, total, price);
+            }
+        }
     }
 }

@@ -73,8 +73,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     struct SaleState {
         IBoostMarketplace market;
-        IBoostMarketplace.SellListing listing;
-        uint256 listingId;
         IVlBoost vlBoost;
         uint256 cap;
         uint256 available;
@@ -97,9 +95,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     event SaleRatesSet(uint256 postPricePerWeek, uint256 sdtWeiPerUsdc, uint16 listingShareBps);
     event DirectLease(address indexed buyer, address indexed recipient, address indexed paymentToken,
         uint256 boostAmount, uint256 pricePerWeek, uint256 payment, uint256 endtime);
-    event MarketplaceListingCreated(uint256 indexed listingId, address indexed paymentToken, uint256 amount, uint256 price);
-    event MarketplaceListingUpdated(uint256 indexed listingId, uint256 amount, uint256 price);
-    event MarketplaceListingCancelled(uint256 indexed listingId);
     event MinimumLeaseBoostSet(uint256 amount);
     event AladdinDelegationSelected(uint256 indexed endtime, uint256 amount);
     event AladdinScheduleSet(uint256 slots);
@@ -186,17 +181,10 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function _saleState() private view returns (SaleState memory state) {
-        (address marketplace, uint256 id,, address vlBoost) = LOCKER.marketState();
+        (address marketplace,,,address vlBoost) = LOCKER.marketState();
         state.market = IBoostMarketplace(marketplace);
-        state.listingId = id;
         state.vlBoost = IVlBoost(vlBoost);
-        (state.cap,,state.available) = LOCKER.boostCapacity(BoostLane.Merchant);
-        if (id != 0) state.listing = state.market.getListing(id);
-        uint256 own = uint256(state.listing.amount) - state.listing.filled;
-        uint256 committed = state.market.committedBalance(address(LOCKER));
-        // The managed listing is available to either sales channel; other listings remain reserved.
-        uint256 other = committed - own;
-        state.available = state.available > other ? state.available - other : 0;
+        (state.cap,state.available) = LOCKER.merchantCapacity();
         if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
     }
 
@@ -269,30 +257,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             if (maxWeeks == 0 || desired < Math.max(minimumLeaseBoost, state.market.minOrderAmount()))
                 desired = 0;
         }
-        uint256 id = state.listingId;
-        if (state.listing.seller != address(0)
-            && (desired == 0 || state.listing.maxDuration != maxWeeks)) {
-            LOCKER.executeListing(id, 0, 0, 0, 0, 0);
-            emit MarketplaceListingCancelled(id);
-            state.listing.seller = address(0);
-            state.listing.filled = 0;
-            id = 0;
-        }
-        if (desired == 0) {
-            if (id != 0) LOCKER.executeListing(id, 0, 0, 0, 0, 0);
-            return;
-        }
-        uint256 price = _price(state, consumed + desired);
-        if (state.listing.seller == address(0)) {
-            id = LOCKER.executeListing(0, desired, price, 1, maxWeeks, 0);
-            emit MarketplaceListingCreated(id, USDC, desired, price);
-        } else {
-            uint256 total = desired + state.listing.filled;
-            if (total != state.listing.amount || price != state.listing.pricePerWeek) {
-                LOCKER.executeListing(id, total, price, 0, 0, 0);
-                emit MarketplaceListingUpdated(id, total, price);
-            }
-        }
+        LOCKER.syncListing(desired, desired == 0 ? 0 : _price(state, consumed + desired), maxWeeks);
     }
 
     function _checkLeaseAmount(uint256 amount) internal view {

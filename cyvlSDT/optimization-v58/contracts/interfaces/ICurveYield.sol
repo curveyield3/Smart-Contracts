@@ -59,6 +59,6 @@ interface ICurveYieldvlSDTLocker {
     function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function boostCapacity(BoostLane lane) external view returns (uint256 cap, uint256 used, uint256 available);
     function executeBoost(uint256 amount, uint256 endtime, address recipient) external returns (uint256 expiry);
-    function executeListing(uint256 id, uint256 amount, uint256 price, uint256 minDuration,
-        uint256 maxDuration, uint256 expiry) external returns (uint256);
+    function merchantCapacity() external view returns (uint256 cap, uint256 available);
+    function syncListing(uint256 desired, uint256 price, uint256 maxWeeks) external;
 }
