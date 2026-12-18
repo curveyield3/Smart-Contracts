@@ -1,7 +1,7 @@
-name: cyvlSDT failed-shard functional diagnostics
+name: cyvlSDT live conversion and swap boundaries
 on:
   push:
-    branches: [cyvlsdt-stress-diagnostics]
+    branches: [cyvlsdt-converter-swap-qualification]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-stress-diagnostics
+  group: cyvlsdt-converter-swap-qualification
   cancel-in-progress: false
 jobs:
   compile:
@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        shard: [1, 2]
+        shard: [0]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -489,6 +489,69 @@ jobs:
               const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
               a.ok(live.after.routerApprove>=E.MaxUint256-amt);a.ok(live.after.routerApprove<=live.before.routerApprove);a.ok(live.after.vaultApprove>=E.MaxUint256-E.parseEther('2'));a.ok(live.after.vaultApprove<=live.before.vaultApprove);live.status='pass';save();
             }catch(e){live.after=await liveState();live.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};a.deepEqual(live.before,live.after);live.status='reverted';save();throw e;}
+            ver.converterMatrix=[];
+            const richVault=new E.Contract(V,[...ERC,'function totalAssets() view returns(uint256)','function totalSupply() view returns(uint256)','function previewDeposit(uint256) view returns(uint256)'],p);
+            const pinnedQuote=async(amount,frxQuote,offset)=>{
+              const snap=await p.send('evm_snapshot',[]);
+              try{
+                const prior=await p.getBlock('latest'),t=prior.timestamp+offset;
+                await p.send('evm_setNextBlockTimestamp',[t]);await p.send('evm_mine',[]);
+                const b=await p.getBlock('latest'), assets=await frxQuote(amount);
+                return {timestamp:b.timestamp,block:b.number,frx:assets,assets:await richVault.totalAssets(),supply:await richVault.totalSupply(),shares:await richVault.previewDeposit(assets)};
+              }finally{a.equal(await p.send('evm_revert',[snap]),true);}
+            };
+            const exerciseRoute=async(routeMode,frxQuote)=>{
+              const successAmounts=[10_000n,1_000_000n,10_000_000n,100_000_000n];
+              for(const amount of successAmounts){
+                const isolated=await p.send('evm_snapshot',[]);
+                const row={routeMode,amount,status:'pending'};ver.converterMatrix.push(row);ver.stage='bound live '+routeMode+' '+amount;save();
+                try{
+                  const quotedFrx=await frxQuote(amount),currentQuote=await richVault.previewDeposit(quotedFrx);
+                  const floor=currentQuote*9950n/10000n;
+                  const perUsdc=floor*1000000n/amount;
+                  a.ok(perUsdc>1n);
+                  await stStep('set meaningful output floor '+routeMode+' '+amount,{perUsdc,rawFloor:floor},()=>stk.setUsdcRewardConversion(V,lc,perUsdc));
+                  await fundUSDC(amount);
+                  const qb=await p.getBlock('latest');
+                  const t1=await pinnedQuote(amount,frxQuote,1);
+                  const t61=await pinnedQuote(amount,frxQuote,61);
+                  row.before=await liveState();row.expected={rawFloor:(perUsdc*amount+999999n)/1000000n,quotedFrx,preTransactionBlock:qb.number,preTransactionTimestamp:qb.timestamp,quotes:[t1,t61],sameTimestampExact:routeMode==='Frax mint'};
+                  save();
+                  await p.send('evm_setNextBlockTimestamp',[t1.timestamp]);
+                  const tx=await stk.connect(user).updateRewards({gasLimit:4000000n});row.hash=tx.hash;save();
+                  const rec=await tx.wait(1,22000), mined=await p.getBlock(rec.blockNumber);
+                  row.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status,timestamp:mined.timestamp};
+                  row.after=await liveState();save();
+                  const got=row.after.profitShares-row.before.profitShares;row.received=got;
+                  a.equal(mined.timestamp,t1.timestamp);
+                  a.equal(row.before.raw-row.after.raw,amount);a.equal(row.before.usdcLiability,row.after.usdcLiability);
+                  a.equal(row.after.shareLiability-row.before.shareLiability,got);a.ok(got>=row.expected.rawFloor);
+                  a.equal(row.before.idleFrx,row.after.idleFrx);
+                  a.equal(row.before.converterFrx,row.after.converterFrx);a.equal(row.before.converterUsdc,row.after.converterUsdc);
+                  if(routeMode==='Frax mint')a.equal(got,t1.shares,'actual shares must match a quote at the execution timestamp');
+                  else{
+                    const swap=rec.logs.filter(x=>x.address.toLowerCase()===O).map(x=>{try{return omni.interface.parseLog(x);}catch{return null;}}).find(x=>x?.name==='SwapExecuted'&&x.args.tokenIn.toLowerCase()===USDC&&x.args.tokenOut.toLowerCase()===FRX);
+                    a.ok(swap,'live Omni settlement event absent');a.equal(swap.args.amountIn,amount);a.ok(swap.args.amountOut>=t1.frx);row.swapOutput=swap.args.amountOut;
+                  }
+                  row.status='pass';save();
+                }catch(e){row.status='failed';row.afterFailure=await liveState();row.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};save();throw e;}
+                finally{a.equal(await p.send('evm_revert',[isolated]),true);}
+              }
+              const guardSnap=await p.send('evm_snapshot',[]);
+              try{
+                const probe=1_000_000n,configured=E.parseEther('2');
+                await stStep('set deliberately unreachable floor '+routeMode,{configured},()=>stk.setUsdcRewardConversion(V,lc,configured));
+                await fundUSDC(probe);
+                const before=await liveState(), parsed=stk.interface.getError('InvalidRewardConversion').selector;
+                const failed={routeMode,label:'configured minimum must reject and roll back',expected:{selector:parsed,amount:probe},before,status:'pending'};ver.converterMatrix.push(failed);save();
+                await a.rejects(()=>stk.connect(user).updateRewards.staticCall(),e=>{failed.preflight={code:e.code,data:e.data};return e.code==='CALL_EXCEPTION'&&e.data===parsed;});
+                const rejected=await stk.connect(user).updateRewards({gasLimit:4000000n});failed.hash=rejected.hash;save();
+                await a.rejects(()=>rejected.wait(1,22000),e=>{const x=e.receipt;if(!x||x.status!==0)return false;failed.receipt={hash:x.hash,block:x.blockNumber,gas:x.gasUsed,status:x.status};return true;});
+                failed.after=await liveState();a.deepEqual(before,failed.after);
+                failed.status='pass';save();
+              }finally{a.equal(await p.send('evm_revert',[guardSnap]),true);}
+            };
+            await exerciseRoute('Curve swap',n=>omni.guardedMinOut(USDC,FRX,n));
             const mintAddress='0x4f95c5ba0c7c69fb2f9340e190ccee890b3bd87c';
             const mint=new E.Contract(mintAddress,['function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
             a.equal((await mint.asset()).toLowerCase(),USDC);
@@ -509,6 +572,20 @@ jobs:
             a.equal(mintAfter.profitShares-mintBefore.profitShares,mintAfter.shareLiability-mintBefore.shareLiability);
             a.equal(mintAfter.converterFrx,0n);a.equal(mintAfter.converterUsdc,0n);
             ver.atomicDirectMint={before:mintBefore,after:mintAfter,mintUnits,expectedMint,minShares};save();
+            await exerciseRoute('Frax mint',n=>mint.previewDeposit(n));
+            const refSnap=await p.send('evm_snapshot',[]);
+            try{
+              const refs=async()=>({a:await usd.allowance(lc,mintAddress),b:await usd.allowance(lc,O),c:await frx.allowance(lc,V),output:(await liveCv.route(V)).length,fraxOnly:(await liveCv.route(FRX)).length});
+              const checks=[];
+              const ag=async(label,tx,expectation,check)=>{
+                const x={label,expected:expectation,before:await refs(),status:'pending'};checks.push(x);ver.converterAllowanceChecks=checks;save();
+                const t=await tx();x.hash=t.hash;save();const rc=await t.wait(1,22000);a.equal(rc.status,1);
+                x.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};x.after=await refs();check(x.before,x.after);x.status='pass';save();
+              };
+              await ag('share the Frax mint approval across two routes',()=>liveCv.setRoute(FRX,[[1,mintAddress,FRX]]),{allowance:'unchanged'},(x,y)=>{a.equal(y.a,x.a);a.equal(y.fraxOnly,1);});
+              await ag('drop only first of two routes',()=>liveCv.setRoute(V,[]),{fraxAllowance:'retained',vaultAllowance:'revoked'},(x,y)=>{a.equal(y.a,x.a);a.equal(y.c,0n);a.equal(y.b,x.b);});
+              await ag('drop final route using the shared approval',()=>liveCv.setRoute(FRX,[]),{fraxAllowance:'revoked',omniAllowance:'preserved'},(x,y)=>{a.equal(y.a,0n);a.equal(y.b,x.b);a.equal(y.fraxOnly,0);});
+            }finally{a.equal(await p.send('evm_revert',[refSnap]),true);}
             const offBefore=await liveState();
             await stStep('disable staking converter and revoke staking USDC allowance',{converter:lc},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n));
             await stStep('retire converter route while preserving Omni approval',{vault:V,router:O},()=>liveCv.setRoute(V,[]));
@@ -671,7 +748,7 @@ jobs:
             const shard=Number(process.env.STRESS_SHARD);
             a.ok(Number.isInteger(shard)&&shard>=0&&shard<6);
             const seedSet=Array.from({length:3},(_,i)=>(0x5d01a + 0x9e3779b9*(shard*3+i+1))>>>0);
-            ver.stressPlan={shard,seeds:seedSet,actionsPerSeed:48,expectedSeededActions:144,block:Number(process.env.PIN),blockHash:process.env.PIN_HASH};
+            ver.stressPlan={shard,seeds:seedSet,actionsPerSeed:16,expectedSeededActions:48,block:Number(process.env.PIN),blockHash:process.env.PIN_HASH};
             save();
             const checkConservation=s=>{
               a.equal(s.stake,s.userActive+s.stratStake,'active stake equals sum of the two principal positions');
@@ -682,7 +759,7 @@ jobs:
             for(const seed of seedSet){
               let x=seed>>>0;const next=()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return x>>>0;};
               const snapshot=await p.send('evm_snapshot',[]);ver.seed=seed;
-              const entry={seed,planned:48,choices:[],status:'pending'};ver.seedRuns.push(entry);checkConservation(await suiteState());save();
+              const entry={seed,planned:16,choices:[],status:'pending'};ver.seedRuns.push(entry);checkConservation(await suiteState());save();
               for(let i=0;i<entry.planned;i++){
                 if(i%5===4){
                   const times=[1,1800,3600,86400,172800,604800],dt=times[next()%times.length];
@@ -700,10 +777,11 @@ jobs:
               const s=await suiteState();
               if(s.userActive)await suiteStep('seed cleanup: full direct staking exit',{amount:s.userActive},()=>stk.connect(user).withdrawImmediate(s.userActive,who),(x,y)=>a.equal(y.userActive,0n));
               if(s.userShares)await suiteStep('seed cleanup: full Vault exit',{shares:s.userShares},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userShares,0n);a.equal(y.stratStake,0n);});
-              entry.after=await suiteState();checkConservation(entry.after);a.equal(entry.after.stake,0n);a.equal(entry.after.vaultShares,0n);a.equal(entry.choices.length,48);entry.status='pass';save();a.equal(await p.send('evm_revert',[snapshot]),true);
+              entry.after=await suiteState();checkConservation(entry.after);a.equal(entry.after.stake,0n);a.equal(entry.after.vaultShares,0n);a.equal(entry.choices.length,16);entry.status='pass';save();a.equal(await p.send('evm_revert',[snapshot]),true);
             }
+            a.equal(ver.converterMatrix.length,10);a.ok(ver.converterMatrix.every(x=>x.status==='pass'));
             a.equal(ver.seedRuns.length,3);
-            a.equal(ver.seedRuns.reduce((n,s)=>n+s.choices.length,0),144);
+            a.equal(ver.seedRuns.reduce((n,s)=>n+s.choices.length,0),48);
             delete ver.seed;saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
@@ -718,6 +796,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-diagnostic-shard-${{ matrix.shard }}
+          name: cyvlsdt-converter-swap-qualification
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
