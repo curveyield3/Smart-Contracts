@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {FXNBoostAccountant, IFXNBoostPaymentReader} from "./FXNBoostAccountant.sol";
+import {FXNBoostAccountant, IFXNBoostPaymentReader, IFXNBoostSnapshotGauge} from "./FXNBoostAccountant.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
@@ -163,13 +163,8 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         private view returns (FXNBoostAccountant.Pricing memory p, address vault, address asset) {
         if (allocation == 0 || epochs < 2 || epochs > 8 || beneficiary == address(0) || beneficiary == LOCKER
             || ACCOUNTANT.leaseOf(gauge, beneficiary) != 0) revert InvalidTerms();
-        bytes4 protocol;
-        bool shutdown;
-        (vault, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
-        IFxnGauge g = IFxnGauge(gauge);
-        if (protocol != FXN_ID || vault == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
-            || !g.isActive() || g.stakingToken() != asset || g.getStakerVoteOwner(LOCKER) != address(0)
-            || g.getStakerVoteOwner(beneficiary) == LOCKER) revert IneligibleGauge();
+        (vault, asset) = _eligibleGauge(gauge);
+        if (IFxnGauge(gauge).getStakerVoteOwner(beneficiary) == LOCKER) revert IneligibleGauge();
         Config memory c = config;
         Capacity memory s = _capacity(gauge);
         p.gauge = gauge;
@@ -186,6 +181,36 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         p.veSupply = s.veSupply;
         p.beneficiaryVe = s.boost.adjustedVeBalance(beneficiary);
         p.minLP = Math.mulDiv(c.minLP, 10 ** uint256(IERC20Metadata(asset).decimals()), WAD, Math.Rounding.Ceil);
+    }
+
+    function _eligibleGauge(address gauge) private view returns (address vault, address asset) {
+        bytes4 protocol;
+        bool shutdown;
+        (vault, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
+        IFxnGauge g = IFxnGauge(gauge);
+        if (protocol != FXN_ID || vault == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
+            || !g.isActive() || g.stakingToken() != asset || g.getStakerVoteOwner(LOCKER) != address(0))
+            revert IneligibleGauge();
+    }
+
+    function _extension(uint256 id, uint64 end) private view returns (FXNBoostAccountant.Extension memory x) {
+        FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
+        if (t.customer == address(0)) revert InvalidTerms();
+        _eligibleGauge(t.gauge);
+        if (!IFXNBoostSnapshotGauge(t.gauge).isStakerAllowed(LOCKER, t.beneficiary)) revert IneligibleGauge();
+        Config memory c = config;
+        (uint256 full, uint256 used) = capacity(t.gauge);
+        x = FXNBoostAccountant.Extension(end, c.minFeeBps, c.maxFeeBps, used, _limit(t.gauge, full, c));
+    }
+
+    /// @notice Preview the prospective fee and currently accrued rent balance; no prepayment is forced.
+    function quoteExtension(uint256 id, uint64 end) external view returns (uint256 fee, uint256 due, uint256 credit) {
+        return ACCOUNTANT.quoteExtension(id, _extension(id, end));
+    }
+
+    function extendLease(uint256 id, uint64 end, uint256 maxFee) external nonReentrant returns (uint256 fee) {
+        if (ACCOUNTANT.leaseTerms(id).customer != msg.sender) revert Unauthorized();
+        return ACCOUNTANT.extendLease(id, msg.sender, _extension(id, end), maxFee);
     }
 
     /// @notice One atomic purchase: accountant prices/reserves, escrow holds assets, holder shares boost.
