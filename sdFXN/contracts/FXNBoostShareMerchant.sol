@@ -8,7 +8,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {IProtocolController} from "src/interfaces/IProtocolController.sol";
-import {IRewardVault} from "src/interfaces/IRewardVault.sol";
 import {IBalanceProvider} from "src/interfaces/IBalanceProvider.sol";
 import {IFxnGauge, IFxnVeProxy} from "src/interfaces/IFxn.sol";
 
@@ -64,7 +63,7 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         uint256 used;
     }
     struct Quote {
-        address vault;
+        address collateralToken;
         uint256 collateral;
         uint256 chargeable;
         uint256 fee;
@@ -169,16 +168,16 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
     /// @notice Preview a new paid allocation using the accountant's actual opening calculation.
     function quote(address gauge, address beneficiary, uint256 allocation, uint8 epochs)
         public view returns (Quote memory q) {
-        (FXNBoostAccountant.Pricing memory p, address vault,) = _pricing(gauge, beneficiary, allocation, epochs);
+        (FXNBoostAccountant.Pricing memory p, address asset) = _pricing(gauge, beneficiary, allocation, epochs);
         FXNBoostAccountant.Price memory price = ACCOUNTANT.quoteLease(p);
-        q = Quote(vault, price.collateral, price.chargeable, price.fee, price.rate, price.initialRent, price.end);
+        q = Quote(asset, price.collateral, price.chargeable, price.fee, price.rate, price.initialRent, price.end);
     }
 
     function _pricing(address gauge, address beneficiary, uint256 allocation, uint8 epochs)
-        private view returns (FXNBoostAccountant.Pricing memory p, address vault, address asset) {
+        private view returns (FXNBoostAccountant.Pricing memory p, address asset) {
         if (allocation == 0 || epochs < 2 || epochs > 8 || beneficiary == address(0) || beneficiary == LOCKER
             || ACCOUNTANT.leaseOf(gauge, beneficiary) != 0) revert InvalidTerms();
-        (vault, asset) = _eligibleGauge(gauge);
+        asset = _eligibleGauge(gauge);
         if (IFxnGauge(gauge).getStakerVoteOwner(beneficiary) == LOCKER) revert IneligibleGauge();
         Config memory c = config;
         Capacity memory s = _capacity(gauge);
@@ -198,12 +197,12 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         p.minLP = Math.mulDiv(c.minLP, 10 ** uint256(IERC20Metadata(asset).decimals()), WAD, Math.Rounding.Ceil);
     }
 
-    function _eligibleGauge(address gauge) private view returns (address vault, address asset) {
+    function _eligibleGauge(address gauge) private view returns (address asset) {
         bytes4 protocol;
         bool shutdown;
-        (vault, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
+        (, asset,, protocol, shutdown) = CONTROLLER.gauge(gauge);
         IFxnGauge g = IFxnGauge(gauge);
-        if (protocol != FXN_ID || vault == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
+        if (protocol != FXN_ID || asset == address(0) || shutdown || CONTROLLER.locker(FXN_ID) != LOCKER
             || !g.isActive() || g.stakingToken() != asset || g.getStakerVoteOwner(LOCKER) != address(0))
             revert IneligibleGauge();
     }
@@ -240,7 +239,7 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         uint256 maxCollateral, bool reuseLP) external nonReentrant returns (uint256 newId) {
         IFXNBoostPaymentReader.DepositRecord memory r = ESCROW.bookkeeping(oldId);
         if (r.depositor != msg.sender) revert Unauthorized();
-        address gauge = IRewardVault(r.vault).gauge();
+        address gauge = r.gauge;
         if (IFxnGauge(gauge).stakingToken() != r.lpToken) revert InvalidTerms();
         address beneficiary = ACCOUNTANT.renewalBeneficiary(oldId);
         FXNBoostAccountant.AssetDisposition memory a;
@@ -263,14 +262,14 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
 
     function _openLease(address gauge, address beneficiary, uint256 allocation, uint8 epochs,
         uint256 maxRent, uint256 maxCollateral, Credit memory credit) private returns (uint256 id) {
-        (FXNBoostAccountant.Pricing memory p,, address asset) = _pricing(gauge, beneficiary, allocation, epochs);
+        (FXNBoostAccountant.Pricing memory p, address asset) = _pricing(gauge, beneficiary, allocation, epochs);
         FXNBoostAccountant.Price memory q;
         (id, q) = ACCOUNTANT.open(msg.sender, p);
         if (q.initialRent > maxRent || q.collateral > maxCollateral) revert InvalidTerms();
         _fundAssets(id, msg.sender, asset, q.collateral, q.initialRent, credit);
         if (credit.lp > q.collateral) IERC20(asset).safeTransfer(msg.sender, credit.lp - q.collateral);
         if (credit.fxn > q.initialRent) FXN.safeTransfer(msg.sender, credit.fxn - q.initialRent);
-        // Escrow's collateral deposit can increase both gauge supply and holder utilization.
+        // Check capacity again once the new reservation and custody are in place.
         (uint256 full, uint256 used) = capacity(gauge);
         if (used > _limit(gauge, full, config)) revert CapacityExceeded();
         HOLDER.shareBoost(gauge, beneficiary);

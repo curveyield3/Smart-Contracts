@@ -36,7 +36,7 @@ interface IFXNBoostPaymentReader {
     struct DepositRecord {
         address depositor;
         address lpToken;
-        address vault;
+        address gauge;
         uint256 depositedLP;
         uint256 paidFXN;
         uint256 remittedFXN;

@@ -4,7 +4,6 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
-import {IRewardVault} from "src/interfaces/IRewardVault.sol";
 import {IProtocolController} from "src/interfaces/IProtocolController.sol";
 import {IFxnGauge} from "src/interfaces/IFxn.sol";
 import {FXNBoostAccountant} from "./FXNBoostAccountant.sol";
@@ -87,7 +86,7 @@ contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
                 r.liquidatedLP = a.liquidatedLP;
                 r.remittedFXN += fee;
                 heldFXN -= fee;
-                _remit(id, r.vault, tax, liquidation, fee);
+                _remit(id, r.lpToken, tax, liquidation, fee);
             } else {
                 // Exact record checks only. Accountant has already computed all economics.
                 if (!a.ready || fxnAmount != a.refundFXN || fxnAmount != r.paidFXN - a.retainedFXN
@@ -98,63 +97,38 @@ contract FXNBoostEscrow is IFXNBoostEscrow, ReentrancyGuardTransient {
                 // When prior remittance exceeds final retained fees, use only the unallocated
                 // FXN budget. No refund may consume the remaining balances of other leases.
                 if (FXN.balanceOf(address(this)) < heldFXN + fee + fxnAmount) revert InvalidSettlement();
-                address vault = r.vault;
                 delete records[id];
-                _remit(id, vault, tax, liquidation, fee);
-                if (lpAmount != 0 && IRewardVault(vault).withdraw(lpAmount, MERCHANT, address(this)) != lpAmount)
-                    revert InvalidCustody();
+                _remit(id, lpToken, tax, liquidation, fee);
+                if (lpAmount != 0) IERC20(lpToken).safeTransfer(MERCHANT, lpAmount);
                 if (fxnAmount != 0) FXN.safeTransfer(MERCHANT, fxnAmount);
             }
         }
         emit LeaseAssets(id, depositor, lpToken, action, lpAmount, fxnAmount);
     }
 
-    /// @notice Protocol-owned collateral rewards go directly to the fee splitter.
-    function claimRewards(address vault, bool mainReward) external nonReentrant {
-        IRewardVault v = IRewardVault(vault);
-        address gauge = v.gauge();
-        if (CONTROLLER.vault(gauge) != vault || v.PROTOCOL_ID() != FXN_ID) revert InvalidCustody();
-        if (mainReward) {
-            address[] memory gauges = new address[](1);
-            gauges[0] = gauge;
-            v.ACCOUNTANT().claim(gauges, new bytes[](0), FEE_SPLITTER);
-        } else {
-            v.claim(v.getRewardTokens(), FEE_SPLITTER);
-        }
-    }
-
     function _open(uint256 id, DepositRecord storage r, address depositor, address lpToken, uint256 amount) private {
         FXNBoostAccountant.Terms memory t = ACCOUNTANT.leaseTerms(id);
         if (t.customer != depositor || depositor == address(0) || amount == 0) revert InvalidCustody();
-        (address vault, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(t.gauge);
-        IRewardVault v = IRewardVault(vault);
-        if (vault == address(0) || asset != lpToken || lpToken == address(FXN) || protocol != FXN_ID || shutdown
-            || v.gauge() != t.gauge || v.asset() != asset
-            || IFxnGauge(t.gauge).governanceToken() != address(FXN)
-            || v.ACCOUNTANT().REWARD_TOKEN() != address(FXN)) revert InvalidCustody();
-        IERC20 lp = IERC20(asset);
-        uint256 beforeLP = _pull(lp, amount);
-        uint256 beforeShares = v.balanceOf(address(this));
-        lp.forceApprove(vault, amount);
-        if (v.deposit(amount, address(this)) != amount || v.balanceOf(address(this)) - beforeShares != amount
-            || lp.balanceOf(address(this)) != beforeLP) revert InvalidCustody();
-        lp.forceApprove(vault, 0);
+        (, address asset,, bytes4 protocol, bool shutdown) = CONTROLLER.gauge(t.gauge);
+        if (asset == address(0) || asset != lpToken || lpToken == address(FXN) || protocol != FXN_ID || shutdown
+            || IFxnGauge(t.gauge).governanceToken() != address(FXN)) revert InvalidCustody();
+        _pull(IERC20(asset), amount);
         r.depositor = depositor;
         r.lpToken = lpToken;
-        r.vault = vault;
+        r.gauge = t.gauge;
         r.depositedLP = amount;
     }
 
-    function _remit(uint256 id, address vault, uint256 tax, uint256 liquidation, uint256 fee) private {
+    function _remit(uint256 id, address lpToken, uint256 tax, uint256 liquidation, uint256 fee) private {
         uint256 proceeds = tax + liquidation;
-        if (proceeds != 0) IERC20(vault).safeTransfer(FEE_SPLITTER, proceeds);
+        if (proceeds != 0) IERC20(lpToken).safeTransfer(FEE_SPLITTER, proceeds);
         if (fee != 0) FXN.safeTransfer(FEE_SPLITTER, fee);
         if (tax != 0 || liquidation != 0 || fee != 0) emit Remitted(id, tax, liquidation, fee);
     }
 
-    function _pull(IERC20 token, uint256 amount) private returns (uint256 beforeBalance) {
-        if (amount == 0) return 0;
-        beforeBalance = token.balanceOf(address(this));
+    function _pull(IERC20 token, uint256 amount) private {
+        if (amount == 0) return;
+        uint256 beforeBalance = token.balanceOf(address(this));
         token.safeTransferFrom(MERCHANT, address(this), amount);
         if (token.balanceOf(address(this)) - beforeBalance != amount) revert InvalidCustody();
     }
