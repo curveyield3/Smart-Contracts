@@ -130,13 +130,12 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         if (merchant == address(this)) _refresh();
     }
 
-    /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
-    function _aladdinRateSum(uint256 weeksBack) private view returns (uint256 sumRate) {
-        if (weeksBack == 0 || weeksBack > 12) revert InvalidDuration();
+    /// @notice Sum of weekly rates for the four completed, checkpointed pricing epochs.
+    function _aladdinRateSum() private view returns (uint256 sumRate) {
         uint256 week = (block.timestamp / WEEK) * WEEK - WEEK;
         (, uint128 checkpointTime) = ALADDIN.lastSDTReward();
         if (checkpointTime < week + WEEK) revert StaleAladdinEpoch();
-        for (uint256 i; i < weeksBack; ++i) {
+        for (uint256 i; i < 4; ++i) {
             uint256 epoch = week - i * WEEK;
             uint256 totalPower = ALADDIN.historyBoosts(address(0), epoch);
             if (totalPower == 0) revert NoAladdinDelegations();
@@ -146,14 +145,8 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
 
     /// @notice Existing premium over the arithmetic mean of the last four completed epochs.
     function _aladdinMinimumPriceInSDT() private view returns (uint256) {
-        uint256 sumRate = _aladdinRateSum(4);
+        uint256 sumRate = _aladdinRateSum();
         return Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
-    }
-
-    /// @notice Arithmetic average of weekly annualized SDT-on-vlBoost rates.
-    function aladdinAverageAprBps(uint256 weeksBack) external view returns (uint256) {
-        uint256 sumRate = _aladdinRateSum(weeksBack);
-        return Math.mulDiv(sumRate, 365 days * BPS, PRECISION * WEEK * weeksBack);
     }
 
     function salePolicy() external view returns (uint96 postRate, uint256 sdtPerUsdc,
