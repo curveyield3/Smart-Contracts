@@ -76,7 +76,7 @@ jobs:
           EOF
           test "$(git hash-object contracts/CurveYieldVaultV9cyvlSDT.sol)" = ee7c40bf8dceec265d74b86daf5fd323ea5edfc5
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = 33ac5b83ab0c8cd6692160d679c6e57cfac78ce6
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 7e51f65b92765f36121c98789dc881942e72306c
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 2e7ed0262f87e93e638a84c5faeaaea13653b10c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
           test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 620b933bcd2ba3c6c2d7deccb1d92b6b4737e93d
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
@@ -380,7 +380,7 @@ jobs:
               });
             }
 
-            const stk=await d('RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,treasury,treasury,await token.getAddress()]);
+            const stk=await d('RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,treasury,await token.getAddress()]);
             const sa=await stk.getAddress(), u2=await p.getSigner(5), addr2=await u2.getAddress(), U=20000n;
             const USDC='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
             const usd=new E.Contract(USDC,['function balanceOf(address) view returns(uint256)','function transfer(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)','function isBlacklisted(address) view returns(bool)'],p);
@@ -394,7 +394,7 @@ jobs:
             const fundUSDC=async(n)=>{await p.send('anvil_impersonateAccount',[donor]);try{await p.send('anvil_setBalance',[donor,'0x56bc75e2d63100000']);const ds=new E.JsonRpcSigner(p,donor);await stStep('fund real USDC '+n,{n},()=>usd.connect(ds).transfer(sa,n),(x,y)=>{a.equal(y.raw-x.raw,n);a.equal(x.donorUSDC-y.donorUSDC,n);});}finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}};
             await stStep('register raw USDC and cyvlSDT',{registered:2},()=>stk.addRewardToken(USDC));
             await stStep('recognize cyvlSDT reward token',{registered:true},()=>stk.addRewardToken(token.target));
-            await stStep('set zero fee and hourly smoothing',{seconds:3600},()=>stk.setRewardPolicy(3600,0,treasury,treasury));
+            await stStep('set zero fee and hourly smoothing',{seconds:3600},()=>stk.setRewardPolicy(3600,0,treasury));
             for(const [u,who2] of [[user,who],[u2,addr2]]) {
               await stStep('approve principal '+who2,{U},()=>token.connect(u).approve(sa,U));
               await stStep('stake principal '+who2,{U},()=>stk.connect(u).stake(U),(x,y)=>{a.equal(y.sum-x.sum,U);a.equal(y.receipt-x.receipt,U);});
@@ -666,7 +666,7 @@ jobs:
             a.equal(await p.send('evm_revert',[snap]),true);
             a.equal(E.keccak256(await p.getCode(exactAladdin)),oldAladdinCode);
             save();
-            const bs=await d('principal liveness RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,recipient,treasury,token.target]);
+            const bs=await d('principal liveness RevenueStaking',compiled('CurveYieldvlSDTStaking'),[owner,recipient,token.target]);
             const rt=await d('optional reward dependency fixture',mock('FixtureSwitchableReward'));
             const uState=async()=>({active:await bs.activeBalance(who),sum:await bs.totalActiveStake(),heldPrincipal:await token.balanceOf(bs.target),userPrincipal:await token.balanceOf(who),userAllowance:await token.allowance(who,bs.target),rewardHeld:await rt.rawBalance(bs.target),rewardUser:await rt.rawBalance(who),rewardTreasury:await rt.rawBalance(treasury),rewardAdmin:await rt.rawBalance(recipient),rewardFunder:await rt.rawBalance(owner),rewardInfo:(await bs.rewardInfo(rt.target)).toArray(),earned:await bs.earned(who,rt.target),unavailable:await rt.unavailable(),policy:(await bs.rewardPolicy()).toArray()});
             const kx=async(label,expected,send,check)=>{
@@ -674,10 +674,12 @@ jobs:
               const t=await send();x.hash=t.hash;save();const rec=await t.wait(1,22000);x.receipt={hash:rec.hash,status:rec.status,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed};x.after=await uState();save();a.equal(rec.status,1);check(x.before,x.after,rec);x.status='pass';save();
             };
             const capBefore=await uState();
-            await a.rejects(()=>bs.setRewardPolicy.staticCall(3600,4001,recipient,treasury),e=>e.code==='CALL_EXCEPTION'&&e.data===bs.interface.getError('InvalidPolicy').selector);
+            await a.rejects(()=>bs.setRewardPolicy.staticCall(3600,4001,recipient),e=>e.code==='CALL_EXCEPTION'&&e.data===bs.interface.getError('InvalidPolicy').selector);
             const capAfter=await uState();a.deepEqual(capBefore,capAfter);ver.actions.push({label:'reject admin fee above 40%',expected:'4001 bps reverts',before:capBefore,after:capAfter,status:'pass'});save();
-            await kx('configure exactly 40% admin fee',{bps:4000},()=>bs.setRewardPolicy(3600,4000,recipient,treasury),(_,x)=>a.equal(x.policy[1],4000n));
+            await kx('configure exactly 40% admin fee',{bps:4000},()=>bs.setRewardPolicy(3600,4000,recipient),(_,x)=>a.equal(x.policy[1],4000n));
             await kx('register optional reward dependency',{},()=>bs.addRewardToken(rt.target),(_,x)=>a.equal(x.rewardInfo[0],true));
+            await kx('fund an idle staking contract',{n:19},()=>rt.transfer(bs.target,19n),(x,y)=>a.equal(y.rewardHeld-x.rewardHeld,19n));
+            await kx('send newly received no-staker funds only to admin receiver',{n:19},()=>bs.updateRewards(),(x,y)=>{a.equal(y.rewardAdmin-x.rewardAdmin,19n);a.equal(y.rewardTreasury,x.rewardTreasury);a.equal(y.rewardHeld,0n);});
             await kx('approve staking principal',{n:1000},()=>token.connect(user).approve(bs.target,1000n),(_,x)=>a.equal(x.userAllowance,1000n));
             await kx('stake exact principal',{n:1000},()=>bs.connect(user).stake(1000n),(x,y)=>{a.equal(y.sum,1000n);a.equal(y.heldPrincipal-x.heldPrincipal,1000n);a.equal(x.userPrincipal-y.userPrincipal,1000n);});
             await kx('fund stream before optional reward becomes unavailable',{n:20000},()=>rt.transfer(bs.target,20000n),(x,y)=>{a.equal(x.rewardFunder-y.rewardFunder,20000n);a.equal(y.rewardHeld-x.rewardHeld,20000n);});
@@ -688,7 +690,7 @@ jobs:
             await kx('withdraw all principal while optional reward is unavailable',{principal:1000,earned:6000},()=>bs.connect(user).withdrawImmediate(1000n,who),(x,y)=>{a.equal(y.active,0n);a.equal(y.sum,0n);a.equal(y.heldPrincipal,0n);a.equal(y.userPrincipal-x.userPrincipal,1000n);a.equal(y.earned,6000n);a.equal(y.rewardHeld,12000n);});
             await kx('restore optional reward dependency',{},()=>rt.setUnavailable(false),(_,y)=>a.equal(y.unavailable,false));
             await p.send('evm_setNextBlockTimestamp',[Number(streamStart+3600n)]);
-            await kx('claim earned rewards and settle no-staker remainder',{user:6000,treasury:6000},()=>bs.connect(user).claimRewardsSelf(),(x,y)=>{a.equal(y.rewardUser-x.rewardUser,6000n);a.equal(y.rewardTreasury-x.rewardTreasury,6000n);a.equal(y.rewardHeld,0n);a.equal(y.rewardInfo[1],0n);});
+            await kx('claim earned rewards and settle no-staker remainder',{user:6000,admin:6000},()=>bs.connect(user).claimRewardsSelf(),(x,y)=>{a.equal(y.rewardUser-x.rewardUser,6000n);a.equal(y.rewardAdmin-x.rewardAdmin,6000n);a.equal(y.rewardTreasury,x.rewardTreasury);a.equal(y.rewardHeld,0n);a.equal(y.rewardInfo[1],0n);});
             ver.principalIsolation={status:'pass',elapsed:1800,principal:1000,earned:6000,final:await uState()};save();
 
             saveCoverage();
