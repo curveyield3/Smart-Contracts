@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
-import "./CurveYieldMorphoIRMsV6.sol";
+import "./CurveYieldTriggerMasterBase.sol";
 
 interface ICYMasterCompatibleSubIrm is ICYIrm {
     function MORPHO() external view returns (address);

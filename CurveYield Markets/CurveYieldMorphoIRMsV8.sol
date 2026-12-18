@@ -30,8 +30,9 @@ interface ICYMorpho {
 }
 
 interface ICYYieldSource {
-    function aprReady() external view returns (bool);
+    function rate() external view returns (uint256);
     function getAPR() external view returns (uint256);
+    function getAPY() external view returns (uint256);
 }
 
 /**
@@ -138,7 +139,7 @@ abstract contract CurveYieldIrmBase {
  *
  * Note: curveyield.dao may require a Brave Browser or an Unstoppable Domains browser plugin to use.
  */
-contract CurveYieldCollateralYieldIRMV3 is CurveYieldIrmBase, ICYIrm {
+contract CurveYieldCollateralYieldStreamingIRMV4 is CurveYieldIrmBase, ICYIrm {
     uint256 public constant MAX_MULTIPLIER = 10e18;
     uint256 public constant MAX_CONFIG_APR = 5e18;
     uint256 public constant MAX_YIELD_COST_MULTIPLIER = 5e18;
@@ -153,13 +154,13 @@ contract CurveYieldCollateralYieldIRMV3 is CurveYieldIrmBase, ICYIrm {
 
     address public owner;
     ICYYieldSource public immutable yieldVault;
-    uint256 public immutable fallbackCollateralApr;
+    uint256 public constant fallbackCollateralApr = 5e16;
+    enum YieldMode { PerSecond, AnnualAPR, AnnualAPY }
+    YieldMode public immutable yieldMode;
     uint256 public immutable maximumCollateralApr;
-    uint256 public immutable maximumBorrowApr; // V1 constructor range; output always <= 365%
+    uint256 public immutable maximumBorrowApr; // Output always <= 365%.
 
     mapping(bytes32 => Curve) public curves;
-    mapping(bytes32 => bool) public configured;
-    mapping(bytes32 => bool) public initialized;
     mapping(bytes32 => uint256) public cachedCollateralApr;
 
     event OwnershipTransferred(address indexed oldOwner, address indexed nextOwner);
@@ -173,14 +174,14 @@ contract CurveYieldCollateralYieldIRMV3 is CurveYieldIrmBase, ICYIrm {
 
     constructor(
         address morpho_, address owner_, address vault_,
-        uint256 fallbackApr_, uint256 collateralCap_, uint256 borrowCap_
+        YieldMode yieldMode_, uint256 collateralCap_, uint256 borrowCap_
     ) CurveYieldIrmBase(morpho_) {
         if (owner_ == address(0) || vault_.code.length == 0 ||
-            collateralCap_ > MAX_CONFIG_APR || fallbackApr_ > collateralCap_ ||
-            borrowCap_ == 0 || borrowCap_ > MAX_CONFIG_APR) revert InvalidParameter();
+            collateralCap_ > MAX_CONFIG_APR || collateralCap_ < fallbackCollateralApr ||
+            borrowCap_ == 0) revert InvalidParameter();
         owner = owner_;
         yieldVault = ICYYieldSource(vault_);
-        fallbackCollateralApr = fallbackApr_;
+        yieldMode = yieldMode_;
         maximumCollateralApr = collateralCap_;
         maximumBorrowApr = borrowCap_;
     }
@@ -193,6 +194,10 @@ contract CurveYieldCollateralYieldIRMV3 is CurveYieldIrmBase, ICYIrm {
         emit OwnershipTransferred(owner, nextOwner);
         owner = nextOwner;
     }
+
+    function configured(bytes32 id) public view returns (bool) { return curves[id].targetUtilization != 0; }
+
+    function initialized(bytes32 id) external view returns (bool) { return cachedCollateralApr[id] != 0; }
 
     function setCurve(CYMarketParams memory p, Curve memory c) external onlyOwner {
         _requireThisIrm(p);
@@ -207,53 +212,65 @@ contract CurveYieldCollateralYieldIRMV3 is CurveYieldIrmBase, ICYIrm {
         // without a curve may be configured if no borrowing occurred.
         CYMarket memory existing = ICYMorpho(MORPHO).market(id);
         if (existing.lastUpdate != 0) {
-            if (configured[id]) ICYMorpho(MORPHO).accrueInterest(p);
+            if (configured(id)) ICYMorpho(MORPHO).accrueInterest(p);
             else if (existing.totalBorrowAssets != 0 || existing.totalBorrowShares != 0)
                 revert InvalidParameter();
         }
         curves[id] = c;
-        configured[id] = true;
         emit CurveConfigured(id, c.minimumMultiplier, c.targetMultiplier, c.maximumMultiplier, c.targetUtilization, c.aprRebate);
     }
 
     function borrowRate(CYMarketParams memory p, CYMarket memory m) external override onlyMorpho returns (uint256) {
         bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        uint256 apr = initialized[id] ? cachedCollateralApr[id] : _readApr();
-        uint256 result = _rate(apr, curves[id], m);
+        Curve memory c = _configuredCurve(id);
+        uint256 apr = cachedCollateralApr[id];
         uint256 nextApr = _readApr();
         cachedCollateralApr[id] = nextApr;
-        initialized[id] = true;
         emit YieldObserved(id, nextApr);
-        return result;
+        return _rate(apr == 0 ? nextApr : apr, c, m);
     }
 
     function borrowRateView(CYMarketParams memory p, CYMarket memory m) external view override returns (uint256) {
         bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        return _rate(initialized[id] ? cachedCollateralApr[id] : _readApr(), curves[id], m);
+        Curve memory c = _configuredCurve(id);
+        uint256 apr = cachedCollateralApr[id];
+        return _rate(apr == 0 ? _readApr() : apr, c, m);
     }
 
     function liveBorrowRateView(CYMarketParams memory p, CYMarket memory m) external view returns (uint256) {
         bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        return _rate(_readApr(), curves[id], m);
+        Curve memory c = _configuredCurve(id);
+        return _rate(_readApr(), c, m);
     }
 
     function effectiveMultiplier(CYMarketParams memory p, CYMarket memory m) external view returns (uint256) {
         bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        return _multiplier(curves[id], _utilization(m));
+        return _multiplier(_configuredCurve(id), _utilization(m));
     }
 
-    function _readApr() internal view returns (uint256 result) {
-        result = fallbackCollateralApr;
-        try yieldVault.aprReady() returns (bool ready) {
-            if (ready) {
-                try yieldVault.getAPR() returns (uint256 measured) { result = measured; } catch {}
-            }
-        } catch {}
-        if (result > maximumCollateralApr) result = maximumCollateralApr;
+    function _configuredCurve(bytes32 id) internal view returns (Curve memory c) {
+        c = curves[id];
+        if (c.targetUtilization == 0) revert InvalidParameter();
+    }
+
+    /// @dev Single deployment-selected read. Annual APY is the quoted annual
+    /// yield base, not a conversion of compounded APY into simple APR.
+    /// The verified yield sources return zero when no observation is available.
+    function _readApr() internal view returns (uint256) {
+        YieldMode mode = yieldMode;
+        uint256 selector = uint32(mode == YieldMode.PerSecond ? ICYYieldSource.rate.selector :
+            mode == YieldMode.AnnualAPR ? ICYYieldSource.getAPR.selector : ICYYieldSource.getAPY.selector);
+        address vault = address(yieldVault);
+        uint256 measured;
+        assembly ("memory-safe") {
+            mstore(0, shl(224, selector))
+            let ok := staticcall(gas(), vault, 0, 4, 0, 32)
+            if and(ok, eq(returndatasize(), 32)) { measured := mload(0) }
+        }
+        if (measured == 0) return fallbackCollateralApr;
+        uint256 scale = mode == YieldMode.PerSecond ? SECONDS_PER_YEAR : 1;
+        uint256 cap = maximumCollateralApr;
+        return measured > cap / scale ? cap : measured * scale;
     }
 
     function _multiplier(Curve memory c, uint256 utilization) internal pure returns (uint256) {
@@ -322,7 +339,7 @@ contract CurveYieldEulerUtilizationIRMV3 is CurveYieldIrmBase, ICYIrm {
 
     address public owner;
     mapping(bytes32 => Curve) public curves;
-    mapping(bytes32 => bool) public configured;
+    function configured(bytes32 id) public view returns (bool) { return curves[id].targetUtilization != 0; }
 
     event CurveConfigured(
         bytes32 indexed id,
@@ -372,7 +389,7 @@ contract CurveYieldEulerUtilizationIRMV3 is CurveYieldIrmBase, ICYIrm {
         bytes32 id = _id(p);
         CYMarket memory existing = ICYMorpho(MORPHO).market(id);
         if (existing.lastUpdate != 0) {
-            if (configured[id]) {
+            if (configured(id)) {
                 ICYMorpho(MORPHO).accrueInterest(p);
             } else if (existing.totalBorrowAssets != 0 || existing.totalBorrowShares != 0) {
                 revert InvalidParameter();
@@ -380,7 +397,6 @@ contract CurveYieldEulerUtilizationIRMV3 is CurveYieldIrmBase, ICYIrm {
         }
 
         curves[id] = c;
-        configured[id] = true;
         emit CurveConfigured(
             id, c.minimumApr, c.targetApr, c.kinkApr, c.maximumApr,
             c.targetUtilization, c.kinkUtilization, c.curvature
@@ -403,17 +419,19 @@ contract CurveYieldEulerUtilizationIRMV3 is CurveYieldIrmBase, ICYIrm {
     function borrowAprView(CYMarketParams memory p, CYMarket memory m)
         external view returns (uint256)
     {
-        bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        return _apr(curves[id], _utilization(m));
+        return _borrowApr(p, m);
     }
 
     function _borrowRate(CYMarketParams memory p, CYMarket memory m)
         internal view returns (uint256)
     {
-        bytes32 id = _id(p);
-        if (!configured[id]) revert InvalidParameter();
-        return _toSpy(_apr(curves[id], _utilization(m)));
+        return _borrowApr(p, m) / SECONDS_PER_YEAR;
+    }
+
+    function _borrowApr(CYMarketParams memory p, CYMarket memory m) internal view returns (uint256) {
+        Curve memory c = curves[_id(p)];
+        if (c.targetUtilization == 0) revert InvalidParameter();
+        return _apr(c, _utilization(m));
     }
 
     function _apr(Curve memory c, uint256 utilization) internal pure returns (uint256) {
@@ -474,7 +492,7 @@ contract CurveYieldLinearUtilizationIRMV2 is CurveYieldIrmBase, ICYIrm {
 
     address public owner;
     mapping(bytes32 => Curve) public curves;
-    mapping(bytes32 => bool) public configured;
+    function configured(bytes32 id) public view returns (bool) { return curves[id].maximumUtilization != 0; }
 
     event CurveConfigured(
         bytes32 indexed marketId,
@@ -516,7 +534,7 @@ contract CurveYieldLinearUtilizationIRMV2 is CurveYieldIrmBase, ICYIrm {
         bytes32 marketId = _id(params);
         CYMarket memory existing = ICYMorpho(MORPHO).market(marketId);
         if (existing.lastUpdate != 0) {
-            if (configured[marketId]) {
+            if (configured(marketId)) {
                 ICYMorpho(MORPHO).accrueInterest(params);
             } else if (
                 existing.totalBorrowAssets != 0 || existing.totalBorrowShares != 0
@@ -526,7 +544,6 @@ contract CurveYieldLinearUtilizationIRMV2 is CurveYieldIrmBase, ICYIrm {
         }
 
         curves[marketId] = curve;
-        configured[marketId] = true;
         emit CurveConfigured(
             marketId, curve.minimumApr, curve.maximumApr, curve.maximumUtilization
         );
@@ -548,17 +565,19 @@ contract CurveYieldLinearUtilizationIRMV2 is CurveYieldIrmBase, ICYIrm {
     function borrowAprView(CYMarketParams memory params, CYMarket memory market)
         external view returns (uint256)
     {
-        bytes32 marketId = _id(params);
-        if (!configured[marketId]) revert InvalidParameter();
-        return _apr(curves[marketId], _utilization(market));
+        return _borrowApr(params, market);
     }
 
     function _borrowRate(CYMarketParams memory params, CYMarket memory market)
         internal view returns (uint256)
     {
-        bytes32 marketId = _id(params);
-        if (!configured[marketId]) revert InvalidParameter();
-        return _toSpy(_apr(curves[marketId], _utilization(market)));
+        return _borrowApr(params, market) / SECONDS_PER_YEAR;
+    }
+
+    function _borrowApr(CYMarketParams memory params, CYMarket memory market) internal view returns (uint256) {
+        Curve memory c = curves[_id(params)];
+        if (c.maximumUtilization == 0) revert InvalidParameter();
+        return _apr(c, _utilization(market));
     }
 
     function _apr(Curve memory curve, uint256 utilization)
@@ -608,7 +627,7 @@ contract CurveYieldImmutableStaticIRMV2 is CurveYieldIrmBase, ICYIrm {
     constructor(address morpho_, uint256 apr_) CurveYieldIrmBase(morpho_) {
         if (apr_ > HARD_MAX_APR) revert InvalidParameter();
         apr = apr_;
-        ratePerSecond = _toSpy(apr_);
+        ratePerSecond = apr_ / SECONDS_PER_YEAR;
     }
 
     function borrowRate(CYMarketParams memory, CYMarket memory) external view override onlyMorpho returns (uint256) {
@@ -668,7 +687,6 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
     struct PendingTarget {
         uint256 targetApr;
         uint256 executableAt;
-        bool active;
     }
 
     address public owner;
@@ -680,8 +698,14 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
     uint256 public immutable timelock;
     mapping(address => bool) public keepers;
     mapping(bytes32 => Ramp) public ramps;
-    mapping(bytes32 => bool) public configured;
-    mapping(bytes32 => PendingTarget) public pendingTargets;
+    mapping(bytes32 => PendingTarget) private _pendingTargets;
+
+    function configured(bytes32 id) public view returns (bool) { return ramps[id].startTime != 0; }
+
+    function pendingTargets(bytes32 id) external view returns (uint256 targetApr, uint256 executableAt, bool active) {
+        PendingTarget memory p = _pendingTargets[id];
+        return (p.targetApr, p.executableAt, p.executableAt != 0);
+    }
 
     event OwnershipTransferred(address indexed oldOwner, address indexed nextOwner);
     event KeeperUpdated(address indexed keeper, bool enabled);
@@ -759,7 +783,7 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
             revert InvalidParameter();
         bytes32 id = _id(p);
         uint256 executableAt = block.timestamp + timelock;
-        pendingTargets[id] = PendingTarget(targetApr_, executableAt, true);
+        _pendingTargets[id] = PendingTarget(targetApr_, executableAt);
         emit TargetRateQueued(id, targetApr_, executableAt);
     }
 
@@ -767,8 +791,8 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
     function cancelTargetRate(CYMarketParams memory p) external onlyOwner {
         _requireThisIrm(p);
         bytes32 id = _id(p);
-        if (!pendingTargets[id].active) revert NoPendingTarget();
-        delete pendingTargets[id];
+        if (_pendingTargets[id].executableAt == 0) revert NoPendingTarget();
+        delete _pendingTargets[id];
         emit TargetRateCancelled(id);
     }
 
@@ -783,8 +807,8 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
     {
         _requireThisIrm(p);
         bytes32 id = _id(p);
-        PendingTarget memory pending = pendingTargets[id];
-        if (!pending.active) revert NoPendingTarget();
+        PendingTarget memory pending = _pendingTargets[id];
+        if (pending.executableAt == 0) revert NoPendingTarget();
         if (block.timestamp < pending.executableAt) revert TimelockNotElapsed();
 
         _accrueExisting(p);
@@ -796,14 +820,11 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
         uint256 minimumDuration = delta == 0 ? 0 : shiftWindow;
         // Ceil(delta * oneDay / maxDailyShift), in WAD APR percentage points.
         // Configurable maxDailyShift may be 0.1%, 1%, 2%, ... up to 24% points.
-        uint256 byDailyLimit = delta == 0
-            ? 0
-            : (delta * 1 days + maximumAprChangePerDay - 1) / maximumAprChangePerDay;
+        uint256 byDailyLimit = (delta * 1 days + maximumAprChangePerDay - 1) / maximumAprChangePerDay;
         uint256 duration = minimumDuration >= byDailyLimit ? minimumDuration : byDailyLimit;
 
         ramps[id] = Ramp(startApr, pending.targetApr, block.timestamp, duration);
-        configured[id] = true;
-        delete pendingTargets[id];
+        delete _pendingTargets[id];
         emit TargetRateActivated(id, startApr, pending.targetApr, block.timestamp, duration);
     }
 
@@ -830,22 +851,23 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
         Ramp memory r = _ramp(_id(p));
         uint256 from = uint256(m.lastUpdate);
         uint256 now_ = block.timestamp;
-        if (from == 0 || from >= now_) return _toSpy(_current(r, now_));
+        if (from == 0 || from >= now_) return _current(r, now_) / SECONDS_PER_YEAR;
 
         // Average the APR across the exact interval. Necessary because Morpho
         // applies this returned rate to the entire interval since last accrual.
         uint256 area = _integral(r, now_) - _integral(r, from);
-        return _toSpy(area / (now_ - from));
+        return area / (now_ - from) / SECONDS_PER_YEAR;
     }
 
     function _ramp(bytes32 id) internal view returns (Ramp memory r) {
-        if (configured[id]) return ramps[id];
+        r = ramps[id];
+        if (r.startTime != 0) return r;
         return Ramp(initialApr, initialApr, 0, 0);
     }
 
     function _current(Ramp memory r, uint256 at) internal pure returns (uint256) {
         if (at <= r.startTime) return r.startApr;
-        if (r.duration == 0 || at - r.startTime >= r.duration) return r.targetApr;
+        if (at - r.startTime >= r.duration) return r.targetApr;
         uint256 delta = r.startApr > r.targetApr
             ? r.startApr - r.targetApr : r.targetApr - r.startApr;
         uint256 part = delta * (at - r.startTime) / r.duration;
@@ -859,7 +881,6 @@ contract CurveYieldGovernedStaticIRMV3 is CurveYieldIrmBase, ICYIrm {
         if (at <= r.startTime) return at * r.startApr;
         uint256 elapsed = at - r.startTime;
         uint256 base = r.startTime * r.startApr;
-        if (r.duration == 0) return base + elapsed * r.targetApr;
         if (elapsed >= r.duration) {
             uint256 rampArea = r.duration * (r.startApr + r.targetApr) / 2;
             return base + rampArea + (elapsed - r.duration) * r.targetApr;

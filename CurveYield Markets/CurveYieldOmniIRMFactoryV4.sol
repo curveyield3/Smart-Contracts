@@ -2,12 +2,13 @@
 pragma solidity ^0.8.19;
 
 import {
-    CurveYieldCollateralYieldIRMV4,
+    CurveYieldCollateralYieldStreamingIRMV4,
     CurveYieldEulerUtilizationIRMV3,
     CurveYieldLinearUtilizationIRMV2,
     CurveYieldImmutableStaticIRMV2,
     CurveYieldGovernedStaticIRMV3
 } from "./CurveYieldMorphoIRMsV8.sol";
+import {CurveYieldHistoricalCollateralYieldIRMV2} from "./CurveYieldHistoricalCollateralYieldIRMV2.sol";
 import {CurveYieldTriggerMasterIRMV3} from "./CurveYieldTriggerMasterIRMV3.sol";
 import {CurveYieldMorphoOwnerV3} from "./CurveYieldMorphoOwnerAndSplitterV5.sol";
 
@@ -48,9 +49,9 @@ contract CurveYieldIRMCreationCodeStoreV2 {
     }
 }
 
-/// @notice Standalone factory for six IRM templates, using the per-second collateral-yield template.
+/// @notice Standalone factory for seven IRM templates, using the per-second collateral-yield template.
 /// @dev No calls to or references to any previously deployed individual factories.
-///      Constructor installs six internal bytecode stores to keep factory runtime below EIP-170.
+///      Constructor installs seven internal bytecode stores to keep factory runtime below EIP-170.
 ///      A Safe-controlled one-time governance whitelist authorization of THIS factory is
 ///      necessary to enable direct-Morpho IRMs; child/master IRMs need no approval.
 /**
@@ -79,10 +80,10 @@ contract CurveYieldIRMCreationCodeStoreV2 {
  *
  * Note: curveyield.dao may require a Brave Browser or an Unstoppable Domains browser plugin to use.
  */
-contract CurveYieldOmniIRMFactoryV3 {
+contract CurveYieldOmniIRMFactoryV4 {
     address public immutable governance;
     address public immutable morpho;
-    address[6] private _creationCodeStores;
+    address[7] private _creationCodeStores;
 
     error InvalidGovernance();
     error InvalidTemplate();
@@ -105,10 +106,10 @@ contract CurveYieldOmniIRMFactoryV3 {
         governance = governance_;
         morpho = morpho_;
 
-        // All six stores are created here,
+        // All seven stores are created here,
         // so creation never depends on any other factory or administrator.
         _creationCodeStores[0] = address(new CurveYieldIRMCreationCodeStoreV2(
-            type(CurveYieldCollateralYieldIRMV4).creationCode
+            type(CurveYieldCollateralYieldStreamingIRMV4).creationCode
         ));
         _creationCodeStores[1] = address(new CurveYieldIRMCreationCodeStoreV2(
             type(CurveYieldEulerUtilizationIRMV3).creationCode
@@ -125,11 +126,14 @@ contract CurveYieldOmniIRMFactoryV3 {
         _creationCodeStores[5] = address(new CurveYieldIRMCreationCodeStoreV2(
             type(CurveYieldTriggerMasterIRMV3).creationCode
         ));
+        _creationCodeStores[6] = address(new CurveYieldIRMCreationCodeStoreV2(
+            type(CurveYieldHistoricalCollateralYieldIRMV2).creationCode
+        ));
     }
 
-    /// @notice Create any of the six IRM templates.
+    /// @notice Create any of the seven IRM templates.
     /// @param templateId 0=CollateralYield, 1=EulerUtilization, 2=LinearUtilization,
-    ///                   3=ImmutableStatic, 4=GovernedStatic, 5=TriggerMaster.
+    ///                   3=ImmutableStatic, 4=GovernedStatic, 5=TriggerMaster, 6=HistoricalCollateralYield.
     /// @param constructorArgs Exact abi.encode(...) of the selected IRM's constructor args,
     ///        template 0: (morpho, owner, vault, uint8 yieldMode, collateralCap, borrowCap),
     ///                        beginning with its target morpho_.
@@ -143,6 +147,7 @@ contract CurveYieldOmniIRMFactoryV3 {
         else if (templateId == 1 || templateId == 2 ||
                  templateId == 3 || templateId == 5) expectedLength = 64;
         else if (templateId == 4) expectedLength = 256;
+        else if (templateId == 6) expectedLength = 352;
         else revert InvalidTemplate();
 
         if (constructorArgs.length != expectedLength) revert InvalidConstructorArgs();
@@ -165,9 +170,9 @@ contract CurveYieldOmniIRMFactoryV3 {
         emit IrmCreated(templateId, irm, msg.sender, targetMorpho);
     }
 
-    /// @notice Read-only metadata for the six automatically created bytecode stores.
+    /// @notice Read-only metadata for the seven automatically created bytecode stores.
     function creationCodeStore(uint8 templateId) external view returns (address) {
-        if (templateId > 5) revert InvalidTemplate();
+        if (templateId > 6) revert InvalidTemplate();
         return _creationCodeStores[templateId];
     }
 }
