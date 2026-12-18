@@ -129,6 +129,8 @@ jobs:
             reports.push(report);
           }
           fs.writeFileSync('out/compile-report.json',JSON.stringify(reports,null,2));
+          const coverage=targets.map(([source,contract])=>({source,contract,functions:output.contracts[source][contract].abi.filter(x=>x.type==='function').map(f=>({signature:f.name+'('+f.inputs.map(i=>i.type+(i.components?' '+i.components.map(c=>c.type).join(','):'')).join(',')+')',mutability:f.stateMutability,status:'not run'})),selectors:output.contracts[source][contract].evm.methodIdentifiers}));
+          fs.writeFileSync('out/fork-coverage-inventory.json',JSON.stringify(coverage,null,2));
           const summary={sourceCommit:process.env.GITHUB_SHA,contracts:reports.length,totalRuntimeBytes:reports.reduce((sum,x)=>sum+x.runtimeBytes,0),reports};
           fs.writeFileSync('out/runtime-summary.json',JSON.stringify(summary,null,2));
           console.log(JSON.stringify(summary,null,2));
