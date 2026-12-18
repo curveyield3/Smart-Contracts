@@ -72,7 +72,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     uint256 private listingId;
     ICurveYieldVlSDTToken private CYVLSDT;
 
-    address private treasuryReceiver;
+    address private _reservedAddress; // Keep existing UUPS storage slots stable.
     address private cyvlSdtPoLContract;
     uint16 private poLDepositShareBps;
     address private revenueStaking;
@@ -102,8 +102,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     error InvalidFeeDistributor();
 
     event AddressesConfigured(address indexed staking, address indexed merchant, address indexed marketplace,
-        address treasury, address daoDelegate, bool marketplaceApproved);
-    event TreasuryReceiverSet(address indexed prior, address indexed next);
+        address daoDelegate, bool marketplaceApproved);
     event PoLDepositShareSet(uint16 shareBps, address indexed recipient);
     event PoLDepositSent(uint256 amount);
     event StakeSdtRewardsBpsSet(uint16 share);
@@ -123,7 +122,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     }
 
     function initialize(
-        address initialOwner_, address initialTreasuryReceiver_, address sdt_, address vlSdt_,
+        address initialOwner_, address sdt_, address vlSdt_,
         address vlBoost_, address stakeDaoRouter_, address vlSdtFeeDistributorUsdc_,
         address vlSdtFeeDistributorSdt_, address boostMarketplace_, address cyvlSdt_
     ) external initializer {
@@ -131,7 +130,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         __Ownable2Step_init();
         __ReentrancyGuard_init();
         __UUPSUpgradeable_init();
-        if (initialOwner_ == address(0) || initialTreasuryReceiver_ == address(0)
+        if (initialOwner_ == address(0)
             || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
             || stakeDaoRouter_ == address(0) || vlSdtFeeDistributorUsdc_ == address(0)
             || vlSdtFeeDistributorSdt_ == address(0) || boostMarketplace_ == address(0)
@@ -139,7 +138,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         address usdcRewardToken = IFeeDistributor(vlSdtFeeDistributorUsdc_).REWARD_TOKEN();
         if (usdcRewardToken == address(0) || IFeeDistributor(vlSdtFeeDistributorSdt_).REWARD_TOKEN() != sdt_)
             revert InvalidFeeDistributor();
-        treasuryReceiver = initialTreasuryReceiver_;
         SDT = IERC20(sdt_);
         USDC_REWARD_TOKEN = IERC20(usdcRewardToken);
         VLSDT = IVlSDT(vlSdt_);
@@ -151,7 +149,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         CYVLSDT = ICurveYieldVlSDTToken(cyvlSdt_);
         // This approval is set once from the initialized proxy, not from the implementation.
         SDT.forceApprove(vlSdt_, type(uint256).max);
-        emit TreasuryReceiverSet(address(0), initialTreasuryReceiver_);
     }
 
     function _authorizeUpgrade(address) internal override onlyOwner {}
@@ -159,10 +156,10 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     modifier configured() { if (!systemConfigured) revert NotConfigured(); _; }
 
     /// @notice Initial configuration and subsequent address updates share one path.
-    function configureAddresses(address staking, address merchant, address treasury,
+    function configureAddresses(address staking, address merchant,
         address marketplace, bool approved, address daoDelegate) external onlyOwner nonReentrant {
         if (daoDelegate != address(0) && daoDelegate == merchant) revert InvalidBoostLane();
-        if (treasury == address(0) || marketplace == address(0)) revert ZeroAddress();
+        if (marketplace == address(0)) revert ZeroAddress();
         if (!systemConfigured) {
             if (staking == address(0) || merchant == address(0)) revert ZeroAddress();
             systemConfigured = true;
@@ -170,7 +167,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         revenueStaking = staking;
         boostMerchant = merchant;
         if (daoDelegation != daoDelegate) daoDelegation = daoDelegate;
-        treasuryReceiver = treasury;
         address previousMarket = address(BOOST_MARKETPLACE);
         if (!approved || previousMarket != marketplace) _cancelListing();
         if (previousMarket != marketplace) {
@@ -179,7 +175,7 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         }
         if (VLBOOST.isOperator(address(this), marketplace) != approved)
             VLBOOST.setOperator(marketplace, approved);
-        emit AddressesConfigured(staking, merchant, marketplace, treasury, daoDelegate, approved);
+        emit AddressesConfigured(staking, merchant, marketplace, daoDelegate, approved);
     }
 
     function setPoLDepositShare(uint16 shareBps, address recipient) external onlyOwner {
@@ -286,7 +282,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         address sdtDistributor;
         address usdcDistributor;
         address token;
-        address treasury;
         address polRecipient;
         uint16 polDepositShareBps;
         address staking;
@@ -302,7 +297,6 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         c.sdtDistributor = address(VLSDT_FEE_DISTRIBUTOR_SDT);
         c.usdcDistributor = address(VLSDT_FEE_DISTRIBUTOR_USDC);
         c.token = address(CYVLSDT);
-        c.treasury = treasuryReceiver;
         c.polRecipient = cyvlSdtPoLContract;
         c.polDepositShareBps = poLDepositShareBps;
         c.staking = revenueStaking;

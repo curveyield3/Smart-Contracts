@@ -70,11 +70,15 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     DelegationConfig[] private schedule;
     mapping(uint256 => uint256) private delegationExpiry;
 
-    struct RateOverride { uint96 minimum; uint96 maximum; bool enabled; }
-    RateOverride public rateOverride;
+    // One slot: minimum, maximum, enabled.
+    uint256 private rateOverridePacked;
+
+    function rateOverride() external view returns (uint96 minimum, uint96 maximum, bool enabled) {
+        uint256 packed = rateOverridePacked;
+        return (uint96(packed), uint96(packed >> 96), packed >> 192 != 0);
+    }
 
     struct SaleState {
-        IBoostMarketplace market;
         uint256 cap;
         uint256 available;
         uint256 baseRate;
@@ -138,7 +142,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     /// @notice Override weekly prices per whole vlBoost, in raw six-decimal USDC units.
     function setRateOverride(uint96 minimum, uint96 maximum, bool enabled) external onlyOwner nonReentrant {
         if (enabled && (maximum == 0 || minimum > maximum)) revert InvalidPriceRange();
-        rateOverride = RateOverride(minimum, maximum, enabled);
+        rateOverridePacked = uint256(minimum) | (uint256(maximum) << 96) | (uint256(enabled ? 1 : 0) << 192);
         // Retire old public quotes without depending on a fresh Aladdin checkpoint.
         (, uint256 listingId, address merchant,) = LOCKER.marketState();
         if (listingId != 0 && merchant == address(this)) LOCKER.syncListing(0, 0);
@@ -183,8 +187,11 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     function _rateRange(IBoostMarketplace marketplace) private view returns (uint256 price, uint256 spread) {
-        RateOverride memory custom = rateOverride;
-        if (custom.enabled) return (custom.minimum, custom.maximum - custom.minimum);
+        uint256 custom = rateOverridePacked;
+        if (custom >> 192 != 0) {
+            uint256 low = uint96(custom);
+            return (low, uint256(uint96(custom >> 96)) - low);
+        }
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
         uint256 fee = marketplace.feeBps();
@@ -197,8 +204,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     function _saleState() private view returns (SaleState memory state) {
         address marketplace;
         (marketplace,state.cap,state.available,state.listingId) = LOCKER.merchantSaleState();
-        state.market = IBoostMarketplace(marketplace);
-        if (state.available != 0) (state.baseRate, state.rateSpread) = _rateRange(state.market);
+        if (state.available != 0) (state.baseRate, state.rateSpread) = _rateRange(IBoostMarketplace(marketplace));
     }
 
     function _price(SaleState memory state, uint256 amount) private pure returns (uint256) {

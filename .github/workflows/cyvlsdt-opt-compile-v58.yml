@@ -65,20 +65,20 @@ jobs:
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/ICurveYield.sol" contracts/interfaces/ICurveYield.sol
           cp "$GITHUB_WORKSPACE/cyvlSDT/optimization-v58/contracts/interfaces/IStakeDao.sol" contracts/interfaces/IStakeDao.sol
           sha256sum -c <<'EOF'
-          b29e65254a5fc3cc6ec7c04f7ff1c3e86c3c529b8875627121cc7a8cb5b3727d  contracts/CurveYieldPoLSafeModule.sol
           7ea08a7de4162809a486ca96fdb5f40ded2e5fb7c543b682b09e57e8960ab9bc  contracts/CurveYieldPoLSafeOwner.sol
           1ae6bae1264086b1d488bed26216d5180cd86c58db197c9542ed765f5c633c45  contracts/CurveYieldRevenueStrategyV8.sol
-          c319273b57bad8885bfcb189f4c23028c2e8bf289ade93c455178649f8ad00f7  contracts/CurveYieldPoLHarvestModule.sol
           ccb6b012acaca5ee81a6553c21262d465e0b28efedc8aa14812badc9afc45de4  contracts/CurveYieldVlSDTToken.sol
           072b4e078a5226b6f27adbcd2086077b375f990ac23beef42e3b9aebbbef223a  contracts/CurveYieldVlSDTDaoDelegation.sol
           6c04963c9f7e3b3c479083f265c18c5bbbe2f14091f5563d2f06577909df6bc2  contracts/interfaces/ICurveYield.sol
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
+          test "$(git hash-object contracts/CurveYieldPoLSafeModule.sol)" = c43aaea2c68a9eb2f4a625f1030c931cfdeea411
+          test "$(git hash-object contracts/CurveYieldPoLHarvestModule.sol)" = 69e6f7d1d6e73635a87a53dd72633ab23648b8eb
           test "$(git hash-object contracts/CurveYieldVaultV9cyvlSDT.sol)" = ee7c40bf8dceec265d74b86daf5fd323ea5edfc5
-          test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = 33ac5b83ab0c8cd6692160d679c6e57cfac78ce6
+          test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = dfb92136286f169b6a33713e050e929e7ccb3646
           test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 2e7ed0262f87e93e638a84c5faeaaea13653b10c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
-          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 620b933bcd2ba3c6c2d7deccb1d92b6b4737e93d
+          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = 5d115e37b211c88103911eaa9dff6047ab307380
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -126,7 +126,7 @@ jobs:
               const selectors=a.evm.methodIdentifiers;
               for(const n of ['migrateLocker(bool)','migrationWithdrawal(uint256,uint8)','migrationRequests(address,uint8)','migrationState()'])
                 if(n in selectors) throw Error('Old migration method present: '+n);
-              for(const n of ['initialize(address,address,address,address,address,address,address,address,address,address)','upgradeToAndCall(address,bytes)','proxiableUUID()'])
+              for(const n of ['initialize(address,address,address,address,address,address,address,address,address)','upgradeToAndCall(address,bytes)','proxiableUUID()'])
                 if(!(n in selectors)) throw Error('Expected upgrade ABI missing: '+n);
             }
             if(expected[name] && (report.reads!==expected[name][0] || report.writes!==expected[name][1]))
@@ -180,6 +180,27 @@ jobs:
             a.ok(report.saved.runtime>0);
             report.status='pass';save();console.log(JSON.stringify(report,null,2));
           } catch(e) {report.status='failed';report.error=e.stack;save();throw e;}
+          JS
+      - name: Check Locker proxy slot continuity against the previous release
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gross-nav"
+          git -C "$GITHUB_WORKSPACE" show 450e2b123b16436f33b18e360940a8250b653115:cyvlSDT/optimization-v58/contracts/CurveYieldVlSDTLocker.sol > "$RUNNER_TEMP/locker-before.sol"
+          test "$(git hash-object "$RUNNER_TEMP/locker-before.sol")" = b7540bdf9535041b4c10aab8b5df956de525e37f
+          node <<'JS'
+          const fs=require('node:fs'),solc=require('solc'),a=require('node:assert/strict');
+          const name='CurveYieldVlSDTLocker',file='contracts/'+name+'.sol';
+          const read=f=>JSON.parse(fs.readFileSync(f));
+          const p=read('out/standard-input.json'), after=read('out/'+name+'-artifact.json').storageLayout;
+          p.sources[file].content=fs.readFileSync(process.env.RUNNER_TEMP+'/locker-before.sol','utf8');
+          p.settings.outputSelection={[file]:{[name]:['storageLayout']}};
+          const r=JSON.parse(solc.compile(JSON.stringify(p)));a.ok(!r.errors?.some(x=>x.severity==='error'),JSON.stringify(r.errors));
+          const before=r.contracts[file][name].storageLayout;
+          const slots=x=>x.storage.map(s=>[s.label==='treasuryReceiver'?'_reservedAddress':s.label,s.slot,s.offset,x.types[s.type].label]);
+          const result={baseline:'450e2b123b16436f33b18e360940a8250b653115',candidate:process.env.GITHUB_SHA,expected:slots(before),observed:slots(after),status:'pending'};
+          try{a.deepEqual(result.observed,result.expected);result.status='pass';}finally{fs.writeFileSync('out/locker-storage-continuity.json',JSON.stringify(result,null,2));}
           JS
       - uses: foundry-rs/foundry-toolchain@v1
         with:
@@ -323,7 +344,7 @@ jobs:
             const d=async(n,a_,args=[])=>{ver.stage='deploy '+n;save();const factory=new E.ContractFactory(a_.abi,'0x'+a_.evm.bytecode.object,own);const tx=await factory.getDeployTransaction(...args);ver.deployContext={label:n,constructorArgs:args,creationHash:E.keccak256(tx.data),creationLength:E.dataLength(tx.data),sender:E.getAddress(await own.getAddress()),nonce:await p.send('eth_getTransactionCount',[await own.getAddress(),'pending'])};save();const c=await factory.deploy(...args,{gasLimit:12_000_000n});ver.deployContext.hash=c.deploymentTransaction().hash;save();const r=await c.deploymentTransaction().wait(1,22000);a.equal(r.status,1);const address=await c.getAddress(),code=await p.getCode(address);targets.set(address.toLowerCase(),{name:n,abi:a_.abi});a.notEqual(code,'0x');ver.actions.push({label:ver.stage,expected:'contract mined and executable',after:{address,codeHash:E.keccak256(code)},receipt:{hash:r.hash,block:r.blockNumber,gas:r.gasUsed,status:r.status}});save();return c};
             const sdt=await d('fixture SDT',mock('FixtureERC20')),usdc=await d('fixture USDC',mock('FixtureERC20')),native=await d('fixture native stake and operator',mock('FixtureNative'),[await sdt.getAddress()]),fdS=await d('fixture SDT distributor',mock('FixtureDistributor'),[await sdt.getAddress()]),fdU=await d('fixture USDC distributor',mock('FixtureDistributor'),[await usdc.getAddress()]);
             const token=await d('cyvlSDT token',compiled('CurveYieldVlSDTToken'),[owner]), li=await d('Locker implementation',compiled('CurveYieldVlSDTLocker'));
-            const init=[owner,treasury,await sdt.getAddress(),await native.getAddress(),await native.getAddress(),market,await fdU.getAddress(),await fdS.getAddress(),market,await token.getAddress()];
+            const init=[owner,await sdt.getAddress(),await native.getAddress(),await native.getAddress(),market,await fdU.getAddress(),await fdS.getAddress(),market,await token.getAddress()];
             await a.rejects(()=>li.initialize.staticCall(...init),e=>e.code==='CALL_EXCEPTION');
             const proxy=await d('Locker ERC1967 proxy',compiled('ERC1967Proxy'),[await li.getAddress(),li.interface.encodeFunctionData('initialize',init)]);
             const locker=new E.Contract(await proxy.getAddress(),compiled('CurveYieldVlSDTLocker').abi,own), la=await locker.getAddress();
@@ -333,7 +354,7 @@ jobs:
             const reject=async(l,act)=>{const x=await state();await a.rejects(act,e=>e.code==='CALL_EXCEPTION');const y=await state();a.deepEqual(x,y);ver.actions.push({label:l,expected:'revert with unchanged state; preflight only',before:x,after:y,status:'pass'});save();};
             await reject('not configured deposit',()=>locker.connect(user).deposit.staticCall(1n,who));await reject('proxy cannot initialize twice',()=>locker.initialize.staticCall(...init));
             await step('bind token Locker once',{locker:la},()=>token.setLocker(la),(o,b)=>a.equal(b.tokenLocker,la));
-            await step('configure Locker addresses',{configured:true,operator:false},()=>locker.configureAddresses(treasury,otherReceiver,treasury,market,false,E.ZeroAddress),(o,b)=>{a.equal(b.configured,true);a.equal(b.marketOperator,false)});
+            await step('configure Locker addresses',{configured:true,operator:false},()=>locker.configureAddresses(treasury,otherReceiver,market,false,E.ZeroAddress),(o,b)=>{a.equal(b.configured,true);a.equal(b.marketOperator,false)});
             const fund=1234500n;await step('fund fixture user',{amount:fund},()=>sdt.transfer(who,fund),(o,b)=>{a.equal(b.holderCash-o.holderCash,fund);a.equal(o.ownerCash-b.ownerCash,fund)});
             await step('approve exact fixture funds',{amount:fund},()=>sdt.connect(user).approve(la,fund),(o,b)=>a.equal(b.allowance,fund));
             await reject('nonowner cannot change 40% cap setting',()=>locker.connect(user).setPoLDepositShare.staticCall(4000,recipient));
@@ -399,7 +420,7 @@ jobs:
               await stStep('approve principal '+who2,{U},()=>token.connect(u).approve(sa,U));
               await stStep('stake principal '+who2,{U},()=>stk.connect(u).stake(U),(x,y)=>{a.equal(y.sum-x.sum,U);a.equal(y.receipt-x.receipt,U);});
             }
-            await stStep('route Locker SDT rewards to real staking',{staking:sa},()=>locker.configureAddresses(sa,otherReceiver,treasury,market,false,E.ZeroAddress),(_,y)=>a.equal(y.sum,2n*U));
+            await stStep('route Locker SDT rewards to real staking',{staking:sa},()=>locker.configureAddresses(sa,otherReceiver,market,false,E.ZeroAddress),(_,y)=>a.equal(y.sum,2n*U));
             await stStep('compound all Locker SDT rewards',{bps:1000},()=>locker.setStakeSdtRewardsBps(1000));
             await stStep('fund Locker SDT revenue',{amount:1003n},()=>sdt.transfer(la,1003n));
             await stStep('mint compounded cyvlSDT directly to staking',{amount:1003n},()=>locker.forwardRevenue(),(x,y)=>{a.equal(y.receipt-x.receipt,1003n);a.equal(y.lockerStake-x.lockerStake,1003n);a.equal(y.sum,x.sum);});
@@ -478,7 +499,7 @@ jobs:
             const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:(await mod.getPermission(token.target,approvalSig)).toArray(true),safeAllowance:await token.allowance(safeAddress,sa),recoveryPending:await recovery.pendingOwner(),recoveryReady:await recovery.readyAt(),feeReceiver:await vault.adminFeeReceiver(),pendingFeeReceiver:await vault.pendingAdminFeeReceiver(),feeReceiverReady:await vault.adminFeeReceiverChangeReadyAt(),stakingWant:await token.balanceOf(sa),ownerWant:await token.balanceOf(owner),nativeStake:await native.balanceOf(la),lockerSdt:await sdt.balanceOf(la),safeSdt:await sdt.balanceOf(safeAddress),distributorSdt:await sdt.balanceOf(fdS.target),distributorReceipt:await token.balanceOf(harvest.target),safeLockerAllowance:await sdt.allowance(safeAddress,la),totalReceipt:await token.totalSupply(),userSdt:await sdt.balanceOf(who),polSdt:await sdt.balanceOf(recipient),userActive:await stk.activeBalance(who),paused:await strat.paused(),converterOutput:(await stk.usdcRewardConversion())[0],rewardStakeBps:await locker.stakeSdtRewardsBps(),polBps:(await locker.lockerConfig()).polDepositShareBps,bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
             const suiteStep=async(label,expected,send,check)=>{failureSnapshot=suiteState;ver.stage=label;save();const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();};
             const suiteReject=async(label,call)=>{failureSnapshot=suiteState;ver.stage=label;const before=await suiteState();let rejected;await a.rejects(call,e=>{rejected={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION'});const after=await suiteState();a.deepEqual(before,after);ver.actions.push({label,before,after,rejected,expected:'reject without changing tracked state',status:'pass'});save();};
-            await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,treasury,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
+            await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
             await suiteReject('reject nonowner recovery scheduling',()=>recovery.connect(user).addOwner.staticCall(owner));
             await suiteStep('schedule Safe owner recovery',{delay:60n},()=>recovery.addOwner(owner),(x,y)=>a.deepEqual(x.safeOwners,y.safeOwners));
             await suiteStep('cancel pending Safe ownership change',{pending:E.ZeroAddress},()=>recovery.cancelOwnershipTransfer(),(_,y)=>{a.equal(y.recoveryPending,E.ZeroAddress);a.equal(y.recoveryReady,0n);});
@@ -595,7 +616,7 @@ jobs:
             const bd=await d('native boost ABI fixture',mock('FixtureDelegations'));
             const fdActual=await d('real USDC distributor metadata fixture',mock('FixtureDistributor'),[USDC]);
             const coin=await d('commercial cyvlSDT receipt',compiled('CurveYieldVlSDTToken'),[owner]);
-            const ci=[owner,treasury,sdt.target,native.target,bd.target,market,fdActual.target,fdS.target,bm.target,coin.target];
+            const ci=[owner,sdt.target,native.target,bd.target,market,fdActual.target,fdS.target,bm.target,coin.target];
             const cp=await d('commercial Locker ERC1967 proxy',compiled('ERC1967Proxy'),[li.target,li.interface.encodeFunctionData('initialize',ci)]);
             const cl=new E.Contract(cp.target,li.interface,own);
             targets.set(cl.target.toLowerCase(),{name:'commercial Locker via ERC1967 proxy',abi:compiled('CurveYieldVlSDTLocker').abi});
@@ -613,7 +634,7 @@ jobs:
               await a.rejects(call,e=>{it.error={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION';});it.after=await mstate();a.deepEqual(it.after,it.before);it.status='pass';save();
             };
             await ms('set commercial Locker on receipt token',{locker:cl.target},()=>coin.setLocker(cl.target),(_,y)=>a.equal(y.tokenLocker,cl.target));
-            await ms('wire exact Merchant and Dao to Locker',{merchant:cm.target,dao:cd.target,market:bm.target},()=>cl.configureAddresses(treasury,cm.target,treasury,bm.target,true,cd.target),(_,y)=>{a.equal(y.lockerMarket[2],cm.target);a.equal(y.marketOperator,true);});
+            await ms('wire exact Merchant and Dao to Locker',{merchant:cm.target,dao:cd.target,market:bm.target},()=>cl.configureAddresses(treasury,cm.target,bm.target,true,cd.target),(_,y)=>{a.equal(y.lockerMarket[2],cm.target);a.equal(y.marketOperator,true);});
             const power=E.parseEther('1000');
             await ms('authorize commercial SDT deposit',{power},()=>sdt.approve(cl.target,power),(_,y)=>a.equal(y.sdtAllowance,power));
             await ms('stake commercial SDT and mint receipts',{power},()=>cl.deposit(power,owner),(x,y)=>{a.equal(x.ownerSdt-y.ownerSdt,power);a.equal(y.stakeSdt-x.stakeSdt,power);a.equal(y.receiptSupply-x.receiptSupply,power);a.equal(y.native,power);});
@@ -646,7 +667,8 @@ jobs:
             await p.send('evm_setNextBlockTimestamp',[Number(expiry)]);
             await p.send('evm_mine',[]);
             const exp=await mstate();a.equal(exp.delegated,0n);a.equal(exp.daoLane[2],quota);a.equal(exp.merchantLane[2],m0.merchantLane[2]);
-            const healthyRate=await cm.salePricePerWeek();
+            const healthyRate=await cm.salePricePerWeek(), benchmarkBoost=E.parseEther('1');
+            const standardQuoteGas=await cm.quoteLease.estimateGas(benchmarkBoost,1);
             const unavailableCode='0x'+mock('FixtureUnavailableAladdin').evm.deployedBytecode.object;
             await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
             await mr('standard pricing rejects unavailable Aladdin epoch',()=>cm.salePricePerWeek());
@@ -655,13 +677,22 @@ jobs:
             a.equal(await cm.salePricePerWeek(),1_000_000n);
             const customCap=(await cl.boostCapacity(1))[0],full=await cm.quoteLease(customCap,1), customAmount=customCap/2n, middle=await cm.quoteLease(customAmount,1);
             a.equal(full.pricePerWeek,4_000_000n);a.equal(middle.pricePerWeek,1_750_000n);
+            const customQuoteGas=await cm.quoteLease.estimateGas(benchmarkBoost,1);
+            const customQuote=await cm.quoteLease(benchmarkBoost,1);
+            const customDeadline=BigInt((await p.getBlock('latest')).timestamp)+3600n;
+            await ms('settle a paid custom-priced lease while Aladdin is unavailable',{boost:benchmarkBoost,rate:customQuote.pricePerWeek,maxPayment:customQuote.totalPayment},()=>cm.connect(user).leaseBoost(benchmarkBoost,1,recipient,customQuote.totalPayment,customDeadline),(x,y,rec)=>{
+              const event=rec.logs.filter(z=>z.address===cm.target).map(z=>{try{return cm.interface.parseLog(z);}catch{return null;}}).find(z=>z?.name==='DirectLease');
+              a.ok(event);a.equal(event.args.pricePerWeek,customQuote.pricePerWeek);a.ok(event.args.payment>0n&&event.args.payment<=customQuote.totalPayment);
+              a.equal(x.buyerUSDC-y.buyerUSDC,event.args.payment);a.equal(y.recipientUSDC-x.recipientUSDC,event.args.payment);
+              a.equal(y.delegated-x.delegated,benchmarkBoost);
+            });
             await ms('publish a marketplace listing under active custom rates',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.ok(y.marketCommitted>0n);});
             await ms('changing override clears the old public quote',{min:1_100_000,max:4_100_000},()=>cm.setRateOverride(1_100_000,4_100_000,true),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
             await ms('disable override without requiring Aladdin to respond',{enabled:false},()=>cm.setRateOverride(0,0,false),(_,y)=>a.equal(y.overridePolicy[2],false));
             await mr('disabled override restores the original Aladdin dependency',()=>cm.salePricePerWeek());
             await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureAladdinRead').evm.deployedBytecode.object]);
             a.equal(await cm.salePricePerWeek(),healthyRate);
-            ver.merchantRateOverride={status:'pass',healthyRate,half:middle.pricePerWeek,full:full.pricePerWeek,aladdinUnavailable: true,after:await mstate()};save();
+            ver.merchantRateOverride={status:'pass',healthyRate,half:middle.pricePerWeek,full:full.pricePerWeek,standardQuoteGas,customQuoteGas,aladdinUnavailable: true,after:await mstate()};save();
             ver.commercialCompleted={snapshot: snap,expiredAt: expiry,afterExpiry:exp};
             a.equal(await p.send('evm_revert',[snap]),true);
             a.equal(E.keccak256(await p.getCode(exactAladdin)),oldAladdinCode);

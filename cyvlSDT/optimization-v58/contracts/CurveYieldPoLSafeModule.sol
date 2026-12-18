@@ -11,7 +11,7 @@ interface IPoLSafeModuleAccount {
         external returns (bool success, bytes memory returnData);
 }
 
-/// @notice Timelocked, scoped treasury execution; all assets remain in the Safe.
+/// @notice Timelocked, scoped PoL execution; all assets remain in the Safe.
 /// @dev Policies constrain static ABI words, not the semantics of arbitrary nested calldata.
 ///      Approve only reviewed functions whose complete asset and authority effects are known.
 contract CurveYieldPoLSafeModule {
@@ -165,7 +165,7 @@ contract CurveYieldPoLSafeModule {
     /// @notice Schedule an exact reward-claim batch and its conversion tokens for one distributor.
     /// @dev Revocation is immediate. The distributor is part of the recipe hash; public callers
     ///      cannot invoke a recipe directly or redirect minted tokens. Every claim must also
-    ///      satisfy the live treasury permission at execution time.
+    ///      satisfy the live Safe permission at execution time.
     function setHarvestRecipe(address distributor, Claim[] calldata claims, address[] calldata rewards)
         external onlyGovernance
     {
