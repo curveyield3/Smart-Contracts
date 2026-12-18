@@ -47,9 +47,9 @@ interface IFXNBoostPaymentReader {
 }
 
 /// @notice Lease economics and native checkpoint confirmation. No token custody or boost-grant authority.
-/// @dev Abstract until excess-duration policy is finalized. The immutable
-/// verifier must authenticate epoch-opening data before calling recordRates; this is NOT a proof verifier.
-abstract contract FXNBoostAccountant {
+/// @dev The immutable verifier must authenticate epoch-opening data before calling recordRates.
+/// Sampled excess accounting uses observed balances, not a reconstruction of continuous exposure.
+contract FXNBoostAccountant {
     uint256 private constant WAD = 1e18;
     uint256 private constant WEEK = 1 weeks;
     uint256 private constant HISTORY = 16;
@@ -117,6 +117,7 @@ abstract contract FXNBoostAccountant {
         uint64 through;
         uint64 observedAt;
         uint64 preleaseWorkingBalanceRate; // WAD fraction; zero if no initial LP.
+        uint64 excessSegmentStart;
         uint256 deposited;
         uint256 rent;
         uint256 excess;
@@ -170,6 +171,7 @@ abstract contract FXNBoostAccountant {
     event Opened(uint256 indexed id, address indexed gauge, address indexed beneficiary, uint256 allocation);
     event Reconciled(uint256 indexed id, uint64 through, uint256 rent, uint256 excess);
     event Observed(uint256 indexed id, uint256 deposited, uint8 liquidationReason);
+    event ExcessAccrued(uint256 indexed id, uint64 from, uint64 through, uint256 sampledLP, uint256 chargedFXN);
     event Closed(uint256 indexed id, uint256 due, uint256 credit, uint256 excess, uint8 reason);
     event Collected(uint256 indexed id);
 
@@ -261,6 +263,7 @@ abstract contract FXNBoostAccountant {
         l.terms = t;
         l.through = t.start;
         l.observedAt = t.start;
+        l.excessSegmentStart = t.start;
         IFXNBoostSnapshotGauge g = IFXNBoostSnapshotGauge(t.gauge);
         uint256 deposited = g.balanceOf(t.beneficiary);
         l.deposited = deposited;
@@ -334,9 +337,7 @@ abstract contract FXNBoostAccountant {
         if (l.terms.customer == address(0)) revert InvalidTerms();
         _accrue(id, l);
         if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
-        l.deposited = IFxnGauge(l.terms.gauge).balanceOf(l.terms.beneficiary);
-        l.observedAt = uint64(block.timestamp);
-        excessLP = l.deposited > l.terms.allocation ? l.deposited - l.terms.allocation : 0;
+        excessLP = _observeExcess(id, l);
         (reason,) = _reason(l, ESCROW.bookkeeping(id));
         emit Observed(id, l.deposited, reason);
     }
@@ -350,6 +351,7 @@ abstract contract FXNBoostAccountant {
         if (l.terms.customer == address(0) || refundBps < 7000 || refundBps > 10_000) revert InvalidTerms();
         _accrue(id, l);
         if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+        _observeExcess(id, l);
         r = ESCROW.bookkeeping(id);
         if (r.depositor != l.terms.customer) revert InvalidTerms();
         uint256 paid = r.paidFXN;
@@ -411,9 +413,9 @@ abstract contract FXNBoostAccountant {
         uint256 from = l.through;
         uint256 end = Math.min(Math.min(block.timestamp, t.end), uint256(histories[t.gauge].latestPlusOne) * WEEK);
         if (from >= end) return;
+        uint256 dependencyBefore = Math.min(from, l.observedAt);
         uint256 cursor = from;
         uint256 rent;
-        uint256 excess;
         for (; cursor < end;) {
             uint256 epoch = cursor / WEEK;
             uint256 origin = Math.max(t.start, epoch * WEEK);
@@ -422,19 +424,12 @@ abstract contract FXNBoostAccountant {
             // Difference of cumulative epoch rent, so repeated calls cannot change rounding.
             rent += _rent(t.chargeable, rate, stop - origin, t.fee)
                 - _rent(t.chargeable, rate, cursor - origin, t.fee);
-            excess += _excessCharge(id, l, cursor, stop, rate);
             if (stop % WEEK == 0 && prepayments[id][epoch].amount != 0) delete prepayments[id][epoch];
             cursor = stop;
         }
         l.rent += rent;
-        l.excess += excess;
         l.through = uint64(cursor);
-        uint256 oldEpoch = from / WEEK;
-        if (cursor == t.end || cursor / WEEK != oldEpoch) {
-            uint256 left = --pending[t.gauge][oldEpoch];
-            if (left == 0) delete pending[t.gauge][oldEpoch];
-            if (cursor != t.end) ++pending[t.gauge][cursor / WEEK];
-        }
+        _advanceRateDependency(t, dependencyBefore, Math.min(cursor, l.observedAt));
         emit Reconciled(id, l.through, l.rent, l.excess);
     }
 
@@ -490,6 +485,7 @@ abstract contract FXNBoostAccountant {
         if (l.terms.customer != address(0)) {
             _accrue(id, l);
             if (l.through != Math.min(block.timestamp, l.terms.end)) revert IncompleteAccounting();
+            _observeExcess(id, l);
             _allocatePrepayment(id, l, amount);
             return l.rent;
         }
@@ -547,11 +543,8 @@ abstract contract FXNBoostAccountant {
         uint256 rent = settlements[id].rent;
         uint256 due = rent > paid ? rent - paid : 0;
         uint256 credit = paid > rent ? paid - rent : 0;
-        // A lease cancelled before expiry still occupies the next unaccrued epoch's pending count.
-        if (l.through != t.end) {
-            uint256 epoch = uint256(l.through) / WEEK;
-            if (--pending[t.gauge][epoch] == 0) delete pending[t.gauge][epoch];
-        }
+        // A lease cancelled before expiry still occupies the earliest unaccounted epoch.
+        _advanceRateDependency(t, Math.min(l.through, l.observedAt), t.end);
         uint256[] storage ids = active[t.gauge];
         uint256 last = ids[ids.length - 1];
         if (last != id) {
@@ -627,8 +620,42 @@ abstract contract FXNBoostAccountant {
             available -= added;
         }
     }
-    // Duration policy remains unresolved. Must produce nonduplicated interval charges in FXN, including rounding;
-    // a current balance alone does not prove past exposure. No invented continuous-balance assumption.
-    function _excessCharge(uint256 id, Lease storage lease, uint256 from, uint256 until, uint256 rate)
-        internal view virtual returns (uint256);
+    /// @dev Keep the earliest unaccounted epoch available to both independent cursors.
+    function _advanceRateDependency(Terms storage t, uint256 from, uint256 through) private {
+        if (from == t.end || (through != t.end && from / WEEK == through / WEEK)) return;
+        uint256 epoch = from / WEEK;
+        if (--pending[t.gauge][epoch] == 0) delete pending[t.gauge][epoch];
+        if (through != t.end) ++pending[t.gauge][through / WEEK];
+    }
+
+    /// @dev A new direct sample prices only the fresh interval. After expiry keep the last
+    /// valid observation for the final tail; never substitute a new post-expiry balance.
+    function _observeExcess(uint256 id, Lease storage l) private returns (uint256 excessLP) {
+        Terms storage t = l.terms;
+        uint256 from = l.observedAt;
+        uint256 until = Math.min(block.timestamp, t.end);
+        uint256 deposited = block.timestamp <= t.end ? IFxnGauge(t.gauge).balanceOf(t.beneficiary) : l.deposited;
+        excessLP = deposited > t.allocation ? deposited - t.allocation : 0;
+        uint256 previous = l.deposited > t.allocation ? l.deposited - t.allocation : 0;
+        if (excessLP != previous) l.excessSegmentStart = uint64(from);
+        l.deposited = deposited;
+        if (from == until) return excessLP;
+        uint256 charged = _sampleCharge(t, l.excessSegmentStart, from, until, excessLP);
+        l.excess += charged;
+        l.observedAt = uint64(until);
+        _advanceRateDependency(t, Math.min(l.through, from), Math.min(l.through, until));
+        emit ExcessAccrued(id, uint64(from), uint64(until), deposited, charged);
+    }
+
+    function _sampleCharge(Terms storage t, uint256 segment, uint256 from, uint256 until, uint256 excessLP)
+        private view returns (uint256 charged) {
+        for (uint256 cursor = from; cursor < until;) {
+            uint256 epoch = cursor / WEEK;
+            uint256 origin = Math.max(segment, epoch * WEEK);
+            uint256 stop = Math.min((epoch + 1) * WEEK, until);
+            uint256 rate = rewardRate(t.gauge, epoch);
+            charged += _rent(excessLP, rate, stop - origin, t.fee) - _rent(excessLP, rate, cursor - origin, t.fee);
+            cursor = stop;
+        }
+    }
 }
