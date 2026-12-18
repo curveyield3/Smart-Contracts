@@ -29,18 +29,18 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         uint256 accounted;
         uint48 lastUpdate;
         uint48 periodFinish;
+        bool registered;
         uint256 remaining;
         uint256 rewardPerActiveStored;
         uint256 scaledRemainder;
     }
 
     address[] private rewardTokens;
-    mapping(address => bool) private isRewardToken;
     mapping(address => RewardData) private rewardData;
     uint256 public totalActiveStake;
     mapping(address => uint256) public activeBalance;
-    mapping(address => mapping(address => uint256)) private userRewardPerTokenPaid;
-    mapping(address => mapping(address => uint256)) private accruedRewards;
+    struct AccountReward { uint256 paid; uint256 accrued; }
+    mapping(address => mapping(address => AccountReward)) private accountRewards;
 
     error ZeroAddress();
     error ZeroAmount();
@@ -81,9 +81,10 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     /// @notice Register a reward asset. Anyone may fund registered assets by transferring tokens.
     function addRewardToken(address token) external onlyOwner {
         if (token == address(0)) revert ZeroAddress();
-        if (isRewardToken[token]) return;
+        RewardData storage stream = rewardData[token];
+        if (stream.registered) return;
         if (rewardTokens.length >= MAX_REWARD_TOKENS) revert RewardTokenLimit();
-        isRewardToken[token] = true;
+        stream.registered = true;
         rewardTokens.push(token);
         emit RewardTokenAdded(token);
     }
@@ -101,15 +102,17 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     function rewardInfo(address token) external view returns (bool registered, uint256 accounted,
         uint256 remainingAtCheckpoint, uint48 lastCheckpoint, uint48 streamEnds) {
         RewardData storage stream = rewardData[token];
-        return (isRewardToken[token], stream.accounted, stream.remaining, stream.lastUpdate, stream.periodFinish);
+        return (stream.registered, stream.accounted, stream.remaining, stream.lastUpdate, stream.periodFinish);
     }
 
     function stake(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
-        _checkpointAll(msg.sender);
+        uint256 balance = activeBalance[msg.sender];
+        uint256 supply = totalActiveStake;
+        _checkpointAll(msg.sender, balance, supply);
         CYVLSDT.safeTransferFrom(msg.sender, address(this), amount);
-        activeBalance[msg.sender] += amount;
-        totalActiveStake += amount;
+        activeBalance[msg.sender] = balance + amount;
+        totalActiveStake = supply + amount;
         emit Staked(msg.sender, amount);
     }
 
@@ -119,9 +122,10 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         if (receiver == address(0)) revert ZeroAddress();
         uint256 balance = activeBalance[msg.sender];
         if (amount > balance) revert InsufficientStake();
-        _checkpointAll(msg.sender);
+        uint256 supply = totalActiveStake;
+        _checkpointAll(msg.sender, balance, supply);
         activeBalance[msg.sender] = balance - amount;
-        totalActiveStake -= amount;
+        totalActiveStake = supply - amount;
         CYVLSDT.safeTransfer(receiver, amount);
         emit ImmediateWithdrawal(msg.sender, receiver, amount, 0);
         return amount;
@@ -130,7 +134,11 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     /// @notice Recognize direct transfers and advance existing reward schedules.
     function updateRewards() external nonReentrant {
         uint256 count = rewardTokens.length;
-        for (uint256 j; j < count; ++j) _checkpointReward(rewardTokens[j]);
+        uint256 supply = totalActiveStake;
+        for (uint256 j; j < count; ++j) {
+            address token = rewardTokens[j];
+            _checkpointReward(token, rewardData[token], supply);
+        }
     }
 
     /// @dev Already accrued, unclaimed and unvested rewards remain accounted until paid.
@@ -162,13 +170,14 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     }
 
     function claimRewardsSelf() external nonReentrant {
-        _checkpointAll(msg.sender);
+        _checkpointAll(msg.sender, activeBalance[msg.sender], totalActiveStake);
         uint256 count = rewardTokens.length;
         for (uint256 j; j < count; ++j) {
             address token = rewardTokens[j];
-            uint256 amount = accruedRewards[msg.sender][token];
+            AccountReward storage user = accountRewards[msg.sender][token];
+            uint256 amount = user.accrued;
             if (amount == 0) continue;
-            accruedRewards[msg.sender][token] = 0;
+            delete user.accrued;
             rewardData[token].accounted -= amount;
             IERC20(token).safeTransfer(msg.sender, amount);
             emit RewardClaimed(msg.sender, token, msg.sender, amount);
@@ -183,29 +192,28 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             (uint256 vested,) = _vested(data);
             if (vested != 0) integral += (vested * PRECISION + data.scaledRemainder) / supply;
         }
-        return accruedRewards[user][token]
-            + Math.mulDiv(activeBalance[user], integral - userRewardPerTokenPaid[user][token], PRECISION);
+        AccountReward storage account = accountRewards[user][token];
+        return account.accrued + Math.mulDiv(activeBalance[user], integral - account.paid, PRECISION);
     }
 
-    function _checkpointAll(address account) private {
+    function _checkpointAll(address account, uint256 balance, uint256 supply) private {
         uint256 count = rewardTokens.length;
-        uint256 balance = activeBalance[account];
         for (uint256 j; j < count; ++j) {
             address token = rewardTokens[j];
-            _checkpointReward(token);
-            uint256 integral = rewardData[token].rewardPerActiveStored;
-            uint256 paid = userRewardPerTokenPaid[account][token];
+            RewardData storage data = rewardData[token];
+            _checkpointReward(token, data, supply);
+            uint256 integral = data.rewardPerActiveStored;
+            AccountReward storage user = accountRewards[account][token];
+            uint256 paid = user.paid;
             if (integral == paid) continue;
             uint256 newlyEarned = Math.mulDiv(balance, integral - paid, PRECISION);
-            if (newlyEarned != 0) accruedRewards[account][token] += newlyEarned;
-            userRewardPerTokenPaid[account][token] = integral;
+            if (newlyEarned != 0) user.accrued += newlyEarned;
+            user.paid = integral;
         }
     }
 
-    function _checkpointReward(address token) private {
-        RewardData storage data = rewardData[token];
+    function _checkpointReward(address token, RewardData storage data, uint256 supply) private {
         (uint256 vested, uint256 to) = _vested(data);
-        uint256 supply = totalActiveStake;
         if (vested != 0) {
             data.remaining -= vested;
             data.lastUpdate = uint48(to);
