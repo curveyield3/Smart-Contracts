@@ -55,7 +55,8 @@ interface ICurveYieldvlSDTLocker {
     function owner() external view returns (address);
     function marketState() external view returns (address marketplace, uint256 managedListingId,
         address merchant, address vlBoost);
-    function claimAndForwardRevenue(bool claimFirst) external returns (uint256 usdcSent, uint256 sdtSent);
+    function forwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
+    function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function executeBoost(uint256 amount, uint256 endtime, address recipient) external returns (uint256 expiry);
     function merchantSaleState() external view
         returns (address marketplace, uint256 cap, uint256 available, uint256 id);

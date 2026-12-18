@@ -294,7 +294,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         _syncListing(state, allocated + boostAmount);
         _renew(amounts);
         IERC20(USDC).safeTransferFrom(msg.sender, address(LOCKER), payment);
-        LOCKER.claimAndForwardRevenue(false);
+        LOCKER.forwardRevenue();
         LOCKER.executeBoost(boostAmount, endtime, recipient);
         emit DirectLease(msg.sender, recipient, USDC, boostAmount, price, payment, endtime);
     }

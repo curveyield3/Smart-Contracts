@@ -208,10 +208,9 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         emit Deposited(msg.sender, receiver, minted);
     }
 
-    /// @notice Forward held SDT and USDC, optionally claiming rewards first.
-    function claimAndForwardRevenue(bool claimFirst) external configured nonReentrant
-        returns (uint256 usdcSent, uint256 sdtSent) {
-        if (!claimFirst) return _forwardHeldRevenue();
+    /// @notice One claim operation for the SDT and USDC distributors and Aladdin.
+    /// @dev A reverting Aladdin claim cannot block forwarding existing distributor/PoL income.
+    function claimAndForwardRevenue() external configured nonReentrant returns (uint256 usdcSent, uint256 sdtSent) {
         address[] memory distributors = new address[](2);
         distributors[0] = address(VLSDT_FEE_DISTRIBUTOR_USDC);
         distributors[1] = address(VLSDT_FEE_DISTRIBUTOR_SDT);
@@ -225,6 +224,11 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         try IAladdinVlSDTDelegation(ALADDIN_DELEGATION).claim(address(this), address(this)) returns (uint256) {} catch {}
         (usdcSent, sdtSent) = _forwardHeldRevenue();
         emit RevenueClaimed(usdcSent, sdtSent);
+    }
+
+    /// @notice Forward any SDT/USDC received from Merchant, Aladdin, PoL or direct transfers.
+    function forwardRevenue() external configured nonReentrant returns (uint256 usdcSent, uint256 sdtSent) {
+        return _forwardHeldRevenue();
     }
 
     function _forwardHeldRevenue() private returns (uint256 usdc, uint256 sdt) {
