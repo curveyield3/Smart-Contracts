@@ -1,7 +1,7 @@
-name: cyvlSDT failed-shard functional diagnostics
+name: cyvlSDT isolated vault deposit gas timing
 on:
   push:
-    branches: [cyvlsdt-stress-diagnostics]
+    branches: [cyvlsdt-deposit-gas-isolation]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-stress-diagnostics
+  group: cyvlsdt-deposit-gas-isolation
   cancel-in-progress: false
 jobs:
   compile:
@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        shard: [1, 2]
+        shard: [2]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -694,7 +694,40 @@ jobs:
                   save();
                 }
                 const s=await suiteState();const possible=fixtures.filter(action=>action.on(s));const action=possible[next()%possible.length];
-                const n=500n+BigInt(next()%1500);entry.choices.push({i,kind:action.key,amount:n});save();await action.run(n,s);
+                const n=500n+BigInt(next()%1500);
+                if(seed===4055997922 && n===725n && action.key==='Vault deposit'){
+                  const diag={seed,i,preExistingGasUsed:247101,tests:[]};ver.vaultGasIsolation=diag;save();
+                  const populated=await vault.connect(user)['deposit(uint256,address)'].populateTransaction(n,who);
+                  const failedSourceReceipt={hash:'0xf37f9115d1a77b95708a2dda203c70b9eec22a07949c040579a85513b5195d2d',gasUsed:247101};
+                  const now=(await p.getBlock('latest')).timestamp;
+                  diag.baseTimestamp=now;diag.originalFailure=failedSourceReceipt;
+                  diag.before=await suiteState();save();
+                  for(const offset of [1,2,5,15,60,3600]){
+                    const t=now+offset; const high=4000000n; const observed=BigInt(failedSourceReceipt.gasUsed);
+                    for(const gasLimit of [observed,high]){
+                      const s0=await p.send('evm_snapshot',[]);
+                      const info={offset,timestamp:t,gasLimit,before:await suiteState(),expected:'at adequate gas, deposit must debit exact assets and credit shares; revert must preserve tracked state'};
+                      diag.tests.push(info);save();
+                      await p.send('evm_setNextBlockTimestamp',[t]);
+                      const tx=await user.sendTransaction({...populated,gasLimit});info.hash=tx.hash;save();
+                      try{
+                        const rc=await tx.wait(1,20000);
+                        info.receipt={hash:rc.hash,status:rc.status,gas:rc.gasUsed,block:rc.blockNumber,hashBlock:rc.blockHash};
+                        info.after=await suiteState();
+                        a.equal(info.before.userWant-info.after.userWant,n);a.ok(info.after.userShares>info.before.userShares);
+                      }catch(e){
+                        if(e.receipt?.status!==0)throw e;
+                        info.receipt={hash:e.receipt.hash,status:0,gas:e.receipt.gasUsed,block:e.receipt.blockNumber,hashBlock:e.receipt.blockHash};
+                        info.after=await suiteState();info.rollbackPreserved=repr(info.before)===repr(info.after);a.ok(info.rollbackPreserved);
+                        const tr=await p.send('debug_traceTransaction',[tx.hash,{disableStorage:true,disableMemory:true,disableStack:true}]);info.trace={failed:tr.failed,returnValue:tr.returnValue,lastOps:(tr.structLogs??[]).slice(-8).map(z=>({op:z.op,gas:z.gas,gasCost:z.gasCost,error:z.error??null}))};
+                      }
+                      save();a.equal(await p.send('evm_revert',[s0]),true);
+                    }
+                  }
+                  a.equal(diag.tests.filter(x=>x.gasLimit===4000000n&&x.receipt.status===1).length,6);
+                  diag.completed=true;save();
+                }
+                entry.choices.push({i,kind:action.key,amount:n});save();await action.run(n,s);
                 const last=ver.actions.at(-1);a.equal(last.status,'pass');checkConservation(last.after);
               }
               const s=await suiteState();
@@ -703,6 +736,7 @@ jobs:
               entry.after=await suiteState();checkConservation(entry.after);a.equal(entry.after.stake,0n);a.equal(entry.after.vaultShares,0n);a.equal(entry.choices.length,48);entry.status='pass';save();a.equal(await p.send('evm_revert',[snapshot]),true);
             }
             a.equal(ver.seedRuns.length,3);
+            a.equal(ver.vaultGasIsolation?.completed,true);
             a.equal(ver.seedRuns.reduce((n,s)=>n+s.choices.length,0),144);
             delete ver.seed;saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
@@ -718,6 +752,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-diagnostic-shard-${{ matrix.shard }}
+          name: cyvlsdt-deposit-gas-isolation
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
