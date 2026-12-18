@@ -177,10 +177,10 @@ contract CurveYieldRevenueStrategyV8 is
     /// @dev Does not require a not-yet-configured USDC->SDT or SDT->cyvlSDT route.
     ///      Unavailable USDC pricing contributes zero rather than blocking vault deposits.
     function estimatedUnharvestedWant() external view returns (uint256 estimatedWant) {
-        uint256 count = REVENUE_STAKING.rewardTokenCount();
+        address[] memory tokens = REVENUE_STAKING.getRewardTokens();
         bool sdtObserved;
-        for (uint256 i; i < count; ++i) {
-            address token = REVENUE_STAKING.rewardTokens(i);
+        for (uint256 i; i < tokens.length; ++i) {
+            address token = tokens[i];
             if (token == address(0)) continue;
             uint256 held = token == address(WANT) ? 0 : IERC20(token).balanceOf(address(this));
             uint256 amount = REVENUE_STAKING.earned(address(this), token) + held;
@@ -223,10 +223,10 @@ contract CurveYieldRevenueStrategyV8 is
         uint256 beforeWant = WANT.balanceOf(address(this));
         REVENUE_STAKING.claimRewardsSelf();
 
-        uint256 count = REVENUE_STAKING.rewardTokenCount();
+        address[] memory tokens = REVENUE_STAKING.getRewardTokens();
         bool convertUSDC;
-        for (uint256 i; i < count; ++i) {
-            address token = REVENUE_STAKING.rewardTokens(i);
+        for (uint256 i; i < tokens.length; ++i) {
+            address token = tokens[i];
             if (token == USDC && token != address(WANT)) convertUSDC = true;
             // SDT and unknown assets remain untouched until the single conversion below.
         }

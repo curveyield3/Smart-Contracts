@@ -47,33 +47,35 @@ interface IAladdinRewardHistory {
 contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 public constant WEEK = 7 days;
-    uint256 public constant PRECISION = 1e18;
-    uint256 public constant BPS = 10_000;
-    uint256 public constant MIN_ALADDIN_PREMIUM_BPS = 11_000;
-    uint256 public constant MAX_LEASE_SECONDS = 90 days;
-    uint256 public constant MAX_MARKETPLACE_LISTING_WEEKS = 11;
-    uint256 public constant MAX_REQUEST_WEEKS = 12;
-    address public constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
-    uint256 public constant USDC_UNIT = 1e6;
-    IAladdinRewardHistory public constant ALADDIN =
+    uint256 private constant WEEK = 7 days;
+    uint256 private constant PRECISION = 1e18;
+    uint256 private constant BPS = 10_000;
+    uint256 private constant MIN_ALADDIN_PREMIUM_BPS = 11_000;
+    uint256 private constant MAX_LEASE_SECONDS = 90 days;
+    uint256 private constant MAX_MARKETPLACE_LISTING_WEEKS = 11;
+    uint256 private constant MAX_REQUEST_WEEKS = 12;
+    address private constant USDC = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+    uint256 private constant USDC_UNIT = 1e6;
+    IAladdinRewardHistory private constant ALADDIN =
         IAladdinRewardHistory(0x322c76e1205dE5ee4146e40644563B482B1CDA43);
 
     // Configured minimum price and SDT conversion; dynamic Aladdin floor is applied on every quote.
     ICurveYieldvlSDTLocker public immutable LOCKER;
-    uint96 public postPricePerWeek;
-    uint256 public sdtWeiPerUsdc;
-    uint256 public minimumLeaseBoost = 1e18;
-    uint16 public listingShareBps;
+    uint96 private postPricePerWeek;
+    uint256 private sdtWeiPerUsdc;
+    uint256 private minimumLeaseBoost = 1e18;
+    uint16 private listingShareBps;
 
     // 1–1000 = tenths of a percent; larger amounts are exact token wei.
     struct DelegationConfig { uint256 amount; uint8 durationWeeks; bool useAvailableCapacity; }
     DelegationConfig[] private schedule;
-    mapping(uint256 => uint256) public delegationExpiry;
+    mapping(uint256 => uint256) private delegationExpiry;
 
     struct SaleState {
         IBoostMarketplace market;
         IBoostMarketplace.SellListing listing;
+        uint256 listingId;
+        IVlBoost vlBoost;
         uint256 cap;
         uint256 available;
         uint256 baseRate;
@@ -108,16 +110,8 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         if (initialOwner_ == address(0) || locker_ == address(0)
             || marketplace_ == address(0)) revert ZeroAddress();
         LOCKER = ICurveYieldvlSDTLocker(locker_);
-        if (LOCKER.BOOST_MARKETPLACE() != marketplace_) revert InvalidOffer();
-    }
-
-    function MARKETPLACE() public view returns (IBoostMarketplace) {
-        return IBoostMarketplace(LOCKER.BOOST_MARKETPLACE());
-    }
-
-    /// @notice The Locker owns the single listing ID.
-    function listingId() public view returns (uint256) {
-        return LOCKER.listingId();
+        (address marketplace,,,) = LOCKER.marketState();
+        if (marketplace != marketplace_) revert InvalidOffer();
     }
 
     function _execute(BoostAction action, bytes memory data) private returns (uint256 result) {
@@ -147,13 +141,14 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         emit AladdinScheduleSet(delegations.length);
         emit SaleRatesSet(postRate, sdtPerUsdc, shareBps);
         emit MinimumLeaseBoostSet(minimumAmount);
-        if (LOCKER.boostMerchant() == address(this)) _refresh();
+        (,, address merchant,) = LOCKER.marketState();
+        if (merchant == address(this)) _refresh();
     }
 
     /// @notice Sum of weekly rates for 1–12 completed, checkpointed epochs.
-    function aladdinRateSum(uint256 weeksBack) external view returns (uint256 week, uint256 sumRate) {
+    function _aladdinRateSum(uint256 weeksBack) private view returns (uint256 sumRate) {
         if (weeksBack == 0 || weeksBack > 12) revert InvalidDuration();
-        week = (block.timestamp / WEEK) * WEEK - WEEK;
+        uint256 week = (block.timestamp / WEEK) * WEEK - WEEK;
         (, uint128 checkpointTime) = ALADDIN.lastSDTReward();
         if (checkpointTime < week + WEEK) revert StaleAladdinEpoch();
         for (uint256 i; i < weeksBack; ++i) {
@@ -165,44 +160,50 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Existing premium over the arithmetic mean of the last four completed epochs.
-    function aladdinMinimumPriceInSDT() public view returns (uint256) {
-        (, uint256 sumRate) = this.aladdinRateSum(4);
+    function _aladdinMinimumPriceInSDT() private view returns (uint256) {
+        uint256 sumRate = _aladdinRateSum(4);
         return Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
     }
 
     /// @notice Arithmetic average of weekly annualized SDT-on-vlBoost rates.
     function aladdinAverageAprBps(uint256 weeksBack) external view returns (uint256) {
-        (, uint256 sumRate) = this.aladdinRateSum(weeksBack);
+        uint256 sumRate = _aladdinRateSum(weeksBack);
         return Math.mulDiv(sumRate, 365 days * BPS, PRECISION * WEEK * weeksBack);
     }
 
-    /// @notice SDT-equivalent value of USDC-denominated price per 1e18 boost per week.
-    function priceInSDT(uint256 pricePerWeek) public view returns (uint256) {
-        if (sdtWeiPerUsdc == 0) revert InvalidConversion();
-        return Math.mulDiv(pricePerWeek, sdtWeiPerUsdc, USDC_UNIT);
+    function salePolicy() external view returns (uint96 postRate, uint256 sdtPerUsdc,
+        uint256 minimumBoost, uint16 listedShareBps) {
+        return (postPricePerWeek, sdtWeiPerUsdc, minimumLeaseBoost, listingShareBps);
     }
 
     /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
-    function salePricePerWeek() public view returns (uint256 price) {
+    function salePricePerWeek() external view returns (uint256 price) {
+        (address marketplace,,,) = LOCKER.marketState();
+        return _salePricePerWeek(IBoostMarketplace(marketplace));
+    }
+
+    function _salePricePerWeek(IBoostMarketplace marketplace) private view returns (uint256 price) {
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
-        uint256 fee = MARKETPLACE().feeBps();
+        uint256 fee = marketplace.feeBps();
         if (fee >= BPS) revert InvalidPriceRange();
-        uint256 floorSDT = Math.mulDiv(aladdinMinimumPriceInSDT(), BPS, BPS - fee, Math.Rounding.Ceil);
+        uint256 floorSDT = Math.mulDiv(_aladdinMinimumPriceInSDT(), BPS, BPS - fee, Math.Rounding.Ceil);
         price = Math.max(postPricePerWeek, Math.mulDiv(floorSDT, USDC_UNIT, conversion, Math.Rounding.Ceil));
     }
 
     function _saleState() private view returns (SaleState memory state) {
-        state.market = MARKETPLACE();
+        (address marketplace, uint256 id,, address vlBoost) = LOCKER.marketState();
+        state.market = IBoostMarketplace(marketplace);
+        state.listingId = id;
+        state.vlBoost = IVlBoost(vlBoost);
         (state.cap,,state.available) = LOCKER.boostCapacity(BoostLane.Merchant);
-        uint256 id = listingId();
         if (id != 0) state.listing = state.market.getListing(id);
         uint256 own = uint256(state.listing.amount) - state.listing.filled;
         uint256 committed = state.market.committedBalance(address(LOCKER));
         // The managed listing is available to either sales channel; other listings remain reserved.
         uint256 other = committed - own;
         state.available = state.available > other ? state.available - other : 0;
-        if (state.available != 0) state.baseRate = salePricePerWeek();
+        if (state.available != 0) state.baseRate = _salePricePerWeek(state.market);
     }
 
     function _price(SaleState memory state, uint256 amount) private pure returns (uint256) {
@@ -212,8 +213,14 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
             PRECISION * PRECISION, Math.Rounding.Ceil);
     }
 
-    function delegationSchedule() external view returns (DelegationConfig[] memory) {
-        return schedule;
+    /// @notice Current schedule and expiry for requested (including retired) slots.
+    function delegationState(uint256[] calldata slots) external view
+        returns (DelegationConfig[] memory configs, uint256[] memory expiries) {
+        configs = schedule;
+        uint256 count = slots.length == 0 ? configs.length : slots.length;
+        expiries = new uint256[](count);
+        for (uint256 j; j < count; ++j)
+            expiries[j] = delegationExpiry[slots.length == 0 ? j : slots[j]];
     }
 
     /// @dev Plan in slot order using native free capacity; never resize active commitments.
@@ -262,13 +269,13 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         uint256 desired;
         uint256 maxWeeks;
         if (listingShareBps != 0 && state.available > consumed
-            && IVlBoost(LOCKER.VLBOOST()).isOperator(address(LOCKER), address(state.market))) {
+            && state.vlBoost.isOperator(address(LOCKER), address(state.market))) {
             desired = Math.mulDiv(state.available - consumed, listingShareBps, BPS);
             maxWeeks = Math.min(MAX_MARKETPLACE_LISTING_WEEKS, state.market.maxDurationWeeks());
             if (maxWeeks == 0 || desired < Math.max(minimumLeaseBoost, state.market.minOrderAmount()))
                 desired = 0;
         }
-        uint256 id = listingId();
+        uint256 id = state.listingId;
         if (state.listing.seller != address(0)
             && (desired == 0 || state.listing.maxDuration != maxWeeks)) {
             _execute(BoostAction.Listing, abi.encode(id, 0, 0, 0, 0, 0));

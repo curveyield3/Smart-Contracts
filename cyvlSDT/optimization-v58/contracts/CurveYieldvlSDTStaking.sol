@@ -16,15 +16,14 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 public constant BPS = 10_000;
-    uint256 public constant PRECISION = 1e27;
-    uint256 public constant MAX_REWARD_TOKENS = 8;
-    uint32 public constant immediateWithdrawFeePpm = 0;
+    uint256 private constant BPS = 10_000;
+    uint256 private constant PRECISION = 1e27;
+    uint256 private constant MAX_REWARD_TOKENS = 8;
     IERC20 public immutable CYVLSDT;
-    address public admin;
-    address public treasuryReceiver;
-    uint32 public smoothingDuration = 7 days;
-    uint16 public adminFeeBps;
+    address private admin;
+    address private treasuryReceiver;
+    uint32 private smoothingDuration = 7 days;
+    uint16 private adminFeeBps;
 
     struct RewardData {
         uint256 accounted;
@@ -35,13 +34,13 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         uint256 scaledRemainder;
     }
 
-    address[] public rewardTokens;
-    mapping(address => bool) public isRewardToken;
-    mapping(address => RewardData) public rewardData;
+    address[] private rewardTokens;
+    mapping(address => bool) private isRewardToken;
+    mapping(address => RewardData) private rewardData;
     uint256 public totalActiveStake;
     mapping(address => uint256) public activeBalance;
-    mapping(address => mapping(address => uint256)) public userRewardPerTokenPaid;
-    mapping(address => mapping(address => uint256)) public accruedRewards;
+    mapping(address => mapping(address => uint256)) private userRewardPerTokenPaid;
+    mapping(address => mapping(address => uint256)) private accruedRewards;
 
     error ZeroAddress();
     error ZeroAmount();
@@ -89,8 +88,17 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         emit RewardTokenAdded(token);
     }
 
-    function rewardTokenCount() external view returns (uint256) {
-        return rewardTokens.length;
+    function getRewardTokens() external view returns (address[] memory) {
+        return rewardTokens;
+    }
+
+    function rewardPolicy() external view returns (uint32 duration, uint16 feeBps,
+        address feeReceiver, address treasury) {
+        return (smoothingDuration, adminFeeBps, admin, treasuryReceiver);
+    }
+
+    function rewardInfo(address token) external view returns (bool registered, RewardData memory stream) {
+        return (isRewardToken[token], rewardData[token]);
     }
 
     function stake(uint256 amount) external nonReentrant {
@@ -100,10 +108,6 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         activeBalance[msg.sender] += amount;
         totalActiveStake += amount;
         emit Staked(msg.sender, amount);
-    }
-
-    function previewImmediateWithdrawal(uint256 amount) external pure returns (uint256) {
-        return amount;
     }
 
     function withdrawImmediate(uint256 amount, address receiver)

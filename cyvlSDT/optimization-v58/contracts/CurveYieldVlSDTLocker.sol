@@ -47,35 +47,35 @@ interface IAladdinVlSDTDelegation {
 contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 public constant BPS = 10_000;
-    uint16 public constant MAX_POL_DEPOSIT_SHARE_BPS = 3_000;
-    uint256 public constant DAO_BOOST_BPS = 1_500;
-    uint256 public constant WEEK = 7 days;
-    uint256 public constant MAX_BOOST_DURATION_WEEKS = 13;
-    address public constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
+    uint256 private constant BPS = 10_000;
+    uint16 private constant MAX_POL_DEPOSIT_SHARE_BPS = 3_000;
+    uint256 private constant DAO_BOOST_BPS = 1_500;
+    uint256 private constant WEEK = 7 days;
+    uint256 private constant MAX_BOOST_DURATION_WEEKS = 13;
+    address private constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
     uint8 private constant CLAIM_DISTRIBUTORS_MODULE = 0x0c;
     uint8 private constant SWEEP_TOKENS_MODULE = 0x07;
     bytes4 private constant CLAIM_DISTRIBUTORS_SELECTOR = 0xb38aab9d;
     bytes4 private constant SWEEP_TOKENS_SELECTOR = 0x780469bb;
 
-    IERC20 public SDT;
-    IERC20 public USDC_REWARD_TOKEN;
-    IVlSDT public VLSDT;
-    IVlBoost public VLBOOST;
-    IStakeDaoRouter public immutable STAKE_DAO_ROUTER;
-    IFeeDistributor public immutable VLSDT_FEE_DISTRIBUTOR_USDC;
-    IFeeDistributor public immutable VLSDT_FEE_DISTRIBUTOR_SDT;
-    IBoostMarketplace public BOOST_MARKETPLACE;
-    uint256 public listingId;
-    ICurveYieldVlSDTToken public immutable CYVLSDT;
+    IERC20 private SDT;
+    IERC20 private USDC_REWARD_TOKEN;
+    IVlSDT private VLSDT;
+    IVlBoost private VLBOOST;
+    IStakeDaoRouter private immutable STAKE_DAO_ROUTER;
+    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_USDC;
+    IFeeDistributor private immutable VLSDT_FEE_DISTRIBUTOR_SDT;
+    IBoostMarketplace private BOOST_MARKETPLACE;
+    uint256 private listingId;
+    ICurveYieldVlSDTToken private immutable CYVLSDT;
 
-    address public treasuryReceiver;
-    address public cyvlSdtPoLContract;
-    uint16 public poLDepositShareBps;
-    address public revenueStaking;
-    address public boostMerchant;
-    address public daoDelegation;
-    bool public systemConfigured;
+    address private treasuryReceiver;
+    address private cyvlSdtPoLContract;
+    uint16 private poLDepositShareBps;
+    address private revenueStaking;
+    address private boostMerchant;
+    address private daoDelegation;
+    bool private systemConfigured;
     enum MigrationState { Undecided, Enabled, Disabled }
     MigrationState public migrationState;
     mapping(address => mapping(uint8 => uint256)) public migrationRequests;
@@ -298,6 +298,43 @@ contract CurveYieldVlSDTLocker is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Raw unleased capacity. Marketplace reservations are enforced at the custody boundary.
+    struct LockerConfig {
+        address sdt;
+        address usdc;
+        address vlSdt;
+        address router;
+        address sdtDistributor;
+        address usdcDistributor;
+        address token;
+        address treasury;
+        address polRecipient;
+        uint16 polDepositShareBps;
+        address staking;
+        address dao;
+        bool configured;
+    }
+
+    function lockerConfig() external view returns (LockerConfig memory c) {
+        c.sdt = address(SDT);
+        c.usdc = address(USDC_REWARD_TOKEN);
+        c.vlSdt = address(VLSDT);
+        c.router = address(STAKE_DAO_ROUTER);
+        c.sdtDistributor = address(VLSDT_FEE_DISTRIBUTOR_SDT);
+        c.usdcDistributor = address(VLSDT_FEE_DISTRIBUTOR_USDC);
+        c.token = address(CYVLSDT);
+        c.treasury = treasuryReceiver;
+        c.polRecipient = cyvlSdtPoLContract;
+        c.polDepositShareBps = poLDepositShareBps;
+        c.staking = revenueStaking;
+        c.dao = daoDelegation;
+        c.configured = systemConfigured;
+    }
+
+    function marketState() external view returns (address marketplace, uint256 managedListingId,
+        address merchant, address vlBoost) {
+        return (address(BOOST_MARKETPLACE), listingId, boostMerchant, address(VLBOOST));
+    }
+
     function boostCapacity(BoostLane lane) public view returns (uint256 cap, uint256 used, uint256 available) {
         uint256 total = VLSDT.balanceOf(address(this));
         uint256 delegated = VLBOOST.delegatedOut(address(this));

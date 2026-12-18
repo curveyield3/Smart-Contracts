@@ -43,10 +43,8 @@ interface ICurveYieldvlSDTStaking {
     function withdrawImmediate(uint256 amount, address receiver) external returns (uint256 received);
     function claimRewardsSelf() external;
     function activeBalance(address user) external view returns (uint256);
-    function rewardTokenCount() external view returns (uint256);
-    function rewardTokens(uint256 index) external view returns (address);
+    function getRewardTokens() external view returns (address[] memory);
     function earned(address user, address token) external view returns (uint256);
-    function isRewardToken(address token) external view returns (bool);
 }
 
 // Commercial calls use a closed set of typed operations, never arbitrary targets.
@@ -56,13 +54,9 @@ struct BoostCall { BoostAction action; bytes data; }
 
 interface ICurveYieldvlSDTLocker {
     function deposit(uint256 amount, address receiver) external returns (uint256 minted);
-    function poLDepositShareBps() external view returns (uint16);
-    function cyvlSdtPoLContract() external view returns (address);
     function owner() external view returns (address);
-    function BOOST_MARKETPLACE() external view returns (address);
-    function listingId() external view returns (uint256);
-    function VLBOOST() external view returns (address);
-    function boostMerchant() external view returns (address);
+    function marketState() external view returns (address marketplace, uint256 managedListingId,
+        address merchant, address vlBoost);
     function forwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function claimAndForwardRevenue() external returns (uint256 usdcSent, uint256 sdtSent);
     function boostCapacity(BoostLane lane) external view returns (uint256 cap, uint256 used, uint256 available);
