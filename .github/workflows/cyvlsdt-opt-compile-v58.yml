@@ -1,7 +1,7 @@
-name: cyvlSDT APR removal qualification
+name: cyvlSDT additional integrated lifecycle checks
 on:
   push:
-    branches: [cyvlsdt-remove-apr]
+    branches: [cyvlsdt-functional-gap-fork]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-remove-apr
+  group: cyvlsdt-functional-gap-fork
   cancel-in-progress: false
 jobs:
   compile:
@@ -185,7 +185,7 @@ jobs:
         with:
           version: v1.5.1
       - name: Fork-deploy Locker and Staking; check PoL and atomic reward converter
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
           RPC_ETH_ALT: ${{ secrets.ETHEREUM_RPC_URL }}
@@ -284,7 +284,7 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
+          timeout --kill-after=5s 205s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
@@ -312,12 +312,12 @@ jobs:
             for(const [address,x] of targets){const rows=x.abi.filter(y=>y.type==='function').map(y=>{const fragment=E.FunctionFragment.from(y),signature=fragment.format('sighash'),selector=E.id(signature).slice(0,10);return {signature,selector,mutability:y.stateMutability,...coverage.get(address+selector)};});byContract.push({address,contract:x.name,functions:rows});}
             fs.writeFileSync('out/function-coverage.json',repr({byContract,sourceCommit:process.env.GITHUB_SHA,seedRuns:ver.seedRuns??[],summary:{contracts:byContract.length,registeredSelectors:byContract.flatMap(x=>x.functions).length,observedSelectors:byContract.flatMap(x=>x.functions).filter(x=>x.readsOrPreflights||x.rejectedReadsOrPreflights||x.minedWrites||x.revertedWrites).length}}));};
           let failureSnapshot;
-          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }';
+          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} function receiveReward(uint256 amount) external returns(bool){return ERC20(REWARD_TOKEN).transfer(msg.sender,amount);} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) public returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} function convert(address tokenIn,uint256 amountIn,address tokenOut) external {swap(tokenIn,tokenOut,amountIn);} }'+"\ncontract FixtureDelegations {\n struct Grant{ uint256 amount; uint256 expiry; address recipient; }\n mapping(address=>Grant[]) public grants;\n mapping(address=>mapping(address=>bool)) public isOperator;\n function setOperator(address operator,bool approved) external {isOperator[msg.sender][operator]=approved;}\n function boost(address delegator,uint256 amount,uint256 endtime,address recipient) external {\n  require(msg.sender==delegator||isOperator[delegator][msg.sender]);\n  uint256 expiry=endtime / 1 weeks * 1 weeks;\n  require(expiry>block.timestamp);\n  grants[delegator].push(Grant(amount,expiry,recipient));\n }\n function delegatedOut(address account) public view returns(uint256 total) {\n  Grant[] storage q=grants[account]; for(uint256 i;i<q.length;++i) if(block.timestamp<q[i].expiry) total+=q[i].amount;\n }\n}\ncontract FixtureMarket {\n struct Listing {address seller;uint96 pricePerWeek;address paymentToken;uint32 maxDuration;uint64 expiry;uint128 amount;uint128 filled;uint32 minDuration;}\n mapping(uint256=>Listing) public getListing;\n mapping(address=>uint256) public committedBalance;\n uint256 public last;\n function feeBps() external pure returns(uint256){return 100;}\n function minOrderAmount() external pure returns(uint256){return 1e18;}\n function maxDurationWeeks() external pure returns(uint256){return 12;}\n function createListing(uint256 n,uint256 price,uint256 minDuration,uint256 maxDuration,address pay,uint256 expiry) external returns(uint256 id){\n  id=++last;getListing[id]=Listing(msg.sender,uint96(price),pay,uint32(maxDuration),uint64(expiry),uint128(n),0,uint32(minDuration));committedBalance[msg.sender]+=n;\n }\n function updateListing(uint256 id,uint256 n,uint256 price) external {\n  Listing storage q=getListing[id];require(q.seller==msg.sender);\n  committedBalance[msg.sender]=committedBalance[msg.sender]-q.amount+n;q.amount=uint128(n);q.pricePerWeek=uint96(price);\n }\n function cancelListing(uint256 id) external {\n  Listing storage q=getListing[id];require(q.seller==msg.sender);committedBalance[msg.sender]-=q.amount;delete getListing[id];\n }\n}\ncontract FixtureAladdinRead {\n function weeklyRewards(uint256) external pure returns (uint256){return 1 ether;}\n function historyBoosts(address,uint256) external pure returns (uint256){return 100000 ether;}\n function lastSDTReward() external view returns(uint128,uint128){return (1 ether,uint128(block.timestamp));}\n}";
           async function main(){
             a.equal(await p.send('eth_chainId',[]),'0x7a69');const ni=await p.send('anvil_nodeInfo',[]);a.ok(ni.forkConfig||ni.fork_config);
             ver.block=Number(process.env.PIN);ver.hash=(await p.getBlock(ver.block)).hash;a.equal(ver.hash,'0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6');save();
             const own=await p.getSigner(0), user=await p.getSigner(1), treasury=await (await p.getSigner(2)).getAddress(), recipient=await (await p.getSigner(3)).getAddress(),market=await (await p.getSigner(4)).getAddress(),otherReceiver=await (await p.getSigner(5)).getAddress(), owner=await own.getAddress(), who=await user.getAddress();
-            const raw=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources:{'PolFixtures.sol':{content:fixtureSource}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}),{import:n=>({contents:fs.readFileSync('node_modules/'+n,'utf8')})}));a.ok(!(raw.errors||[]).some(e=>e.severity==='error'),JSON.stringify(raw.errors));
+            const raw=JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources:{'PolFixtures.sol':{content:fixtureSource}},settings:{evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object','evm.deployedBytecode.object']}}}}),{import:n=>({contents:fs.readFileSync('node_modules/'+n,'utf8')})}));a.ok(!(raw.errors||[]).some(e=>e.severity==='error'),JSON.stringify(raw.errors));
             const compiled=n=>JSON.parse(fs.readFileSync('out/'+n+'-artifact.json','utf8'));
             const mock=n=>raw.contracts['PolFixtures.sol'][n];
             const d=async(n,a_,args=[])=>{ver.stage='deploy '+n;save();const factory=new E.ContractFactory(a_.abi,'0x'+a_.evm.bytecode.object,own);const tx=await factory.getDeployTransaction(...args);ver.deployContext={label:n,constructorArgs:args,creationHash:E.keccak256(tx.data),creationLength:E.dataLength(tx.data),sender:E.getAddress(await own.getAddress()),nonce:await p.send('eth_getTransactionCount',[await own.getAddress(),'pending'])};save();const c=await factory.deploy(...args,{gasLimit:12_000_000n});ver.deployContext.hash=c.deploymentTransaction().hash;save();const r=await c.deploymentTransaction().wait(1,22000);a.equal(r.status,1);const address=await c.getAddress(),code=await p.getCode(address);targets.set(address.toLowerCase(),{name:n,abi:a_.abi});a.notEqual(code,'0x');ver.actions.push({label:ver.stage,expected:'contract mined and executable',after:{address,codeHash:E.keccak256(code)},receipt:{hash:r.hash,block:r.blockNumber,gas:r.gasUsed,status:r.status}});save();return c};
@@ -654,7 +654,73 @@ jobs:
               if(s.userShares)await suiteStep('seed cleanup: full Vault exit',{shares:s.userShares},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userShares,0n);a.equal(y.stratStake,0n);});
               entry.after=await suiteState();a.equal(entry.after.stake,0n);entry.status='pass';save();await p.send('evm_revert',[snapshot]);
             }
-            delete ver.seed;saveCoverage();
+            delete ver.seed;
+            // Restricted to the private test fork; use deployed USDC with explicit native staking, listing and Aladdin read fixtures.
+            const snap=await p.send('evm_snapshot',[]);
+            const exactAladdin='0x322c76e1205dE5ee4146e40644563B482B1CDA43';
+            const oldAladdinCode=E.keccak256(await p.getCode(exactAladdin));
+            await p.send('anvil_setCode',[exactAladdin,'0x'+mock('FixtureAladdinRead').evm.deployedBytecode.object]);
+            ver.commercialFixture={aladdin:exactAladdin,originalCodeHash:oldAladdinCode,fixtureCodeHash:E.keccak256(await p.getCode(exactAladdin)),dependencies:'ERC20 USDC is live fork state; marketplace, delegation, native SDT staking and Aladdin history are deterministic fixtures.'};save();
+            const bm=await d('market listing ABI fixture',mock('FixtureMarket'));
+            const bd=await d('native boost ABI fixture',mock('FixtureDelegations'));
+            const fdActual=await d('real USDC distributor metadata fixture',mock('FixtureDistributor'),[USDC]);
+            const coin=await d('commercial cyvlSDT receipt',compiled('CurveYieldVlSDTToken'),[owner]);
+            const ci=[owner,treasury,sdt.target,native.target,bd.target,market,fdActual.target,fdS.target,bm.target,coin.target];
+            const cp=await d('commercial Locker ERC1967 proxy',compiled('ERC1967Proxy'),[li.target,li.interface.encodeFunctionData('initialize',ci)]);
+            const cl=new E.Contract(cp.target,li.interface,own);
+            targets.set(cl.target.toLowerCase(),{name:'commercial Locker via ERC1967 proxy',abi:compiled('CurveYieldVlSDTLocker').abi});
+            const cm=await d('configured commercial Boost Merchant',compiled('CurveYieldVlSDTBoostMerchant'),[owner,cl.target,bm.target]);
+            const cd=await d('configured commercial DAO delegation',compiled('CurveYieldVlSDTDaoDelegation'),[owner,cl.target]);
+            const dollar=new E.Contract(USDC,['function balanceOf(address) view returns (uint256)','function transfer(address,uint256) returns(bool)','function approve(address,uint256) returns(bool)','function allowance(address,address) view returns(uint256)'],p);
+            const mstate=async()=>({tokenLocker:await coin.locker(),ownerSdt:await sdt.balanceOf(owner),sdtAllowance:await sdt.allowance(owner,cl.target),stakeSdt:await sdt.balanceOf(native.target),lockerUSDC:await dollar.balanceOf(cl.target),buyerUSDC:await dollar.balanceOf(who),buyerAllowance:await dollar.allowance(who,cm.target),recipientUSDC:await dollar.balanceOf(treasury),donorUSDC:await dollar.balanceOf(donor),receipt:await coin.balanceOf(owner),receiptSupply:await coin.totalSupply(),native:await native.balanceOf(cl.target),delegated:await bd.delegatedOut(cl.target),marketCommitted:await bm.committedBalance(cl.target),lockerMarket:Array.from(await cl.marketState()),merchantLane:Array.from(await cl.boostCapacity(1)),daoLane:Array.from(await cl.boostCapacity(2)),policy:Array.from(await cm.salePolicy()),marketOperator:await bd.isOperator(cl.target,bm.target)});
+            const ms=async(label,expected,send,check)=>{
+              failureSnapshot=mstate;ver.stage=label;const it={label,expected,before:await mstate(),status:'pending'};ver.actions.push(it);save();
+              const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,status:rec.status,gas:rec.gasUsed};
+              it.after=await mstate();save();a.equal(rec.status,1);check(it.before,it.after,rec);it.status='pass';save();
+            };
+            const mr=async(label,call)=>{
+              failureSnapshot=mstate;ver.stage=label;const it={label,expected:'standard input validation rejects with unchanged state',before:await mstate(),status:'pending'};ver.actions.push(it);save();
+              await a.rejects(call,e=>{it.error={code:e.code,data:e.data,reason:e.reason};return e.code==='CALL_EXCEPTION';});it.after=await mstate();a.deepEqual(it.after,it.before);it.status='pass';save();
+            };
+            await ms('set commercial Locker on receipt token',{locker:cl.target},()=>coin.setLocker(cl.target),(_,y)=>a.equal(y.tokenLocker,cl.target));
+            await ms('wire exact Merchant and Dao to Locker',{merchant:cm.target,dao:cd.target,market:bm.target},()=>cl.configureAddresses(treasury,cm.target,treasury,bm.target,true,cd.target),(_,y)=>{a.equal(y.lockerMarket[2],cm.target);a.equal(y.marketOperator,true);});
+            const power=E.parseEther('1000');
+            await ms('authorize commercial SDT deposit',{power},()=>sdt.approve(cl.target,power),(_,y)=>a.equal(y.sdtAllowance,power));
+            await ms('stake commercial SDT and mint receipts',{power},()=>cl.deposit(power,owner),(x,y)=>{a.equal(x.ownerSdt-y.ownerSdt,power);a.equal(y.stakeSdt-x.stakeSdt,power);a.equal(y.receiptSupply-x.receiptSupply,power);a.equal(y.native,power);});
+            const m0=await mstate();a.equal(m0.merchantLane[0]+m0.daoLane[0],power);a.ok(m0.daoLane[0]>0n);
+            await mr('list share above maximum',()=>cm.setSalePolicy.staticCall(2_000_000n,E.parseEther('1'),E.parseEther('1'),10001,[]));
+            const policy=[2_000_000n,E.parseEther('1'),E.parseEther('1')];
+            await ms('create managed marketplace listing',{shareBps:2500},()=>cm.setSalePolicy(...policy,2500,[]),(_,y)=>{a.ok(y.lockerMarket[1]>0n);a.equal(y.marketCommitted,y.merchantLane[2]/4n);a.equal(y.delegated,0n);});
+            await ms('refresh managed listing without duplicate',{},()=>cm.update(),(x,y)=>{a.equal(y.lockerMarket[1],x.lockerMarket[1]);a.equal(y.marketCommitted,x.marketCommitted);});
+            await ms('resize managed marketplace listing',{shareBps:5000},()=>cm.setSalePolicy(...policy,5000,[]),(x,y)=>{a.equal(y.lockerMarket[1],x.lockerMarket[1]);a.equal(y.marketCommitted,y.merchantLane[2]/2n);});
+            await ms('delist before direct buyer lease',{shareBps:0},()=>cm.setSalePolicy(...policy,0,[]),(_,y)=>{a.equal(y.lockerMarket[1],0n);a.equal(y.marketCommitted,0n);});
+            const week=604800n, leaseNow=BigInt((await p.getBlock('latest')).timestamp);
+            const expiry=(leaseNow/week+2n)*week, quota=m0.daoLane[0];
+            await mr('reject delegation past DAO reserved capacity',()=>cd.delegateReservedBoost.staticCall(quota+1n,expiry,recipient));
+            await ms('delegate exact DAO reserved capacity',{quota,expiry},()=>cd.delegateReservedBoost(quota,expiry,recipient),(x,y)=>{a.equal(y.delegated-x.delegated,quota);a.equal(y.daoLane[2],0n);a.equal(y.merchantLane[2],x.merchantLane[2]);});
+            await p.send('anvil_impersonateAccount',[donor]);
+            try{
+              await p.send('anvil_setBalance',[donor,'0x56bc75e2d63100000']);
+              await ms('fund direct buyer with real USDC',{fund:25_000_000},()=>dollar.connect(new E.JsonRpcSigner(p,donor)).transfer(who,25_000_000),(x,y)=>{a.equal(y.buyerUSDC-x.buyerUSDC,25_000_000n);a.equal(x.donorUSDC-y.donorUSDC,25_000_000n);});
+            }finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}
+            await ms('approve real USDC for direct lease',{allowance:25_000_000},()=>dollar.connect(user).approve(cm.target,25_000_000),(_,y)=>a.equal(y.buyerAllowance,25_000_000n));
+            const amount=E.parseEther('2'), quote=await cm.quoteLease(amount,1), deadline=BigInt((await p.getBlock('latest')).timestamp)+3600n;
+            a.ok(quote.totalPayment>0n&&quote.totalPayment<25_000_000n);
+            await mr('expired direct lease quote',()=>cm.connect(user).leaseBoost.staticCall(amount,1,recipient,quote.totalPayment,1));
+            await ms('buy and settle a direct lease in real USDC',{amount,quoteMax:quote.totalPayment},()=>cm.connect(user).leaseBoost(amount,1,recipient,quote.totalPayment,deadline),(x,y,rec)=>{
+              const event=rec.logs.filter(z=>z.address===cm.target).map(z=>{try{return cm.interface.parseLog(z);}catch{return null;}}).find(z=>z?.name==='DirectLease');
+              a.ok(event);const paid=event.args.payment;a.ok(paid>0n&&paid<=quote.totalPayment);
+              a.equal(x.buyerUSDC-y.buyerUSDC,paid);a.equal(y.recipientUSDC-x.recipientUSDC,paid);a.equal(y.lockerUSDC,0n);
+              a.equal(y.delegated-x.delegated,amount);a.equal(y.receiptSupply,x.receiptSupply);
+            });
+            await p.send('evm_setNextBlockTimestamp',[Number(expiry)]);
+            await p.send('evm_mine',[]);
+            const exp=await mstate();a.equal(exp.delegated,0n);a.equal(exp.daoLane[2],quota);a.equal(exp.merchantLane[2],m0.merchantLane[2]);
+            ver.commercialCompleted={snapshot: snap,expiredAt: expiry,afterExpiry:exp};
+            a.equal(await p.send('evm_revert',[snap]),true);
+            a.equal(E.keccak256(await p.getCode(exactAladdin)),oldAladdinCode);
+            save();
+            saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
@@ -662,6 +728,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-pol-cap-compiler
+          name: cyvlsdt-functional-gap-fork
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
