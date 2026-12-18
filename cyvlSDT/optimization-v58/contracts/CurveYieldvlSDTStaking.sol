@@ -132,10 +132,10 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
             if (previousVault != address(0)) IERC20(previousAsset).forceApprove(previousVault, 0);
             if (vault != address(0)) IERC20(asset).forceApprove(vault, type(uint256).max);
         }
-        if (previousSwapper != swapper) {
-            if (previousSwapper != address(0)) IERC20(USDC).forceApprove(previousSwapper, 0);
-            if (swapper != address(0)) IERC20(USDC).forceApprove(swapper, type(uint256).max);
-        }
+        // Router allowances are intentionally persistent, even when conversion is disabled.
+        if (swapper != address(0) && previousSwapper != swapper
+            && IERC20(USDC).allowance(address(this), swapper) == 0)
+            IERC20(USDC).forceApprove(swapper, type(uint256).max);
         usdcRewardVault = vault;
         usdcRewardSwapper = IRewardOmniSwapper(swapper);
         usdcRewardVaultAsset = asset;

@@ -72,7 +72,7 @@ jobs:
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = b7540bdf9535041b4c10aab8b5df956de525e37f
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 4a7b522520902f34667eb5b361b845e07f1c0ffa
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 96446bda97a91f0efe9e0b3fbc5442252d62b1e5
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -245,7 +245,7 @@ jobs:
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
           const ver={scope:'PoL boundary component on Ethereum archive fork: exact Locker/UUPS proxy and cyvlSDT token; SDT, vlSDT, operator and fee distributors are explicit fixtures. Reward conversion checks explicit local fixtures plus the deployed Ethereum Omni/CURVE pools and supplied Stake DAO vault; route configuration is fork-only.',actions:[],commit:process.env.GITHUB_SHA,status:'running'};
           const save=()=>fs.writeFileSync('out/pol-fork.json',JSON.stringify(ver,(_,v)=>typeof v==='bigint'?v.toString():v,2));save();
-          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) external returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} }';
+          const fixtureSource='// SPDX-License-Identifier: MIT\npragma solidity 0.8.28; import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol"; contract FixtureERC20 is ERC20 { constructor() ERC20("Fork fixture","FX") { _mint(msg.sender, 10**24); } } contract FixtureNative { ERC20 immutable s; mapping(address=>uint256) public balanceOf; mapping(address=>mapping(address=>bool)) public isOperator; constructor(ERC20 t) {s=t;} function stake(uint256 n,address who) external {require(s.transferFrom(msg.sender,address(this),n));balanceOf[who]+=n;} function setOperator(address op,bool allow) external {isOperator[msg.sender][op]=allow;} } contract FixtureDistributor {address public immutable REWARD_TOKEN;constructor(address t){REWARD_TOKEN=t;} } contract FixtureShareVault is ERC20 { ERC20 public immutable asset; constructor(ERC20 t) ERC20("Reward shares","RS") {asset=t;} function deposit(uint256 n,address who) external returns(uint256){require(asset.transferFrom(msg.sender,address(this),n));_mint(who,n);return n;} } interface BenchMintVault{function deposit(uint256 n,address recipient)external returns(uint256);} interface BenchOmni{function swap(address tokenIn,address tokenOut,uint256 amountIn)external returns(uint256);} contract RewardConversionBench{ ERC20 immutable usdc;ERC20 immutable frx;address immutable omni;address immutable frax;address immutable vault;event Measured(uint256 assets,uint256 shares);constructor(ERC20 u,ERC20 f,address o,address m,address v){usdc=u;frx=f;omni=o;frax=m;vault=v;}function approveAll()external{require(usdc.approve(omni,type(uint256).max));require(usdc.approve(frax,type(uint256).max));require(frx.approve(vault,type(uint256).max));}function run(bool direct,uint256 amount)external{uint256 beforeAssets=frx.balanceOf(address(this));uint256 beforeShares=ERC20(vault).balanceOf(address(this));if(direct)BenchMintVault(frax).deposit(amount,address(this));else BenchOmni(omni).swap(address(usdc),address(frx),amount);uint256 assets=frx.balanceOf(address(this))-beforeAssets;BenchMintVault(vault).deposit(assets,address(this));emit Measured(assets,ERC20(vault).balanceOf(address(this))-beforeShares);} } contract FixtureEasySwap { function swap(address tokenIn,address tokenOut,uint256 amountIn) external returns(uint256 amt){require(ERC20(tokenIn).transferFrom(msg.sender,address(this),amountIn));amt=amountIn*1e12;require(ERC20(tokenOut).transfer(msg.sender,amt));} }';
           async function main(){
             a.equal(await p.send('eth_chainId',[]),'0x7a69');const ni=await p.send('anvil_nodeInfo',[]);a.ok(ni.forkConfig||ni.fork_config);
             ver.block=Number(process.env.PIN);ver.hash=(await p.getBlock(ver.block)).hash;a.equal(ver.hash,'0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6');save();
@@ -344,10 +344,10 @@ jobs:
             await stStep('select swap and deposit route',{vault:aa,router:ea},()=>stk.setUsdcRewardConversion(aa,ea,E.parseEther('1')),(_,y)=>{a.equal(y.vaultAllowance,0n);a.equal(y.swapAllowance,E.MaxUint256);a.equal(y.altAllowance,E.MaxUint256);});
             await fundUSDC(7000000n);
             await stStep('use three-input Omni swap then deposit actual assets',{input:7000000n,shares:E.parseEther('7')},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.swapUsdc-x.swapUsdc,7000000n);a.equal(x.swapAsset-y.swapAsset,E.parseEther('7'));a.equal(y.altVaultAsset-x.altVaultAsset,E.parseEther('7'));a.equal(y.altShares,E.parseEther('7'));a.equal(y.altAsset,x.altAsset);a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.ok(y.swapAllowance>=E.MaxUint256-7000000n);a.equal(y.altAllowance,E.MaxUint256);});
-            await stStep('configure unattainable minimum shares',{min:2000000n},()=>stk.setUsdcRewardConversion(da,E.ZeroAddress,2000000n),(_,y)=>{a.equal(y.swapAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.vaultAllowance,E.MaxUint256);});
+            await stStep('configure unattainable minimum shares',{min:2000000n},()=>stk.setUsdcRewardConversion(da,E.ZeroAddress,2000000n),(x,y)=>{a.equal(y.swapAllowance,x.swapAllowance);a.equal(y.altAllowance,0n);a.equal(y.vaultAllowance,E.MaxUint256);});
             await fundUSDC(1000000n);
             await rejectSt('bad share quote rolls back the vault deposit',()=>stk.updateRewards.staticCall());
-            await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(_,y)=>{a.equal(y.vault,E.ZeroAddress);a.equal(y.vaultAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.swapAllowance,0n);});
+            await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(x,y)=>{a.equal(y.vault,E.ZeroAddress);a.equal(y.vaultAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.swapAllowance,x.swapAllowance);});
             await stStep('disabled toggle resumes USDC accounting',{newReward:1000000n},()=>stk.updateRewards(),(x,y)=>{a.equal(y.acc[1]-x.acc[1],1000000n);a.equal(y.directShares,x.directShares);a.equal(y.altShares,x.altShares);});
             ver.stage='verify deployed Curve pools and temporary reward vault';save();
             const FRX='0xcacd6fd266af91b8aed52accc382b4e165586e29',CRVUSD='0xf939e0a03fb07f59a73314e73794be0e57ac1b4e';
@@ -396,9 +396,48 @@ jobs:
               const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
               a.ok(live.after.routerApprove>=E.MaxUint256-amt);a.ok(live.after.routerApprove<=live.before.routerApprove);a.ok(live.after.vaultApprove>=E.MaxUint256-E.parseEther('2'));a.ok(live.after.vaultApprove<=live.before.vaultApprove);live.status='pass';save();
             }catch(e){live.after=await liveState();live.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};a.deepEqual(live.before,live.after);live.status='reverted';save();throw e;}
-            const offBefore=await liveState();await stStep('disable live vault and revoke standing spender allowances',{router:O,vault:V},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n));
-            const offAfter=await liveState();a.equal(offAfter.routerApprove,0n);a.equal(offAfter.vaultApprove,0n);a.equal(offAfter.profitShares,offBefore.profitShares);a.equal(offAfter.usdcLiability,offBefore.usdcLiability);
+            const offBefore=await liveState();await stStep('disable live vault: revoke vault approval, keep Omni approval',{router:O,vault:V},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n));
+            const offAfter=await liveState();a.equal(offAfter.routerApprove,offBefore.routerApprove);a.equal(offAfter.vaultApprove,0n);a.equal(offAfter.profitShares,offBefore.profitShares);a.equal(offAfter.usdcLiability,offBefore.usdcLiability);
             ver.liveRevocation={before:offBefore,after:offAfter};save();
+            // Same caller, approval policy, exact input, vault and chain state for both measurements.
+            const mintAddress='0x4f95c5ba0c7c69fb2f9340e190cee890b3bd87c';
+            const mint=new E.Contract(mintAddress,['function asset() view returns(address)','function previewDeposit(uint256) view returns(uint256)'],p);
+            a.equal((await mint.asset()).toLowerCase(),USDC);
+            const bench=await d('matched conversion benchmark harness',mock('RewardConversionBench'),[USDC,FRX,O,mintAddress,V]);
+            const benchState=async()=>({usdc:await usd.balanceOf(bench.target),frx:await frx.balanceOf(bench.target),shares:await realVault.balanceOf(bench.target),donorUsdc:await usd.balanceOf(donor),omniAllowance:await usd.allowance(bench.target,O),mintAllowance:await usd.allowance(bench.target,mintAddress),vaultAllowance:await frx.allowance(bench.target,V)});
+            const benchAmount=1_000_000n;
+            const benchSetup={label:'matched benchmark standing approvals and real USDC funding',before:await benchState(),expected:{funded:benchAmount,standing:E.MaxUint256},status:'pending'};ver.actions.push(benchSetup);ver.stage=benchSetup.label;save();
+            const ap=await (await bench.approveAll()).wait(1,22000);
+            await p.send('anvil_impersonateAccount',[donor]);try{
+              const ds=new E.JsonRpcSigner(p,donor);
+              const fr=await (await usd.connect(ds).transfer(bench.target,benchAmount)).wait(1,22000);
+              benchSetup.receipts=[ap,fr].map(q=>({hash:q.hash,block:q.blockNumber,gas:q.gasUsed,status:q.status}));
+            }finally{await p.send('anvil_stopImpersonatingAccount',[donor]);}
+            benchSetup.after=await benchState();a.equal(benchSetup.after.usdc,benchAmount);a.equal(benchSetup.before.donorUsdc-benchSetup.after.donorUsdc,benchAmount);
+            for(const k of ['omniAllowance','mintAllowance','vaultAllowance'])a.equal(benchSetup.after[k],E.MaxUint256);
+            benchSetup.status='pass';save();
+            const benchmark={amountIn:benchAmount,previewMint:await mint.previewDeposit(benchAmount),curve:null,direct:null};
+            ver.matchedConversionBenchmark=benchmark;
+            let firstBefore;
+            for(const direct of [false,true]){
+              const snapshot=await p.send('evm_snapshot',[]);
+              const label=direct?'matched direct Frax mint and vault deposit':'matched Curve swap and vault deposit';
+              const before=await benchState();if(firstBefore)a.deepEqual(before,firstBefore);else firstBefore=before;
+              const it={label,before,expected:{spent:benchAmount,directMint:direct?benchmark.previewMint:null},status:'pending'};ver.actions.push(it);ver.stage=label;save();
+              const tx=await bench.connect(user).run(direct,benchAmount);it.hash=tx.hash;save();
+              const rc=await tx.wait(1,22000);const after=await benchState();it.after=after;it.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
+              const event=rc.logs.filter(x=>x.address===bench.target).map(x=>bench.interface.parseLog(x)).find(x=>x?.name==='Measured');
+              a.ok(event);a.equal(before.usdc-after.usdc,benchAmount);a.equal(before.frx,after.frx);
+              a.equal(after.shares-before.shares,event.args.shares);a.ok(event.args.shares>0n);
+              if(direct)a.equal(event.args.assets,benchmark.previewMint);
+              benchmark[direct?'direct':'curve']={gas:rc.gasUsed,intermediateFrx:BigInt(event.args.assets),vaultShares:BigInt(event.args.shares),caller:who};it.status='pass';save();
+              a.equal(await p.send('evm_revert',[snapshot]),true);
+            }
+            benchmark.directGasSaved=benchmark.curve.gas-benchmark.direct.gas;
+            benchmark.directShareDelta=benchmark.direct.vaultShares-benchmark.curve.vaultShares;
+            benchmark.endToEndCurveSweepGas=live.receipt.gas;
+            benchmark.estimatedEndToEndDirectSweepGas=live.receipt.gas-benchmark.directGasSaved;
+            save();
             await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
             for(const [u,who2] of [[user,who],[u2,addr2]]) {
               await stStep('claim raw USDC and both share streams '+who2,{bothShareStreams:true},()=>stk.connect(u).claimRewardsSelf(),(x,y)=>{
