@@ -1,7 +1,7 @@
-name: cyvlSDT APR removal qualification
+name: cyvlSDT ERC4626 transfer, emergency exits and Locker upgrade
 on:
   push:
-    branches: [cyvlsdt-remove-apr]
+    branches: [cyvlsdt-erc4626-upgrade-fork]
     paths:
       - .github/workflows/cyvlsdt-opt-compile-v58.yml
       - cyvlSDT/optimization-v58/source-v58.zip.b64
@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cyvlsdt-remove-apr
+  group: cyvlsdt-erc4626-upgrade-fork
   cancel-in-progress: false
 jobs:
   compile:
@@ -185,7 +185,7 @@ jobs:
         with:
           version: v1.5.1
       - name: Fork-deploy Locker and Staking; check PoL and atomic reward converter
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
           RPC_ETH: ${{ secrets.RPC_ETHEREUM }}
           RPC_ETH_ALT: ${{ secrets.ETHEREUM_RPC_URL }}
@@ -284,7 +284,7 @@ jobs:
             echo "vault share preview for 100 frxUSD:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
           } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
-          timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
+          timeout --kill-after=5s 205s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const endpoint=new E.FetchRequest('http://127.0.0.1:8545');endpoint.timeout=22000;
           const p=new E.JsonRpcProvider(endpoint,31337,{staticNetwork:true,cacheTimeout:-1,batchMaxCount:1,pollingInterval:250});
@@ -654,7 +654,43 @@ jobs:
               if(s.userShares)await suiteStep('seed cleanup: full Vault exit',{shares:s.userShares},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userShares,0n);a.equal(y.stratStake,0n);});
               entry.after=await suiteState();a.equal(entry.after.stake,0n);entry.status='pass';save();await p.send('evm_revert',[snapshot]);
             }
-            delete ver.seed;saveCoverage();
+            delete ver.seed;
+            const cursor=await p.send('evm_snapshot',[]);
+            const slot=E.toBeHex(BigInt(E.id('eip1967.proxy.implementation'))-1n,32);
+            const tokenState=async()=>({lockerOwner:await locker.owner(),lockerPending:await locker.pendingOwner(),implementation:await p.getStorage(la,slot),config:(await locker.lockerConfig()).toArray(true),vaultSupply:await vault.totalSupply(),aShares:await vault.balanceOf(who),bShares:await vault.balanceOf(addr2),shareAllowance:await vault.allowance(who,addr2),aUnderlying:await token.balanceOf(who),bUnderlying:await token.balanceOf(addr2),strategyUnderlying:await token.balanceOf(strat.target),vaultUnderlying:await token.balanceOf(vault.target),activeTotal:await stk.totalActiveStake(),strategyStake:await stk.activeBalance(strat.target),stakingUnderlying:await token.balanceOf(sa),vaultAllowance:await token.allowance(who,vault.target),nativeStake:await native.balanceOf(la),receiptSupply:await token.totalSupply()});
+            const vx=async(label,expected,send,check)=>{
+              failureSnapshot=tokenState;ver.stage=label;const row={label,expected,before:await tokenState(),status:'pending'};ver.actions.push(row);save();
+              const tx=await send();row.hash=tx.hash;save();const rec=await tx.wait(1,22000);row.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};row.after=await tokenState();save();a.equal(rec.status,1);check(row.before,row.after);row.status='pass';save();
+            };
+            const baseline=await tokenState();a.equal(baseline.vaultSupply,0n);
+            await vx('legacy Beefy single-argument vault deposit',{assets:12000},()=>vault.connect(user)['deposit(uint256)'](12000n),(x,y)=>{a.equal(x.aUnderlying-y.aUnderlying,12000n);a.equal(y.aShares-x.aShares,12000n);a.equal(y.strategyStake-x.strategyStake,12000n);});
+            await vx('transfer a quarter of vault shares to second holder',{shares:3000},()=>vault.connect(user).transfer(addr2,3000n),(x,y)=>{a.equal(x.aShares-y.aShares,3000n);a.equal(y.bShares-x.bShares,3000n);a.equal(x.vaultSupply,y.vaultSupply);a.equal(x.strategyStake,y.strategyStake);});
+            await vx('approve limited vault-share transfer allowance',{shares:1200},()=>vault.connect(user).approve(addr2,1200n),(_,y)=>a.equal(y.shareAllowance,1200n));
+            await vx('increase vault-share allowance by one unit',{shares:1201},()=>vault.connect(user).increaseAllowance(addr2,1n),(_,y)=>a.equal(y.shareAllowance,1201n));
+            await vx('decrease vault-share allowance by one unit',{shares:1200},()=>vault.connect(user).decreaseAllowance(addr2,1n),(_,y)=>a.equal(y.shareAllowance,1200n));
+            await vx('second holder pulls approved vault shares',{shares:1200},()=>vault.connect(u2).transferFrom(who,addr2,1200n),(x,y)=>{a.equal(x.aShares-y.aShares,1200n);a.equal(y.bShares-x.bShares,1200n);a.equal(y.shareAllowance,0n);a.equal(y.strategyStake,x.strategyStake);});
+            await vx('burn one raw share on the emergency exit path',{shares:1,minOut:1},()=>vault.connect(u2).emergencyWithdraw(1n,1n),(x,y)=>{a.equal(x.bShares-y.bShares,1n);a.equal(y.bUnderlying-x.bUnderlying,1n);a.equal(x.strategyStake-y.strategyStake,1n);});
+            const upgraded=await d('identical Locker upgrade implementation',compiled('CurveYieldVlSDTLocker'));
+            const beforeUpgrade=await tokenState();
+            await vx('upgrade Locker proxy with both vault users still funded',{implementation:upgraded.target},()=>locker.upgradeToAndCall(upgraded.target,'0x'),(x,y)=>{
+              a.equal(E.getAddress('0x'+y.implementation.slice(-40)),upgraded.target);
+              a.deepEqual({...y,implementation:x.implementation},x);
+            });
+            a.notEqual((await tokenState()).implementation,beforeUpgrade.implementation);
+            await vx('nominate new Locker owner without moving funds',{next:addr2},()=>locker.transferOwnership(addr2),(_,y)=>{a.equal(y.lockerOwner,owner);a.equal(y.lockerPending,addr2);});
+            await vx('new Locker owner accepts ownership',{owner:addr2},()=>locker.connect(u2).acceptOwnership(),(x,y)=>{a.equal(y.lockerOwner,addr2);a.equal(y.lockerPending,E.ZeroAddress);a.equal(y.receiptSupply,x.receiptSupply);});
+            await vx('nominate original Locker owner',{next:owner},()=>locker.connect(u2).transferOwnership(owner),(_,y)=>a.equal(y.lockerPending,owner));
+            await vx('restore original Locker ownership',{owner},()=>locker.acceptOwnership(),(_,y)=>a.equal(y.lockerOwner,owner));
+            const bShares=(await tokenState()).bShares;
+            await vx('second holder exits all remaining shares after upgrade',{shares:bShares},()=>vault.connect(u2).withdrawAll(),(x,y)=>{a.equal(y.bShares,0n);a.equal(y.bUnderlying-x.bUnderlying,bShares);a.equal(x.strategyStake-y.strategyStake,bShares);});
+            const aShares=(await tokenState()).aShares;
+            await vx('original holder performs full legacy share withdrawal',{shares:aShares},()=>vault.connect(user)['withdraw(uint256)'](aShares),(x,y)=>{a.equal(y.aShares,0n);a.equal(y.vaultSupply,0n);a.equal(y.aUnderlying-x.aUnderlying,aShares);a.equal(y.strategyStake,0n);a.equal(y.activeTotal,0n);});
+            const reopened=(await tokenState()).aUnderlying; a.ok(reopened>0n);
+            await vx('reuse vault from zero supply with depositAll',{assets:reopened},()=>vault.connect(user).depositAll(),(x,y)=>{a.equal(y.aUnderlying,0n);a.equal(y.aShares,reopened);a.equal(y.vaultSupply,reopened);a.equal(y.strategyStake,reopened);});
+            await vx('emergency full exit after zero-supply restart',{shares:reopened},()=>vault.connect(user).emergencyWithdraw(reopened,reopened),(x,y)=>{a.equal(y.aUnderlying,reopened);a.equal(y.vaultSupply,0n);a.equal(y.strategyStake,0n);a.equal(y.activeTotal,0n);});
+            ver.erc4626UpgradeConservation={baseline,final:await tokenState()};
+            a.equal(await p.send('evm_revert',[cursor]),true);save();
+            saveCoverage();
             ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(async e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();if(failureSnapshot){try{const last=ver.actions.at(-1);if(last?.status==='pending'){last.failure=ver.error;last.afterFailure=await failureSnapshot();save();}}catch(r){ver.failureSnapshotError={code:r.code??null,message:r.shortMessage??r.message};save();}}saveCoverage();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
@@ -662,6 +698,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cyvlsdt-pol-cap-compiler
+          name: cyvlsdt-erc4626-upgrade-fork
           path: ${{ runner.temp }}/gross-nav/out/
           if-no-files-found: warn
