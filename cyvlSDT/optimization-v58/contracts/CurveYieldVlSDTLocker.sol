@@ -57,14 +57,11 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     address private constant ALADDIN_DELEGATION = 0x322c76e1205dE5ee4146e40644563B482B1CDA43;
 
     IERC20 private SDT;
-    IERC20 private constant USDC_REWARD_TOKEN = IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
+    IERC20 private USDC_REWARD_TOKEN;
     IVlSDT private VLSDT;
     IVlBoost private VLBOOST;
-    // Canonical Ethereum vlSDT fee distributors; claim() always pays the calling Locker.
-    IFeeDistributor private constant VLSDT_FEE_DISTRIBUTOR_USDC =
-        IFeeDistributor(0xCa94395469a88E9cAC0D5E5e308910E298270d30);
-    IFeeDistributor private constant VLSDT_FEE_DISTRIBUTOR_SDT =
-        IFeeDistributor(0x6d57d34259F6dc31C9a241c199822861940d38f9);
+    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_USDC;
+    IFeeDistributor private VLSDT_FEE_DISTRIBUTOR_SDT;
     IBoostMarketplace private BOOST_MARKETPLACE;
     uint256 private listingId;
     ICurveYieldVlSDTToken private CYVLSDT;
@@ -114,7 +111,8 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
 
     function initialize(
         address initialOwner_, address sdt_, address vlSdt_,
-        address vlBoost_, address boostMarketplace_, address cyvlSdt_
+        address vlBoost_, address vlSdtFeeDistributorUsdc_,
+        address vlSdtFeeDistributorSdt_, address boostMarketplace_, address cyvlSdt_
     ) external initializer {
         __Ownable_init(initialOwner_);
         __Ownable2Step_init();
@@ -122,14 +120,18 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
         __UUPSUpgradeable_init();
         if (initialOwner_ == address(0)
             || sdt_ == address(0) || vlSdt_ == address(0) || vlBoost_ == address(0)
-            || boostMarketplace_ == address(0)
+            || vlSdtFeeDistributorUsdc_ == address(0)
+            || vlSdtFeeDistributorSdt_ == address(0) || boostMarketplace_ == address(0)
             || cyvlSdt_ == address(0)) revert ZeroAddress();
-        if (VLSDT_FEE_DISTRIBUTOR_SDT.REWARD_TOKEN() != sdt_
-            || VLSDT_FEE_DISTRIBUTOR_USDC.REWARD_TOKEN() != address(USDC_REWARD_TOKEN))
+        address usdcRewardToken = IFeeDistributor(vlSdtFeeDistributorUsdc_).REWARD_TOKEN();
+        if (usdcRewardToken == address(0) || IFeeDistributor(vlSdtFeeDistributorSdt_).REWARD_TOKEN() != sdt_)
             revert InvalidFeeDistributor();
         SDT = IERC20(sdt_);
+        USDC_REWARD_TOKEN = IERC20(usdcRewardToken);
         VLSDT = IVlSDT(vlSdt_);
         VLBOOST = IVlBoost(vlBoost_);
+        VLSDT_FEE_DISTRIBUTOR_USDC = IFeeDistributor(vlSdtFeeDistributorUsdc_);
+        VLSDT_FEE_DISTRIBUTOR_SDT = IFeeDistributor(vlSdtFeeDistributorSdt_);
         BOOST_MARKETPLACE = IBoostMarketplace(boostMarketplace_);
         CYVLSDT = ICurveYieldVlSDTToken(cyvlSdt_);
         // This approval is set once from the initialized proxy, not from the implementation.
