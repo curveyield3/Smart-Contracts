@@ -111,6 +111,7 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
     }
 
     /// @notice Configure automatic conversion on updateRewards; set vault to zero to turn it off.
+    /// @dev Only configure trusted vaults and swappers; they receive standing token allowances.
     /// @param minSharesPerUsdc Minimum raw vault-share units per one whole USDC (1e6).
     function setUsdcRewardConversion(address vault, address swapper, uint256 minSharesPerUsdc) external onlyOwner {
         address asset;
@@ -122,6 +123,18 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
                 revert InvalidRewardConversion();
             _registerRewardToken(USDC);
             _registerRewardToken(vault);
+        }
+        if (vault == address(0) || asset == USDC) swapper = address(0);
+        address previousVault = usdcRewardVault;
+        address previousAsset = usdcRewardVaultAsset;
+        address previousSwapper = address(usdcRewardSwapper);
+        if (previousVault != vault || previousAsset != asset) {
+            if (previousVault != address(0)) IERC20(previousAsset).forceApprove(previousVault, 0);
+            if (vault != address(0)) IERC20(asset).forceApprove(vault, type(uint256).max);
+        }
+        if (previousSwapper != swapper) {
+            if (previousSwapper != address(0)) IERC20(USDC).forceApprove(previousSwapper, 0);
+            if (swapper != address(0)) IERC20(USDC).forceApprove(swapper, type(uint256).max);
         }
         usdcRewardVault = vault;
         usdcRewardSwapper = IRewardOmniSwapper(swapper);
@@ -143,17 +156,13 @@ contract CurveYieldvlSDTStaking is Ownable2Step, ReentrancyGuard {
         if (asset != USDC) {
             IRewardOmniSwapper swapper = usdcRewardSwapper;
             priorUnderlying = underlying.balanceOf(address(this));
-            usdc.forceApprove(address(swapper), input);
             swapper.swap(USDC, asset, input);
-            usdc.forceApprove(address(swapper), 0);
             assets = underlying.balanceOf(address(this)) - priorUnderlying;
             if (assets == 0) revert InvalidRewardConversion();
         }
 
         uint256 priorShares = IERC20(vault).balanceOf(address(this));
-        underlying.forceApprove(vault, assets);
         IRewardDepositVault(vault).deposit(assets, address(this));
-        underlying.forceApprove(vault, 0);
         uint256 shares = IERC20(vault).balanceOf(address(this)) - priorShares;
         if (shares < Math.mulDiv(input, minVaultSharesPerUsdc, 1e6, Math.Rounding.Ceil)
             || usdc.balanceOf(address(this)) != accounted

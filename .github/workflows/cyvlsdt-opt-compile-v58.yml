@@ -72,7 +72,7 @@ jobs:
           70c92d4d5266e349448571cdbcf6b5b12847ddb085cdeee24aba64959ba4ceb5  contracts/interfaces/IStakeDao.sol
           EOF
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = b7540bdf9535041b4c10aab8b5df956de525e37f
-          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 40387ba0bcfe20f1032cb1370539a4af8eb8a489
+          test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 4a7b522520902f34667eb5b361b845e07f1c0ffa
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -339,15 +339,15 @@ jobs:
             await rejectSt('nonowner cannot configure conversion',()=>stk.connect(user).setUsdcRewardConversion.staticCall(da,E.ZeroAddress,1000000n));
             await stStep('enable direct USDC vault',{vault:da},()=>stk.setUsdcRewardConversion(da,E.ZeroAddress,1000000n),(_,y)=>a.equal(y.vault,da));
             await fundUSDC(6000000n);
-            await stStep('direct deposits only unaccounted USDC',{newReward:6000000n},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.equal(y.acc[4],x.acc[4]);a.equal(y.vaultUsdc-x.vaultUsdc,6000000n);a.equal(y.directShares,6000000n);a.equal(y.vaultAllowance,0n);});
+            await stStep('direct deposits only unaccounted USDC',{newReward:6000000n},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.equal(y.acc[4],x.acc[4]);a.equal(y.vaultUsdc-x.vaultUsdc,6000000n);a.equal(y.directShares,6000000n);a.ok(y.vaultAllowance>=E.MaxUint256-6000000n);});
             await stStep('fund swap fixture with non-USDC asset',{assets:E.parseEther('7')},()=>sdt.transfer(ea,E.parseEther('7')),(x,y)=>a.equal(y.swapAsset-x.swapAsset,E.parseEther('7')));
-            await stStep('select swap and deposit route',{vault:aa,router:ea},()=>stk.setUsdcRewardConversion(aa,ea,E.parseEther('1')));
+            await stStep('select swap and deposit route',{vault:aa,router:ea},()=>stk.setUsdcRewardConversion(aa,ea,E.parseEther('1')),(_,y)=>{a.equal(y.vaultAllowance,0n);a.equal(y.swapAllowance,E.MaxUint256);a.equal(y.altAllowance,E.MaxUint256);});
             await fundUSDC(7000000n);
-            await stStep('use three-input Omni swap then deposit actual assets',{input:7000000n,shares:E.parseEther('7')},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.swapUsdc-x.swapUsdc,7000000n);a.equal(x.swapAsset-y.swapAsset,E.parseEther('7'));a.equal(y.altVaultAsset-x.altVaultAsset,E.parseEther('7'));a.equal(y.altShares,E.parseEther('7'));a.equal(y.altAsset,x.altAsset);a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.equal(y.swapAllowance,0n);a.equal(y.altAllowance,0n);});
-            await stStep('configure unattainable minimum shares',{min:2000000n},()=>stk.setUsdcRewardConversion(da,E.ZeroAddress,2000000n));
+            await stStep('use three-input Omni swap then deposit actual assets',{input:7000000n,shares:E.parseEther('7')},()=>stk.connect(user).updateRewards(),(x,y)=>{a.equal(y.swapUsdc-x.swapUsdc,7000000n);a.equal(x.swapAsset-y.swapAsset,E.parseEther('7'));a.equal(y.altVaultAsset-x.altVaultAsset,E.parseEther('7'));a.equal(y.altShares,E.parseEther('7'));a.equal(y.altAsset,x.altAsset);a.equal(y.raw,y.acc[1]);a.equal(y.acc[1],x.acc[1]);a.ok(y.swapAllowance>=E.MaxUint256-7000000n);a.equal(y.altAllowance,E.MaxUint256);});
+            await stStep('configure unattainable minimum shares',{min:2000000n},()=>stk.setUsdcRewardConversion(da,E.ZeroAddress,2000000n),(_,y)=>{a.equal(y.swapAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.vaultAllowance,E.MaxUint256);});
             await fundUSDC(1000000n);
             await rejectSt('bad share quote rolls back the vault deposit',()=>stk.updateRewards.staticCall());
-            await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(_,y)=>a.equal(y.vault,E.ZeroAddress));
+            await stStep('disable conversion without relabeling existing liabilities',{vault:E.ZeroAddress},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n),(_,y)=>{a.equal(y.vault,E.ZeroAddress);a.equal(y.vaultAllowance,0n);a.equal(y.altAllowance,0n);a.equal(y.swapAllowance,0n);});
             await stStep('disabled toggle resumes USDC accounting',{newReward:1000000n},()=>stk.updateRewards(),(x,y)=>{a.equal(y.acc[1]-x.acc[1],1000000n);a.equal(y.directShares,x.directShares);a.equal(y.altShares,x.altShares);});
             ver.stage='verify deployed Curve pools and temporary reward vault';save();
             const FRX='0xcacd6fd266af91b8aed52accc382b4e165586e29',CRVUSD='0xf939e0a03fb07f59a73314e73794be0e57ac1b4e';
@@ -386,6 +386,7 @@ jobs:
             routeCheck.after=await routeState();a.equal(routeCheck.after.length,2n);a.deepEqual(routeCheck.after.config,[fee,guard,true]);routeCheck.status='pass';save();
             await stStep('select supplied frxUSD vault and deployed Omni',{vault:V,swapper:O},()=>stk.setUsdcRewardConversion(V,O,1n),(_,y)=>a.equal(y.vault.toLowerCase(),V));
             const amt=1_000_000n;await fundUSDC(amt);
+            a.equal(await usd.allowance(sa,O),E.MaxUint256);a.equal(await frx.allowance(sa,V),E.MaxUint256);
             const liveState=async()=>({raw:await usd.balanceOf(sa),usdcLiability:(await stk.rewardInfo(USDC))[1],profitShares:await realVault.balanceOf(sa),shareLiability:(await stk.rewardInfo(V))[1],idleFrx:await frx.balanceOf(sa),routerApprove:await usd.allowance(sa,O),vaultApprove:await frx.allowance(sa,V),pool0Coins:legs[0].coins,pool1Coins:legs[1].coins});
             const live={label:'automatic USDC -> Curve -> frxUSD -> actual vault shares',before:await liveState(),expected:{usdc:amt,guardedNet:await omni.guardedMinOut(USDC,FRX,amt),historicalRate:await omni.price_oracle(USDC,FRX),sharePreviewAtGuard:await realVault.previewDeposit(await omni.guardedMinOut(USDC,FRX,amt))},status:'pending'};ver.actions.push(live);ver.stage=live.label;save();
             try{
@@ -393,8 +394,11 @@ jobs:
               const rc=await tx.wait(1,16000);live.receipt={hash:rc.hash,block:rc.blockNumber,blockHash:rc.blockHash,gas:rc.gasUsed,status:rc.status};
               live.after=await liveState();a.equal(live.before.raw-live.after.raw,amt);a.equal(live.before.usdcLiability,live.after.usdcLiability);a.equal(live.before.idleFrx,live.after.idleFrx);
               const minted=live.after.profitShares-live.before.profitShares;a.ok(minted>0n);a.equal(live.after.shareLiability-live.before.shareLiability,minted);
-              a.equal(live.after.routerApprove,0n);a.equal(live.after.vaultApprove,0n);live.status='pass';save();
+              a.ok(live.after.routerApprove>=E.MaxUint256-amt);a.ok(live.after.routerApprove<=live.before.routerApprove);a.ok(live.after.vaultApprove>=E.MaxUint256-E.parseEther('2'));a.ok(live.after.vaultApprove<=live.before.vaultApprove);live.status='pass';save();
             }catch(e){live.after=await liveState();live.error={message:e.shortMessage??e.message,code:e.code??null,data:e.data??null};a.deepEqual(live.before,live.after);live.status='reverted';save();throw e;}
+            const offBefore=await liveState();await stStep('disable live vault and revoke standing spender allowances',{router:O,vault:V},()=>stk.setUsdcRewardConversion(E.ZeroAddress,E.ZeroAddress,0n));
+            const offAfter=await liveState();a.equal(offAfter.routerApprove,0n);a.equal(offAfter.vaultApprove,0n);a.equal(offAfter.profitShares,offBefore.profitShares);a.equal(offAfter.usdcLiability,offBefore.usdcLiability);
+            ver.liveRevocation={before:offBefore,after:offAfter};save();
             await p.send('evm_increaseTime',[3700]);await p.send('evm_mine',[]);
             for(const [u,who2] of [[user,who],[u2,addr2]]) {
               await stStep('claim raw USDC and both share streams '+who2,{bothShareStreams:true},()=>stk.connect(u).claimRewardsSelf(),(x,y)=>{
@@ -435,7 +439,7 @@ jobs:
             const mod=await d('PoL Safe Module',compiled('CurveYieldPoLSafeModule'),[owner,safeAddress,sa,sdt.target,token.target,la,O]);
             const harvest=await d('PoL Harvest Module',compiled('CurveYieldPoLHarvestModule'),[mod.target,30n,E.parseEther('1')]);
             const approvalSig=token.interface.getFunction('approve').selector;
-            const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:Array.from(await mod.getPermission(token.target,approvalSig)),safeAllowance:await token.allowance(safeAddress,sa),bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
+            const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:(await mod.getPermission(token.target,approvalSig)).toArray(true),safeAllowance:await token.allowance(safeAddress,sa),bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
             const suiteStep=async(label,expected,send,check)=>{ver.stage=label;save();const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();};
             const suiteReject=async(label,call)=>{ver.stage=label;const before=await suiteState();await a.rejects(call,e=>e.code==='CALL_EXCEPTION');const after=await suiteState();a.deepEqual(before,after);ver.actions.push({label,before,after,expected:'reject without changing tracked state',status:'pass'});save();};
             await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,treasury,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
