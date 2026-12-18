@@ -30,7 +30,7 @@ pragma solidity ^0.8.20;
 // Based on beefyfinance/beefy-contracts/contracts/BIFI/vaults/BeefyVaultV7.sol
 // Original blob SHA: ac3e92ec59a18d728ae57575202c4f31d05a4786
 // v63: ERC-4626 entrypoints reuse original v61 Beefy accounting and valuation.
-// cyvlSDT upgrade candidate: fee-free immediate withdrawals; 24-hour PPS checkpoints, 15 observations.
+// cyvlSDT upgrade candidate: fee-free immediate withdrawals; no on-chain yield checkpoints.
 import "@openzeppelin-4/contracts/token/ERC20/ERC20.sol";
 import "@openzeppelin-4/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin-4/contracts/security/ReentrancyGuard.sol";
@@ -54,7 +54,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     error VaultInvalidUnderlying();
     error VaultDepositFeeExceeds1();
     error VaultEmptyNav();
-    error VaultApySampleOob();
     error VaultZeroShares();
     error VaultZeroAssets();
     error VaultZeroDeposit();
@@ -84,29 +83,11 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
     uint256 public constant MAX_DEPOSIT_FEE_BPS = 100;
     uint256 public constant RECEIVER_CHANGE_DELAY = 7 days;
 
-    // One vault-level ring; every observation contains its actual timestamp and PPS.
-    // A checkpoint may be recorded at most once per 24 hours, including manual updates.
-    struct APYSample { uint40 timestamp; uint216 pps; }
-    APYSample[15] private apyHistory;
-    uint40 public lastAPYCheckpoint;
-    uint8 public apyNext;
-    uint8 public apyCount;
-    uint256 public constant APY_MIN_INTERVAL = 24 hours;
-    uint256 public constant APY_SAMPLES = 15;
-    uint256 private constant APY_HOOK_GAS = 300_000;
-    uint256 private constant APY_HOOK_RESERVE = 250_000;
     uint256 private constant WAD = 1e18;
-    uint256 private constant YEAR = 365 days;
-    // Saturation prevents an extreme PPS movement from reverting public APY reads.
-    uint256 private constant MAX_APY_WAD = 1_000_000e18;
-    uint256 private constant MAX_FACTOR_WAD = WAD + MAX_APY_WAD;
 
     // Standard ERC-4626 events; assets denote user-supplied/user-received amounts.
     event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares);
     event Withdraw(address indexed sender, address indexed receiver, address indexed owner, uint256 assets, uint256 shares);
-
-    event APYUpdated(uint256 indexed timestamp, uint256 pps, uint8 observations);
-    event APYHistoryReset();
 
     event DepositFeeChanged(uint256 oldFeeBps, uint256 newFeeBps);
     event AdminFeeReceiverProposed(address indexed previousReceiver, address indexed proposedReceiver, uint256 readyAt);
@@ -228,114 +209,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         return previewRedeem(balanceOf(owner));
     }
 
-    /// @notice Permissionless vault-only PPS snapshot. Never more than once every 24 hours.
-    /// @dev All vault accounting actions also best-effort call this same updater.
-    function updateAPY() external {
-        uint256 supply = totalSupply();
-        if (supply == 0) { _resetAPY(); return; }
-        if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        _recordAPY(balance(), supply);
-    }
-
-    /// @notice Chronological observations, index zero is oldest retained checkpoint.
-    function apySample(uint256 index) external view returns (uint256 timestamp, uint256 pps) {
-        if (!(index < apyCount)) revert VaultApySampleOob();
-        uint256 oldest = (uint256(apyNext) + APY_SAMPLES - uint256(apyCount)) % APY_SAMPLES;
-        APYSample memory sample = apyHistory[(oldest + index) % APY_SAMPLES];
-        return (sample.timestamp, sample.pps);
-    }
-
-    function _resetAPY() private {
-        if (apyCount == 0) return;
-        apyCount = 0;
-        apyNext = 0;
-        lastAPYCheckpoint = 0;
-        emit APYHistoryReset();
-    }
-
-    /// @dev Reuse already-settled NAV on deposits. Withdrawals observe actual remaining NAV.
-    function _recordAPY(uint256 nav, uint256 supply) private {
-        if (supply == 0) { _resetAPY(); return; }
-        if (apyCount != 0 && block.timestamp < uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL) return;
-        if (nav > type(uint256).max / WAD) return;
-        uint256 pps = nav * WAD / supply;
-        if (pps == 0 || pps > type(uint216).max) return;
-        apyHistory[apyNext] = APYSample(uint40(block.timestamp), uint216(pps));
-        apyNext = uint8((uint256(apyNext) + 1) % APY_SAMPLES);
-        if (apyCount < APY_SAMPLES) ++apyCount;
-        lastAPYCheckpoint = uint40(block.timestamp);
-        emit APYUpdated(block.timestamp, pps, apyCount);
-    }
-
-    function _oldestAPY() private view returns (APYSample memory) {
-        uint256 oldest = (uint256(apyNext) + APY_SAMPLES - uint256(apyCount)) % APY_SAMPLES;
-        return apyHistory[oldest];
-    }
-
-    /// @dev Returns the net share-price appreciation per second (WAD units),
-    ///      plus a usable-state flag; negative performance is represented as zero.
-    function _growthPerSecond(uint256 ppsNow) private view returns (bool ready, uint256 growthWad, uint256 elapsed) {
-        if (totalSupply() == 0 || apyCount == 0 || ppsNow == 0) return (false, 0, 0);
-        APYSample memory sample = _oldestAPY();
-        if (sample.pps == 0 || sample.timestamp >= block.timestamp) return (false, 0, 0);
-        elapsed = block.timestamp - uint256(sample.timestamp);
-        growthWad = Math.mulDiv(ppsNow, WAD, uint256(sample.pps));
-        return (true, growthWad, elapsed);
-    }
-
-    function _readGrowth() private view returns (bool, uint256, uint256) {
-        // Preserve an always-safe read if an external strategy PPS valuation reverts.
-        try this.getPricePerFullShare() returns (uint256 pps) {
-            return _growthPerSecond(pps);
-        } catch { return (false, 0, 0); }
-    }
-
-    /// @notice True once at least one stored PPS and a later live PPS can be compared.
-    /// @dev APY remains readable when fewer than all 15 history slots are filled.
-    function apyReady() external view returns (bool) {
-        (bool ready,,) = _readGrowth();
-        return ready;
-    }
-
-    function _boundedMulWad(uint256 a, uint256 b) private pure returns (uint256) {
-        if (a >= MAX_FACTOR_WAD || b >= MAX_FACTOR_WAD) return MAX_FACTOR_WAD;
-        if (a > MAX_FACTOR_WAD * WAD / b) return MAX_FACTOR_WAD;
-        return a * b / WAD;
-    }
-
-    function _boundedPowWad(uint256 base, uint256 exponent) private pure returns (uint256 result) {
-        result = WAD;
-        while (exponent != 0) {
-            if ((exponent & 1) != 0) result = _boundedMulWad(result, base);
-            exponent >>= 1;
-            if (exponent != 0) base = _boundedMulWad(base, base);
-        }
-    }
-
-    /// @notice Vault-wide compounded annual percentage yield; 1e18 represents 100% APY.
-    /// @dev Annualizes the oldest available retained PPS vs current live PPS.
-    ///      Complete elapsed periods compound geometrically; the fractional
-    ///      remainder is linearly interpolated (negligible at ordinary yields).
-    function getAPY() public view returns (uint256) {
-        (bool ready, uint256 factorWad, uint256 elapsed) = _readGrowth();
-        if (!ready || factorWad <= WAD) return 0;
-        uint256 fullPeriods = YEAR / elapsed;
-        uint256 remainder = YEAR % elapsed;
-        uint256 annualFactor = _boundedPowWad(factorWad, fullPeriods);
-        if (remainder != 0) {
-            uint256 extra = WAD + Math.mulDiv(factorWad - WAD, remainder, elapsed);
-            annualFactor = _boundedMulWad(annualFactor, extra);
-        }
-        return annualFactor - WAD;
-    }
-
-    /// @notice Simple per-second realized PPS growth, retained for lending-oracle compatibility.
-    /// @dev This is a per-second rate, NOT an APR-labelled public reading. Use getAPY for APY.
-    function rate() external view returns (uint256) {
-        (bool ready, uint256 factorWad, uint256 elapsed) = _readGrowth();
-        return !ready || factorWad <= WAD ? 0 : (factorWad - WAD) / elapsed;
-    }
-
     function depositAll() external {
         deposit(want().balanceOf(msg.sender));
     }
@@ -380,7 +253,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         if (shares > affordable) revert VaultMintExecutionShortfall();
         _mint(receiver, shares);
         emit Deposit(msg.sender, receiver, assets, shares);
-        if (gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) _recordAPY(afterPool, supply + shares);
     }
 
     function withdrawAll() external {
@@ -431,12 +303,6 @@ contract CurveYieldVaultV9cyvlSDT is ERC20, ReentrancyGuard, Ownable {
         if (fromIdle != 0) underlying.safeTransfer(receiver, fromIdle);
         if (assetsOut > fromIdle) strategy.withdraw(assetsOut - fromIdle, receiver);
         emit Withdraw(msg.sender, receiver, owner, assetsOut, shares);
-        if (remainingSupply == 0) _resetAPY();
-        else if ((apyCount == 0 || block.timestamp >= uint256(lastAPYCheckpoint) + APY_MIN_INTERVAL)
-            && gasleft() > APY_HOOK_GAS + APY_HOOK_RESERVE) {
-            // Payout recipients may themselves be vault/strategy addresses; read actual NAV.
-            try this.updateAPY{gas: APY_HOOK_GAS}() {} catch {}
-        }
     }
 
     function proposeAdminFeeReceiver(address _newReceiver) external {
