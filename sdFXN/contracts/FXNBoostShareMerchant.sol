@@ -150,6 +150,17 @@ contract FXNBoostShareMerchant is ReentrancyGuardTransient {
         s.used = g.balanceOf(LOCKER) + g.sharedBalanceOf(LOCKER) + reservedUnused(gauge);
     }
 
+    /// @notice Absolute locker vault allocation consistent with already sold capacity.
+    /// @dev Use observed native supply, never assume a prospective transfer will increase gauge supply.
+    function allocatorLockerLimit(address gauge) external view returns (uint256) {
+        (address lpPool,,) = ACCOUNTANT.pools(gauge);
+        if (lpPool == address(0)) return type(uint256).max;
+        Capacity memory s = _capacity(gauge);
+        uint256 usedOutsideVault = s.used - IFxnGauge(gauge).balanceOf(LOCKER);
+        uint256 limit = _limit(gauge, s.full, config);
+        return limit > usedOutsideVault ? limit - usedOutsideVault : 0;
+    }
+
     function _limit(address gauge, uint256 full, Config memory c) private view returns (uint256) {
         uint256 p = poolCapPlusOne[gauge];
         return Math.mulDiv(full, p == 0 ? c.capBps : p - 1, BPS);
