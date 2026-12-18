@@ -70,7 +70,7 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
     DelegationConfig[] private schedule;
     mapping(uint256 => uint256) private delegationExpiry;
 
-    // One slot: minimum, maximum, enabled.
+    // One slot: minimum, maximum, fixed-USDC mode. Zero word preserves the unset policy.
     uint256 private rateOverridePacked;
 
     function rateOverride() external view returns (uint96 minimum, uint96 maximum, bool enabled) {
@@ -139,9 +139,9 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         if (merchant == address(this)) _refresh();
     }
 
-    /// @notice Override weekly prices per whole vlBoost, in raw six-decimal USDC units.
+    /// @notice Set weekly prices per whole vlBoost: true = raw USDC, false = Aladdin multiples (1000 = 1x).
     function setRateOverride(uint96 minimum, uint96 maximum, bool enabled) external onlyOwner nonReentrant {
-        if (enabled && (maximum == 0 || minimum > maximum)) revert InvalidPriceRange();
+        if (maximum == 0 || minimum > maximum || (!enabled && maximum > 9999)) revert InvalidPriceRange();
         rateOverridePacked = uint256(minimum) | (uint256(maximum) << 96) | (uint256(enabled ? 1 : 0) << 192);
         // Retire old public quotes without depending on a fresh Aladdin checkpoint.
         (, uint256 listingId, address merchant,) = LOCKER.marketState();
@@ -163,12 +163,6 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         }
     }
 
-    /// @notice Existing premium over the arithmetic mean of the last four completed epochs.
-    function _aladdinMinimumPriceInSDT() private view returns (uint256) {
-        uint256 sumRate = _aladdinRateSum(4);
-        return Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
-    }
-
     /// @notice Arithmetic average of weekly annualized SDT-on-vlBoost rates.
     function aladdinAverageAprBps(uint256 weeksBack) external view returns (uint256) {
         uint256 sumRate = _aladdinRateSum(weeksBack);
@@ -180,23 +174,31 @@ contract CurveYieldVlSDTBoostMerchant is Ownable2Step, ReentrancyGuard {
         return (postPricePerWeek, sdtWeiPerUsdc, minimumLeaseBoost, listingShareBps, schedule.length);
     }
 
-    /// @notice Current base rate, including the four-epoch Aladdin premium and marketplace fee.
+    /// @notice Current minimum weekly unit price under the selected pricing mode.
     function salePricePerWeek() external view returns (uint256 price) {
         (address marketplace,,,) = LOCKER.marketState();
         (price,) = _rateRange(IBoostMarketplace(marketplace));
     }
 
     function _rateRange(IBoostMarketplace marketplace) private view returns (uint256 price, uint256 spread) {
-        uint256 custom = rateOverridePacked;
-        if (custom >> 192 != 0) {
-            uint256 low = uint96(custom);
-            return (low, uint256(uint96(custom >> 96)) - low);
-        }
+        uint256 packed = rateOverridePacked;
+        uint256 low = uint96(packed);
+        uint256 high = uint96(packed >> 96);
+        if (packed >> 192 != 0) return (low, high - low);
         uint256 conversion = sdtWeiPerUsdc;
         if (conversion == 0) revert InvalidConversion();
         uint256 fee = marketplace.feeBps();
         if (fee >= BPS) revert InvalidPriceRange();
-        uint256 floorSDT = Math.mulDiv(_aladdinMinimumPriceInSDT(), BPS, BPS - fee, Math.Rounding.Ceil);
+        uint256 sumRate = _aladdinRateSum(4);
+        if (packed != 0) {
+            uint256 denominator = 4_000 * (BPS - fee);
+            uint256 loSDT = Math.mulDiv(sumRate, low * BPS, denominator, Math.Rounding.Ceil);
+            uint256 hiSDT = Math.mulDiv(sumRate, high * BPS, denominator, Math.Rounding.Ceil);
+            price = Math.mulDiv(loSDT, USDC_UNIT, conversion, Math.Rounding.Ceil);
+            return (price, Math.mulDiv(hiSDT, USDC_UNIT, conversion, Math.Rounding.Ceil) - price);
+        }
+        uint256 legacyMinSDT = Math.mulDiv(sumRate, MIN_ALADDIN_PREMIUM_BPS, 4 * BPS, Math.Rounding.Ceil);
+        uint256 floorSDT = Math.mulDiv(legacyMinSDT, BPS, BPS - fee, Math.Rounding.Ceil);
         price = Math.max(postPricePerWeek, Math.mulDiv(floorSDT, USDC_UNIT, conversion, Math.Rounding.Ceil));
         spread = price;
     }
