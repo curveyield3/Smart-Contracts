@@ -405,7 +405,60 @@ jobs:
             }
             a.equal(await stk.totalActiveStake(),0n);
 
-            ver.status='pass';ver.stage='complete';save();console.log('PoL and reward conversion components passed',ver.actions.length,'recorded checks');
+            ver.scope+=' All eleven candidate deployables are deployed, with real Safe v1.4.1 account wiring and representative post-deploy checks; not a complete selector behavioral matrix.';
+            a.equal((await stk.totalActiveStake()),0n);
+            const V2=await d('Boost Merchant',compiled('CurveYieldVlSDTBoostMerchant'),[owner,la,market]);
+            const dao=await d('DAO delegation',compiled('CurveYieldVlSDTDaoDelegation'),[owner,la]);
+            const next=BigInt(await p.send('eth_getTransactionCount',[owner,'pending']));
+            const predicted=E.getCreateAddress({from:owner,nonce:next+1n});
+            const strat=await d('Revenue Strategy',compiled('CurveYieldRevenueStrategyV8'),[owner,predicted,token.target,sdt.target,sa,la,O,0,0]);
+            const vault=await d('Compounding Vault',compiled('CurveYieldVaultV9cyvlSDT'),[strat.target,'Fork cyvlSDT vault','forkCY',treasury,owner]);
+            a.equal(vault.target,predicted);a.equal(await strat.vault(),vault.target);a.equal(await vault.want(),token.target);
+            const factoryAddr='0x4e1dcf7ad4e460cfd30791ccc4f9c8a4f820ec67', singleton='0x41675c099f32341bf84bfc5382af534df5c7461a';
+            a.equal(E.keccak256(await p.getCode(factoryAddr)),'0x50c3cdc4074750a7a974204a716c999edd37482f907608d960b2b025ee0b3317');
+            a.equal(E.keccak256(await p.getCode(singleton)),'0x1fe2df852ba3299d6534ef416eefa406e56ced995bca886ab7a553e6d0c5e1c4');
+            const safeABI=['function setup(address[],uint256,address,bytes,address,address,uint256,address)','function getOwners() view returns(address[])','function getThreshold() view returns(uint256)','function nonce() view returns(uint256)','function isModuleEnabled(address) view returns(bool)','function enableModule(address)','function execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes) returns(bool)'];
+            const sf=new E.Contract(factoryAddr,['function createProxyWithNonce(address,bytes,uint256) returns(address)','event ProxyCreation(address indexed proxy,address singleton)'],own);
+            const factoryNonce=BigInt(await p.send('eth_getTransactionCount',[owner,'pending']));
+            const ownerRecovery=E.getCreateAddress({from:owner,nonce:factoryNonce+1n});
+            const setup=new E.Interface(safeABI).encodeFunctionData('setup',[[ownerRecovery],1n,E.ZeroAddress,'0x',E.ZeroAddress,E.ZeroAddress,0n,E.ZeroAddress]);
+            ver.stage='initialize official Safe with predicted recovery contract';save();
+            const salt=BigInt(owner);
+            const safeAddress=await sf.createProxyWithNonce.staticCall(singleton,setup,salt);
+            const safeEntry={label:ver.stage,before:{code:await p.getCode(safeAddress)},expected:{owner:ownerRecovery,threshold:'1'},status:'pending'};ver.actions.push(safeEntry);save();
+            const safeTx=await sf.createProxyWithNonce(singleton,setup,salt);safeEntry.hash=safeTx.hash;save();
+            const safeRc=await safeTx.wait(1,22000);
+            const safe=new E.Contract(safeAddress,safeABI,own);
+            safeEntry.after={owners:await safe.getOwners(),threshold:await safe.getThreshold(),codeHash:E.keccak256(await p.getCode(safeAddress))};safeEntry.receipt={hash:safeRc.hash,block:safeRc.blockNumber,status:safeRc.status,gas:safeRc.gasUsed};
+            a.deepEqual(Array.from(safeEntry.after.owners),[ownerRecovery]);a.equal(safeEntry.after.threshold,1n);safeEntry.status='pass';save();
+            const recovery=await d('PoL Safe Owner',compiled('CurveYieldPoLSafeOwner'),[owner,safeAddress,60n]);a.equal(recovery.target,ownerRecovery);
+            const mod=await d('PoL Safe Module',compiled('CurveYieldPoLSafeModule'),[owner,safeAddress,sa,sdt.target,token.target,la,O]);
+            const harvest=await d('PoL Harvest Module',compiled('CurveYieldPoLHarvestModule'),[mod.target,30n,E.parseEther('1')]);
+            const approvalSig=token.interface.getFunction('approve').selector;
+            const suiteState=async()=>({lockerMarket:Array.from(await locker.marketState()),stake:await stk.totalActiveStake(),stratStake:await stk.activeBalance(strat.target),vaultShares:await vault.totalSupply(),userShares:await vault.balanceOf(who),userWant:await token.balanceOf(who),feeWant:await token.balanceOf(treasury),stratWant:await token.balanceOf(strat.target),vaultWant:await token.balanceOf(vault.target),vaultAllowance:await token.allowance(who,vault.target),vaultFee:await vault.depositFeeBps(),safeOwners:Array.from(await safe.getOwners()),safeThreshold:await safe.getThreshold(),safeNonce:await safe.nonce(),moduleOn:await safe.isModuleEnabled(mod.target),moduleDelay:await mod.delay(),permission:Array.from(await mod.getPermission(token.target,approvalSig)),safeAllowance:await token.allowance(safeAddress,sa),bounty:await harvest.callerFeeBps(),bountyCap:await harvest.callerFeeCap(),adminFee:await harvest.adminFeeBps()});
+            const suiteStep=async(label,expected,send,check)=>{ver.stage=label;save();const it={label,expected,before:await suiteState(),status:'pending'};ver.actions.push(it);save();const tx=await send();it.hash=tx.hash;save();const rec=await tx.wait(1,22000);it.receipt={hash:rec.hash,block:rec.blockNumber,blockHash:rec.blockHash,gas:rec.gasUsed,status:rec.status};it.after=await suiteState();save();check?.(it.before,it.after);it.status='pass';save();};
+            const suiteReject=async(label,call)=>{ver.stage=label;const before=await suiteState();await a.rejects(call,e=>e.code==='CALL_EXCEPTION');const after=await suiteState();a.deepEqual(before,after);ver.actions.push({label,before,after,expected:'reject without changing tracked state',status:'pass'});save();};
+            await suiteStep('bind Locker to genuine candidate Merchant and DAO',{merchant:V2.target,dao:dao.target},()=>locker.configureAddresses(sa,V2.target,treasury,market,false,dao.target),(_,s)=>a.equal(s.lockerMarket[2],V2.target));
+            await suiteReject('reject nonowner recovery scheduling',()=>recovery.connect(user).addOwner.staticCall(owner));
+            await suiteStep('schedule Safe owner recovery',{delay:60n},()=>recovery.addOwner(owner),(x,y)=>a.deepEqual(x.safeOwners,y.safeOwners));
+            await suiteReject('reject early Safe owner execution',()=>recovery.addOwner.staticCall(owner));
+            await p.send('evm_increaseTime',[61]);await p.send('evm_mine',[]);
+            await suiteStep('execute mature Safe owner recovery',{owner},()=>recovery.addOwner(owner),(_,y)=>{a.ok(y.safeOwners.includes(owner));a.equal(y.safeThreshold,1n);});
+            const sig=E.concat([E.zeroPadValue(owner,32),E.ZeroHash,'0x01']);
+            const enable=safe.interface.encodeFunctionData('enableModule',[mod.target]);
+            await suiteStep('enable PoL module through the native Safe',{module:mod.target},()=>safe.execTransaction(safeAddress,0n,enable,0,0n,0n,0n,E.ZeroAddress,E.ZeroAddress,sig),(_,y)=>a.equal(y.moduleOn,true));
+            await suiteReject('reject Safe module admin operation from unrelated wallet',()=>mod.connect(user).setDelay.staticCall(60));
+            await suiteStep('set Safe module configuration delay',{seconds:60n},()=>mod.setDelay(60),(_,y)=>a.equal(y.moduleDelay,60n));
+            await suiteReject('reject out-of-band bounty configuration',()=>harvest.setCallerFee.staticCall(101,E.parseEther('1')));
+            await suiteStep('configure Harvest caller fees and cap',{fee:25n,cap:E.parseEther('0.5')},()=>harvest.setCallerFee(25,E.parseEther('0.5')),(_,y)=>{a.equal(y.bounty,25n);a.equal(y.bountyCap,E.parseEther('0.5'));});
+            await suiteReject('reject nonowner vault deposit-fee change',()=>vault.connect(user).setDepositFeeBps.staticCall(25));
+            await suiteStep('configure Vault fee to 25 bps',{feeBps:25n},()=>vault.setDepositFeeBps(25),(_,y)=>a.equal(y.vaultFee,25n));
+            await suiteStep('approve Vault principal',{assets:10000n},()=>token.connect(user).approve(vault.target,10000n),(_,y)=>a.equal(y.vaultAllowance,10000n));
+            await suiteStep('deposit into Vault and stake net principal',{assets:10000n,fee:25n,shares:9975n},()=>vault.connect(user)['deposit(uint256,address)'](10000n,who),(x,y)=>{a.equal(x.userWant-y.userWant,10000n);a.equal(y.feeWant-x.feeWant,25n);a.equal(y.userShares-x.userShares,9975n);a.equal(y.stratStake-x.stratStake,9975n);a.equal(y.vaultWant,0n);});
+            await suiteReject('minimum out prevents partial emergency settlement',()=>vault.connect(user).emergencyWithdraw.staticCall(9975n,10000n));
+            await suiteStep('exit all Vault shares and Strategy staking principal',{assets:9975n},()=>vault.connect(user).withdrawAll(),(x,y)=>{a.equal(y.userWant-x.userWant,9975n);a.equal(y.userShares,0n);a.equal(y.vaultShares,0n);a.equal(y.stratStake,0n);a.equal(y.stake,0n);});
+
+            ver.status='pass';ver.stage='complete';save();console.log('cyvlSDT qualification checks passed',ver.actions.length,'recorded checks');
           }
           main().catch(e=>{ver.status='failed';ver.error={message:e.shortMessage||String(e.message).slice(0,450),code:e.code||null,data:typeof e.data==='string'?e.data:null,rpcReason:String(e.info?.error?.message??e.reason??'').slice(0,450),txHash:e.receipt?.hash??null,stack:String(e.stack??'').split('\n').slice(0,9).join('\n')};save();console.error(ver.error);process.exitCode=1;}).finally(()=>p.destroy());
           JS
