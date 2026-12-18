@@ -146,16 +146,41 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/gross-nav"
-          rpc="${RPC_ETH:-https://ethereum-rpc.publicnode.com}"
           export PIN=26599198
-          test "$(timeout 9 cast chain-id --rpc-url "$rpc")" = 1
-          anvil --host 127.0.0.1 --chain-id 31337 --fork-url "$rpc" --fork-block-number "$PIN" --hardfork cancun --silent > out/anvil.log 2>&1 &
-          runner_pid=$!
-          trap 'kill "$runner_pid" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 25); do
-            if [ "$(timeout 2 cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null || true)" = 31337 ]; then break; fi
-            sleep 1
+          EXPECTED=0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6
+          ready=''
+          count=0
+          for rpc in "$RPC_ETH" https://ethereum-rpc.publicnode.com https://eth.drpc.org https://1rpc.io/eth; do
+            [ -n "$rpc" ] || continue
+            count=$((count+1))
+            [ "$(timeout 6 cast chain-id --rpc-url "$rpc" 2>/dev/null || true)" = 1 ] || continue
+            hashed="$(timeout 9 cast block "$PIN" --rpc-url "$rpc" --json 2>/dev/null | jq -r .hash || true)"
+            [ "$hashed" = "$EXPECTED" ] || continue
+            anvil --host 127.0.0.1 --chain-id 31337 --fork-url "$rpc" --fork-block-number "$PIN" --silent > "out/anvil-$count.log" 2>&1 &
+            runner_pid=$!
+            for _ in $(seq 1 5); do
+              kill -0 "$runner_pid" 2>/dev/null || break
+              if [ "$(timeout 2 cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null || true)" = 31337 ]; then ready=yes; break; fi
+              sleep 1
+            done
+            [ "$ready" = yes ] && break
+            kill "$runner_pid" 2>/dev/null || true
+            wait "$runner_pid" 2>/dev/null || true
           done
+          if [ "$ready" != yes ]; then
+            printf '{"status":"failed","stage":"start fork","pin":%s,"attempts":%s}\n' "$PIN" "$count" > out/pol-fork.json
+            echo "::error::Could not open pinned fork; see retained startup logs"
+            exit 1
+          fi
+          trap 'kill "$runner_pid" 2>/dev/null || true' EXIT
+          {
+            echo "frxUSD vault asset:"
+            timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'asset()(address)' --rpc-url http://127.0.0.1:8545
+            echo "frxUSD amount preview for 100 USDC:"
+            timeout 10 cast call 0x4F95C5bA0C7c69FB2f9340E190cCeE890B3bd87c 'previewDeposit(uint256)(uint256)' 100000000 --rpc-url http://127.0.0.1:8545
+            echo "vault share preview for 100 frxUSD:"
+            timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'previewDeposit(uint256)(uint256)' 100000000000000000000 --rpc-url http://127.0.0.1:8545
+          } > out/conversion-preflight.log 2>&1 || echo 'Reward conversion read-only preflight did not pass; see evidence.'
           timeout --kill-after=5s 170s node <<'JS' 2>&1 | tee out/pol-fork.log
           const fs=require('node:fs'),a=require('node:assert/strict'),E=require('ethers'),solc=require('solc');
           const p=new E.JsonRpcProvider('http://127.0.0.1:8545',31337,{staticNetwork:true,cacheTimeout:-1});
