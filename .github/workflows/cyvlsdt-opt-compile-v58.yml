@@ -151,35 +151,86 @@ jobs:
           cd "$RUNNER_TEMP/gross-nav"
           export PIN=26599198
           EXPECTED=0x115e0ab0a794b518f815dba91b4a11c82c9bd3408c187cbb8e93900ac6571ba6
-          ready=''
-          count=0
-          for rpc in "$RPC_ETH" "$RPC_ETH_ARCHIVE" "$RPC_ETH_ALT" https://rpc.flashbots.net https://eth-mainnet.public.blastapi.io https://ethereum-rpc.publicnode.com https://1rpc.io/eth https://eth.drpc.org; do
-            [ -n "$rpc" ] || continue
-            count=$((count+1))
-            [ "$(timeout 6 cast chain-id --rpc-url "$rpc" 2>/dev/null || true)" = 1 ] || continue
-            hashed="$(timeout 9 cast block "$PIN" --rpc-url "$rpc" --json 2>/dev/null | jq -r .hash || true)"
-            [ "$hashed" = "$EXPECTED" ] || continue
-            probe="$(timeout 8 cast storage 0xCAcd6fd266aF91b8AeD52aCCc382b4e165586E29 37307786894628991727718831882121059166015091854904404201759986081050386490819 --block "$PIN" --rpc-url "$rpc" 2>/dev/null || true)"
-            [[ "$probe" =~ ^0x[0-9a-fA-F]{64}$ ]] || continue
-            printf 'Selected archive candidate %s after pinned frxUSD storage check\n' "$count" > out/archive-selection.log
-            mn="$(node -e "process.stdout.write(require('ethers').Wallet.createRandom().mnemonic.phrase)")"
-            anvil --mnemonic "$mn" --host 127.0.0.1 --chain-id 31337 --fork-url "$rpc" --fork-block-number "$PIN" --silent > "out/anvil-$count.log" 2>&1 &
-            runner_pid=$!
-            for _ in $(seq 1 5); do
-              kill -0 "$runner_pid" 2>/dev/null || break
-              if [ "$(timeout 2 cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null || true)" = 31337 ]; then ready=yes; break; fi
-              sleep 1
-            done
-            [ "$ready" = yes ] && break
-            kill "$runner_pid" 2>/dev/null || true
-            wait "$runner_pid" 2>/dev/null || true
+          export PIN_HASH="$EXPECTED"
+          # Read-only archive fanout keeps the fork on the exact same Ethereum block.
+          # The sidecar never accepts or forwards a write RPC method.
+          node <<'ARCHIVE_ROUTER' > out/archive-selection.log 2>&1 &
+          const http=require('node:http'), fs=require('node:fs');
+          const pin='0x'+BigInt(process.env.PIN).toString(16);
+          const addr='0xcacd6fd266af91b8aed52accc382b4e165586e29';
+          const slot='0x'+BigInt('37307786894628991727718831882121059166015091854904404201759986081050386490819').toString(16);
+          const upstreams=[process.env.RPC_ETH,process.env.RPC_ETH_ARCHIVE,process.env.RPC_ETH_ALT,'https://ethereum-rpc.publicnode.com','https://eth.drpc.org','https://1rpc.io/eth','https://rpc.flashbots.net','https://eth-mainnet.public.blastapi.io'].filter(Boolean);
+          const methods=new Set(['eth_chainId','net_version','eth_blockNumber','eth_getBlockByNumber','eth_getBlockByHash','eth_getBalance','eth_getTransactionCount','eth_getCode','eth_getStorageAt','eth_getProof','eth_call','eth_getLogs','eth_getTransactionByHash','eth_getTransactionReceipt']);
+          const request=async (url,method,params,ms=4200)=>{
+            const res=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(ms)});
+            if(!res.ok)throw Error('HTTP '+res.status);
+            const msg=await res.json();if(msg.error)throw Error('RPC '+msg.error.code);
+            if(!Object.hasOwn(msg,'result'))throw Error('no result');
+            if(method==='eth_getStorageAt'&&!/^0x[0-9a-f]{64}$/i.test(msg.result))throw Error('invalid storage word');
+            return msg.result;
+          };
+          (async()=>{
+            const checked=await Promise.all(upstreams.map(async (url,index)=>{
+              try{
+                const [block,word]=await Promise.all([request(url,'eth_getBlockByNumber',[pin,false],7000),request(url,'eth_getStorageAt',[addr,slot,pin],7000)]);
+                if(block?.hash!==process.env.PIN_HASH||!word)return null;
+                return {url,index,cool:0};
+              }catch(e){console.log('archive candidate',index,'preflight',e.message);return null;}
+            }));
+            const active=checked.filter(Boolean);
+            console.log('Pinned archive candidates:',active.map(a=>a.index).join(','));
+            if(!active.length)throw Error('no archive candidate served the pinned header and frxUSD slot');
+            let wheel=0;const cache=new Map();
+            async function proxy(q){
+              const id=q?.id??null, method=q?.method, params=q?.params??[];
+              if(!methods.has(method))return {jsonrpc:'2.0',id,error:{code:-32601,message:'Fork archive permits read RPC only'}};
+              const canCache=['eth_getStorageAt','eth_getCode','eth_getBalance','eth_getTransactionCount','eth_getBlockByNumber','eth_getBlockByHash'].includes(method)&&!params.includes('latest')&&!params.includes('pending');
+              const key=JSON.stringify([method,params]);
+              if(canCache&&cache.has(key))return {jsonrpc:'2.0',id,result:cache.get(key)};
+              const offset=wheel++%active.length;
+              const ordered=Array.from({length:active.length},(_,i)=>active[(offset+i)%active.length]).sort((a,b)=>+(a.cool>Date.now())-+(b.cool>Date.now()));
+              for(const a of ordered.slice(0,4)){
+                try{
+                  const result=await request(a.url,method,params);
+                  if(canCache&&cache.size<5000)cache.set(key,result);
+                  return {jsonrpc:'2.0',id,result};
+                }catch(e){a.cool=Date.now()+4500;console.log('archive fallback',a.index,method,e.message);}
+              }
+              return {jsonrpc:'2.0',id,error:{code:-32000,message:'Pinned archive providers exhausted for '+method}};
+            }
+            http.createServer(async(req,res)=>{
+              try{
+                let raw='';for await (const x of req) { raw+=x;if(raw.length>262144)throw Error('input too large'); }
+                const q=JSON.parse(raw);const out=Array.isArray(q)?await Promise.all(q.map(proxy)):await proxy(q);
+                res.setHeader('content-type','application/json');res.end(JSON.stringify(out));
+              }catch{res.statusCode=400;res.end('invalid JSON-RPC');}
+            }).listen(8546,'127.0.0.1',()=>fs.writeFileSync('out/archive-ready','yes'));
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          ARCHIVE_ROUTER
+          mux_pid=$!
+          trap 'kill "${runner_pid:-}" "$mux_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 12); do
+            [ -s out/archive-ready ] && break
+            kill -0 "$mux_pid" 2>/dev/null || break
+            sleep 1
           done
-          if [ "$ready" != yes ]; then
-            printf '{"status":"failed","stage":"start fork","pin":%s,"attempts":%s}\n' "$PIN" "$count" > out/pol-fork.json
-            echo "::error::Could not open pinned fork; see retained startup logs"
+          if [ ! -s out/archive-ready ]; then
+            printf '{"status":"failed","stage":"pinned archive sidecar","pin":%s}\n' "$PIN" > out/pol-fork.json
             exit 1
           fi
-          trap 'kill "$runner_pid" 2>/dev/null || true' EXIT
+          mn="$(node -e "process.stdout.write(require('ethers').Wallet.createRandom().mnemonic.phrase)")"
+          anvil --mnemonic "$mn" --host 127.0.0.1 --chain-id 31337 --fork-url http://127.0.0.1:8546 --fork-block-number "$PIN" --silent > out/anvil.log 2>&1 &
+          runner_pid=$!
+          ready=''
+          for _ in $(seq 1 8); do
+            kill -0 "$runner_pid" 2>/dev/null || break
+            if [ "$(timeout 2 cast chain-id --rpc-url http://127.0.0.1:8545 2>/dev/null || true)" = 31337 ]; then ready=yes; break; fi
+            sleep 1
+          done
+          if [ "$ready" != yes ]; then
+            printf '{"status":"failed","stage":"start fork","pin":%s}\n' "$PIN" > out/pol-fork.json
+            exit 1
+          fi
           {
             echo "frxUSD vault asset:"
             timeout 10 cast call 0xCE13e39534082FCF8f13F6D84e6D95414D14271e 'asset()(address)' --rpc-url http://127.0.0.1:8545
