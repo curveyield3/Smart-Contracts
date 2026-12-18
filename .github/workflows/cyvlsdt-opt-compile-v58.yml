@@ -228,14 +228,17 @@ jobs:
           const pin='0x'+BigInt(process.env.PIN).toString(16);
           const addr='0xcacd6fd266af91b8aed52accc382b4e165586e29';
           const slot='0x'+BigInt('37307786894628991727718831882121059166015091854904404201759986081050386490819').toString(16);
-          const upstreams=[process.env.RPC_ETH,process.env.RPC_ETH_ARCHIVE,process.env.RPC_ETH_ALT,'https://ethereum-rpc.publicnode.com','https://eth.drpc.org','https://1rpc.io/eth','https://rpc.flashbots.net','https://eth-mainnet.public.blastapi.io'].filter(Boolean);
+          const upstreams=[process.env.RPC_ETH,process.env.RPC_ETH_ARCHIVE,process.env.RPC_ETH_ALT,'https://ethereum-rpc.publicnode.com','https://eth.drpc.org','https://1rpc.io/eth','https://rpc.flashbots.net','https://eth-mainnet.public.blastapi.io','https://ethereum.blockpi.network/v1/rpc/public','https://eth-mainnet.g.alchemy.com/v2/demo','https://eth.llamarpc.com'].filter(Boolean);
           const methods=new Set(['eth_chainId','net_version','eth_blockNumber','eth_getBlockByNumber','eth_getBlockByHash','eth_getBalance','eth_getTransactionCount','eth_getCode','eth_getStorageAt','eth_getProof','eth_call','eth_getLogs','eth_getTransactionByHash','eth_getTransactionReceipt']);
           const request=async (url,method,params,ms=4200)=>{
             const res=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(ms)});
             if(!res.ok)throw Error('HTTP '+res.status);
             const msg=await res.json();if(msg.error)throw Error('RPC '+msg.error.code);
             if(!Object.hasOwn(msg,'result'))throw Error('no result');
-            if(method==='eth_getStorageAt'&&!/^0x[0-9a-f]{64}$/i.test(msg.result))throw Error('invalid storage word');
+            if(method==='eth_getStorageAt'){
+              if(!/^0x[0-9a-f]{1,64}$/i.test(msg.result))throw Error('invalid storage word');
+              return '0x'+msg.result.slice(2).padStart(64,'0');
+            }
             return msg.result;
           };
           (async()=>{
@@ -258,12 +261,12 @@ jobs:
               if(canCache&&cache.has(key))return {jsonrpc:'2.0',id,result:cache.get(key)};
               const offset=wheel++%active.length;
               const ordered=Array.from({length:active.length},(_,i)=>active[(offset+i)%active.length]).sort((a,b)=>+(a.cool>Date.now())-+(b.cool>Date.now()));
-              for(const a of ordered.slice(0,4)){
+              for(const a of ordered){
                 try{
                   const result=await request(a.url,method,params);
                   if(canCache&&cache.size<5000)cache.set(key,result);
                   return {jsonrpc:'2.0',id,result};
-                }catch(e){a.cool=Date.now()+4500;console.log('archive fallback',a.index,method,e.message);}
+                }catch(e){a.cool=Date.now()+4500;console.log('archive fallback',a.index,method,params.slice(0,2),e.message);}
               }
               return {jsonrpc:'2.0',id,error:{code:-32000,message:'Pinned archive providers exhausted for '+method}};
             }
@@ -842,7 +845,7 @@ jobs:
             };
             await eStep('bind fresh upgrade test receipt token',{locker:proxyAddr},()=>exitCoin.setLocker(proxyAddr),(_,y)=>a.equal(y.tokenLocker,proxyAddr));
             await eStep('configure fresh Locker without PoL diversion or boost delegations',{},()=>beforeLocker.configureAddresses(owner,recipient,market,false,E.ZeroAddress),(_,y)=>a.equal(y.owner,owner));
-            // Isolated fork funding only; restores the one-unit Stake DAO SDT balance after the proof.
+            // Isolated fork funding only; this state cannot reach mainnet.
             await p.send('anvil_impersonateAccount',[liveVl]);
             try {
               await p.send('anvil_setBalance',[liveVl,'0x56bc75e2d63100000']);
