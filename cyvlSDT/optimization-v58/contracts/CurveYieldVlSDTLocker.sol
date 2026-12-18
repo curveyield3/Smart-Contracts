@@ -211,21 +211,20 @@ contract CurveYieldVlSDTLocker is Ownable2StepUpgradeable, ReentrancyGuardUpgrad
     /// @notice Forward held SDT and USDC, optionally claiming rewards first.
     function claimAndForwardRevenue(bool claimFirst) external configured nonReentrant
         returns (uint256 usdcSent, uint256 sdtSent) {
-        if (claimFirst) {
-            address[] memory distributors = new address[](2);
-            distributors[0] = address(VLSDT_FEE_DISTRIBUTOR_USDC);
-            distributors[1] = address(VLSDT_FEE_DISTRIBUTOR_SDT);
-            address[] memory tokens = new address[](2);
-            tokens[0] = address(USDC_REWARD_TOKEN);
-            tokens[1] = address(SDT);
-            bytes[] memory calls = new bytes[](2);
-            calls[0] = bytes.concat(bytes1(CLAIM_DISTRIBUTORS_MODULE), abi.encodeWithSelector(CLAIM_DISTRIBUTORS_SELECTOR, distributors));
-            calls[1] = bytes.concat(bytes1(SWEEP_TOKENS_MODULE), abi.encodeWithSelector(SWEEP_TOKENS_SELECTOR, tokens));
-            STAKE_DAO_ROUTER.execute(calls);
-            try IAladdinVlSDTDelegation(ALADDIN_DELEGATION).claim(address(this), address(this)) returns (uint256) {} catch {}
-        }
+        if (!claimFirst) return _forwardHeldRevenue();
+        address[] memory distributors = new address[](2);
+        distributors[0] = address(VLSDT_FEE_DISTRIBUTOR_USDC);
+        distributors[1] = address(VLSDT_FEE_DISTRIBUTOR_SDT);
+        address[] memory tokens = new address[](2);
+        tokens[0] = address(USDC_REWARD_TOKEN);
+        tokens[1] = address(SDT);
+        bytes[] memory calls = new bytes[](2);
+        calls[0] = bytes.concat(bytes1(CLAIM_DISTRIBUTORS_MODULE), abi.encodeWithSelector(CLAIM_DISTRIBUTORS_SELECTOR, distributors));
+        calls[1] = bytes.concat(bytes1(SWEEP_TOKENS_MODULE), abi.encodeWithSelector(SWEEP_TOKENS_SELECTOR, tokens));
+        STAKE_DAO_ROUTER.execute(calls);
+        try IAladdinVlSDTDelegation(ALADDIN_DELEGATION).claim(address(this), address(this)) returns (uint256) {} catch {}
         (usdcSent, sdtSent) = _forwardHeldRevenue();
-        if (claimFirst) emit RevenueClaimed(usdcSent, sdtSent);
+        emit RevenueClaimed(usdcSent, sdtSent);
     }
 
     function _forwardHeldRevenue() private returns (uint256 usdc, uint256 sdt) {
