@@ -460,7 +460,7 @@ jobs:
               ()=>replacement.setRoute(aa,[[0,E.ZeroAddress,asset],[1,aa,aa]],gasHeadroom),(_,y)=>a.equal(y.newVaultAllowance,E.MaxUint256));
             await switchStep('switch converter directly, keeping the old share stream intact',{old:ca,new:rb,out:aa},
               ()=>stk.setUsdcRewardConversion(aa,rb,E.parseEther('1'),gasHeadroom),(x,y)=>{
-                a.equal(x.staking.converterAllowance,E.MaxUint256);a.equal(x.newApproval,0n);
+                a.equal(x.staking.converterAllowance,E.MaxUint256-6_000_000n);a.equal(x.newApproval,0n);
                 a.equal(y.staking.converterAllowance,0n);a.equal(y.newApproval,E.MaxUint256);a.equal(y.policy[1],rb);
                 a.deepEqual(x.staking.dAcc,y.staking.dAcc);a.equal(y.staking.directShares,x.staking.directShares);
                 a.equal(y.staking.sum,x.staking.sum);a.equal(y.staking.uActive,x.staking.uActive);a.equal(y.staking.vActive,x.staking.vActive);
