@@ -341,9 +341,9 @@ jobs:
             await fundUSDC(12000000n);
             await stStep('start legacy USDC, and cyvlSDT as reward not principal',{legacy:12000000n,cyvl:1003n},()=>stk.updateRewards(),(_,y)=>{a.equal(y.acc[1],12000000n);a.equal(y.rAcc[1],1003n);a.equal(y.sum,2n*U);});
             await rejectSt('nonowner cannot configure conversion',()=>stk.connect(user).setUsdcRewardConversion.staticCall(da,E.ZeroAddress,1000000n));
-            await stReject('nonowner cannot configure converter route',()=>cv.connect(user).setRoute.staticCall(da,[[1,da,da]]));
-            await stReject('destination must match route output',()=>cv.setRoute.staticCall(da,[[1,aa,aa]]));
-            await stReject('vault asset must match input at route setup',()=>cv.setRoute.staticCall(aa,[[1,aa,aa]]));
+            await rejectSt('nonowner cannot configure converter route',()=>cv.connect(user).setRoute.staticCall(da,[[1,da,da]]));
+            await rejectSt('destination must match route output',()=>cv.setRoute.staticCall(da,[[1,aa,aa]]));
+            await rejectSt('vault asset must match input at route setup',()=>cv.setRoute.staticCall(aa,[[1,aa,aa]]));
             await stStep('approve converter direct vault route',{vault:da},()=>cv.setRoute(da,[[1,da,da]]),(_,y)=>a.equal(y.vaultAllowance,E.MaxUint256));
             await stStep('enable direct USDC vault through converter',{vault:da},()=>stk.setUsdcRewardConversion(da,ca,1000000n),(_,y)=>{a.equal(y.vault,da);a.equal(y.converterAllowance,E.MaxUint256);});
             await fundUSDC(6000000n);
