@@ -22,7 +22,7 @@ permissions:
   contents: read
 concurrency:
   group: cyvlsdt-merchant-relative-rate
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   compile:
     runs-on: ubuntu-24.04
@@ -30,7 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 16
+          fetch-depth: 24
+          sparse-checkout: |
+            cyvlSDT/optimization-v58
+          sparse-checkout-cone-mode: true
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -78,7 +81,7 @@ jobs:
           test "$(git hash-object contracts/CurveYieldVlSDTLocker.sol)" = dfb92136286f169b6a33713e050e929e7ccb3646
           test "$(git hash-object contracts/CurveYieldvlSDTStaking.sol)" = 2e7ed0262f87e93e638a84c5faeaaea13653b10c
           test "$(git hash-object contracts/CurveYieldUsdcRewardConverter.sol)" = 01ff60279da361009606d7112a78a20ee756bbed
-          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = bf3e3a75b01b34c7b95dd4f9818ed684ba38e663
+          test "$(git hash-object contracts/CurveYieldVlSDTBoostMerchant.sol)" = bafca57604e39c43778daa9837b97bb1b4fe8711
           sha256sum contracts/CurveYieldVlSDTLocker.sol contracts/CurveYieldvlSDTStaking.sol contracts/CurveYieldUsdcRewardConverter.sol
       - name: Install pinned compiler and dependencies
         shell: bash
@@ -697,6 +700,11 @@ jobs:
             const fallbackObserved=[await cm.salePricePerWeek(),(await cm.quoteLease(relativeCap/2n,1)).pricePerWeek,(await cm.quoteLease(relativeCap,1)).pricePerWeek];
             ver.actions.push({label:'fallback when the Aladdin checkpoint call reverts',expected:[200n,400n,1000n],actual:fallbackObserved,status:'pending'});save();
             a.deepEqual(fallbackObserved,[200n,400n,1000n]);ver.actions[ver.actions.length-1].status='pass';save();
+            await p.send('anvil_setCode',[exactAladdin,'0x60006000f3']);
+            const shortRead=await cm.salePricePerWeek();
+            ver.actions.push({label:'fallback for empty Aladdin return data',expected:200n,actual:shortRead,status:'pending'});save();
+            a.equal(shortRead,200n);ver.actions[ver.actions.length-1].status='pass';save();
+            await p.send('anvil_setCode',[exactAladdin,unavailableCode]);
             await mr('override rejects inverted custom price range',()=>cm.setRateOverride.staticCall(4_000_000,1_000_000,true));
             await ms('enable simple custom weekly price range with Aladdin unavailable',{min:1_000_000,max:4_000_000},()=>cm.setRateOverride(1_000_000,4_000_000,true),(_,y)=>a.deepEqual(y.overridePolicy,[1_000_000n,4_000_000n,true]));
             a.equal(await cm.salePricePerWeek(),1_000_000n);
